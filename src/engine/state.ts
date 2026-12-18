@@ -1,0 +1,309 @@
+import type { BalanceConfig } from '../config/balance.ts';
+import { SAVE_SCHEMA_VERSION } from '../config/constants.ts';
+import { createInitialBridgeStateMap } from '../config/entities.ts';
+import type { MapDefinition } from '../config/mapArchipelagoV2.ts';
+import type {
+  BridgeId,
+  CashGoalPreset,
+  EventId,
+  IslandId,
+  ItemId,
+  NodeId,
+  PlayerId,
+  PressureMode,
+  RelicId,
+  RuleProfile,
+  TalentId,
+  TerrainId,
+  VictoryMode,
+  WeatherId,
+} from '../types/ids.ts';
+import { hashSeed } from './rng.ts';
+import type { BranchLookaheadSummary } from './topology.ts';
+
+export const ALL_ITEM_IDS: readonly ItemId[] = [
+  'remote_dice',
+  'double_dice',
+  'quantum_teleport',
+  'absolute_barricade',
+  'bridge_decree',
+  'terraform_scroll',
+  'plunder_drone',
+  'damage_shield',
+  'market_manipulator',
+  'harvest_surge',
+  'buyout_coupon',
+  'rps_robot',
+] as const;
+
+export const ALL_RELIC_IDS: readonly RelicId[] = [
+  'golden_abacus',
+  'astral_prism',
+  'junction_compass',
+  'titan_wrench',
+  'hoard_magnet',
+  'emerald_seed',
+  'lord_tax_seal',
+  'dimension_satchel',
+  'leyline_core',
+  'fate_twin_dice',
+] as const;
+
+export type TurnPhase =
+  | 'TURN_START_TAX_AND_WIN_CHECK'
+  | 'PRE_ROLL_ACTION'
+  | 'MOVING'
+  | 'LANDING_SETTLEMENT'
+  | 'POST_ROLL_ACTION'
+  | 'GAME_OVER';
+
+export type EvolutionBranch = 'fortress' | 'wonder';
+
+export type DebtResumeStep =
+  | { readonly kind: 'AFTER_TOLL_BUYOUT'; readonly nodeId: NodeId; readonly ownerId: PlayerId }
+  | { readonly kind: 'AFTER_EXPEDITION_TAX' }
+  | { readonly kind: 'AFTER_HAZARD'; readonly nodeId: NodeId }
+  | {
+      readonly kind: 'AFTER_ROBOT_DUEL';
+      readonly nodeId: NodeId;
+      readonly remainingSteps: number;
+      readonly reversedFromNodeId: NodeId | null;
+      readonly robotReversalsThisMove: number;
+    };
+
+export type PendingInteraction =
+  | {
+      readonly kind: 'JUNCTION_CHOICE';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly remainingSteps: number;
+      readonly options: readonly NodeId[];
+      readonly lookaheads: Readonly<Record<NodeId, BranchLookaheadSummary>>;
+    }
+  | {
+      readonly kind: 'SHIELD_CHOICE';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly rawToll: number;
+      readonly shieldedToll: number;
+    }
+  | {
+      readonly kind: 'PORTAL_CHOICE';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly targetNodeId: NodeId;
+    }
+  | {
+      readonly kind: 'MYSTERY_CHOICE';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly eventId: EventId;
+    }
+  | {
+      readonly kind: 'BLACK_MARKET_STALL';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly offerItemIds: readonly ItemId[];
+      readonly blindBoxPrice: number;
+    }
+  | {
+      readonly kind: 'FIRST_DISCOVERY_CHOICE';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+    }
+  | {
+      readonly kind: 'TERRAFORM_CHOICE';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+    }
+  | {
+      readonly kind: 'ROBOT_DUEL';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly remainingSteps: number;
+    }
+  | {
+      readonly kind: 'DEBT_LIQUIDATION';
+      readonly playerId: PlayerId;
+      readonly creditorId: PlayerId | null;
+      readonly amountDue: number;
+      readonly resumeStep: DebtResumeStep;
+    }
+  | {
+      readonly kind: 'TILE_ACTION';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly actions: readonly ('BUY' | 'HOSTILE_BUYOUT' | 'FREE_UPGRADE' | 'SKIP')[];
+    }
+  | {
+      readonly kind: 'LV4_EVOLUTION';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly isRemote: boolean;
+    }
+  | {
+      readonly kind: 'VICTORY_PROMPT';
+      readonly winnerId: PlayerId;
+      readonly reason: 'CASH_GOAL' | 'ELIMINATION';
+    };
+
+export interface PlayerState {
+  readonly id: PlayerId;
+  readonly name: string;
+  readonly isHuman: boolean;
+  readonly bankrupt: boolean;
+  readonly position: NodeId;
+  readonly lastNodeId: NodeId | null;
+  readonly cash: number;
+  readonly timber: number;
+  readonly crystal: number;
+  readonly stamps: readonly IslandId[];
+  readonly items: readonly ItemId[];
+  readonly relics: readonly RelicId[];
+  readonly talents: readonly TalentId[];
+  readonly shieldStacks: number;
+  readonly vaultLevel: number;
+  readonly cumulativeSettledGold: number;
+  readonly remoteUpgradeUsedThisTurn: boolean;
+  readonly robotReversalsThisMove: number;
+}
+
+export interface NodeRuntimeState {
+  readonly nodeId: NodeId;
+  readonly terrain: TerrainId;
+  readonly ownerId: PlayerId | null;
+  readonly level: number;
+  readonly evolution: EvolutionBranch | null;
+  readonly mortgaged: boolean;
+  readonly cooldownRemaining: number;
+  readonly secretDiscovered: boolean;
+  readonly barricadeOwnerId: PlayerId | null;
+  readonly rpsRobotPool: number | null;
+}
+
+export interface GameOptions {
+  readonly seed: string | number;
+  readonly humanName: string;
+  readonly aiPlayerIds?: readonly PlayerId[];
+  readonly ruleProfile: RuleProfile;
+  readonly pressureMode: PressureMode;
+  readonly victoryMode: VictoryMode;
+  readonly cashGoal: CashGoalPreset;
+}
+
+export interface GameConfig {
+  readonly map: MapDefinition;
+  readonly balance: BalanceConfig;
+}
+
+export interface GameState {
+  readonly schemaVersion: number;
+  readonly turn: number;
+  readonly phase: TurnPhase;
+  readonly weather: WeatherId;
+  readonly rngState: number;
+  readonly options: {
+    readonly ruleProfile: RuleProfile;
+    readonly pressureMode: PressureMode;
+    readonly victoryMode: VictoryMode;
+    readonly cashGoal: CashGoalPreset;
+    readonly endlessMode: boolean;
+  };
+  readonly playerOrder: readonly PlayerId[];
+  readonly activePlayerIndex: number;
+  readonly activePlayerId: PlayerId;
+  readonly players: Readonly<Record<PlayerId, PlayerState>>;
+  readonly nodes: Readonly<Record<NodeId, NodeRuntimeState>>;
+  readonly bridges: Readonly<Record<BridgeId, boolean>>;
+  readonly pendingInteraction: PendingInteraction | null;
+  readonly lastSeqByPlayer: Readonly<Record<PlayerId, number>>;
+}
+
+export function createInitialGameState(
+  options: GameOptions,
+  config: GameConfig,
+): GameState {
+  const startNode = config.map.nodes.find((n) => n.terrain === 'start');
+  const startNodeId: NodeId = startNode ? startNode.id : (config.map.nodes[0]?.id ?? 'harbor_01');
+  const rawAiIds = options.aiPlayerIds ?? [];
+  const seenPlayers = new Set<PlayerId>(['human']);
+  const playerOrder: PlayerId[] = ['human'];
+  for (const id of rawAiIds) {
+    if (!seenPlayers.has(id)) {
+      seenPlayers.add(id);
+      playerOrder.push(id);
+    }
+  }
+
+  const players: Record<PlayerId, PlayerState> = {};
+  const lastSeqByPlayer: Record<PlayerId, number> = {};
+
+  for (const playerId of playerOrder) {
+    const isHuman = playerId === 'human';
+    const startRes =
+      options.ruleProfile === 'multiplayer-symmetric' || isHuman
+        ? config.balance.humanStartingResources
+        : config.balance.aiStartingResources;
+
+    players[playerId] = {
+      id: playerId,
+      name: isHuman ? options.humanName : playerId,
+      isHuman,
+      bankrupt: false,
+      position: startNodeId,
+      lastNodeId: null,
+      cash: startRes.cash,
+      timber: startRes.timber,
+      crystal: startRes.crystal,
+      stamps: [],
+      items: [],
+      relics: [],
+      talents: [],
+      shieldStacks: 0,
+      vaultLevel: 1,
+      cumulativeSettledGold: 0,
+      remoteUpgradeUsedThisTurn: false,
+      robotReversalsThisMove: 0,
+    };
+    lastSeqByPlayer[playerId] = 0;
+  }
+
+  const nodes: Record<NodeId, NodeRuntimeState> = {};
+  for (const node of config.map.nodes) {
+    nodes[node.id] = {
+      nodeId: node.id,
+      terrain: node.terrain,
+      ownerId: null,
+      level: 0,
+      evolution: null,
+      mortgaged: false,
+      cooldownRemaining: 0,
+      secretDiscovered: !node.isSecret,
+      barricadeOwnerId: null,
+      rpsRobotPool: null,
+    };
+  }
+
+  return {
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    turn: 1,
+    phase: 'PRE_ROLL_ACTION',
+    weather: 'clear',
+    rngState: hashSeed(options.seed),
+    options: {
+      ruleProfile: options.ruleProfile,
+      pressureMode: options.pressureMode,
+      victoryMode: options.victoryMode,
+      cashGoal: options.cashGoal,
+      endlessMode: options.victoryMode === 'sandbox',
+    },
+    playerOrder,
+    activePlayerIndex: 0,
+    activePlayerId: 'human',
+    players,
+    nodes,
+    bridges: { ...createInitialBridgeStateMap(config.map.bridges) },
+    pendingInteraction: null,
+    lastSeqByPlayer,
+  };
+}

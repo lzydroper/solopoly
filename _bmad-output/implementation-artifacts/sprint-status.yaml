@@ -48,7 +48,7 @@ development_status:
   epic-1: in-progress
   1-1-project-scaffold-tokens-engine-base: done  # 工程脚手架初始化、视觉令牌与纯引擎底座搭建（含 4 首 BGM 迁移）
   1-2-archipelago-v2-topology-dynamic-bridges: done  # 64–72 格《浮空群岛 v2.0》六岛异形拓扑与动态路网查询
-  1-3-dice-movement-junctions-secrets-facilities: backlog  # 掷骰步进、防回头多岔路预判、首登秘境与公共设施结算
+  1-3-dice-movement-junctions-secrets-facilities: done  # 掷骰步进、防回头多岔路预判、首登秘境与公共设施结算
   1-4-resources-stamps-harbor-settlement-buy-upgrade: backlog  # 五维资源、区域盖章回港爆发清算与领地购买/连携/限次远程升级
   1-5-additive-toll-buyout-tax-debt-liquidation: backlog  # 收敛加法过路费、无反制亲身强买、远征税与挂起恢复式债务赎身
   1-6-cash-victory-endless-vertical-slice: backlog  # 回合初净现金胜利/无尽模式切换与可玩垂直切片联调
