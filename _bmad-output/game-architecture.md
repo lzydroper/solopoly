@@ -11,7 +11,7 @@ platform: 'Web (Cloudflare Pages, 桌面端 & 移动端)'
 
 # Source Documents
 gdd: '_bmad-output/planning-artifacts/gdds/gdd-DaFuWen-2026-12-18/gdd.md'
-epics: '_bmad-output/planning-artifacts/gdds/gdd-DaFuWen-2026-12-18/epics.md'
+epics: '_bmad-output/planning-artifacts/epics.md'
 brief: null
 ux_design: '_bmad-output/planning-artifacts/ux-designs/ux-DaFuWen-2026-12-18/DESIGN.md'
 ux_experience: '_bmad-output/planning-artifacts/ux-designs/ux-DaFuWen-2026-12-18/EXPERIENCE.md'
@@ -52,7 +52,7 @@ ux_experience: '_bmad-output/planning-artifacts/ux-designs/ux-DaFuWen-2026-12-18
 | **纯规则状态引擎与指令回合流** | 高 | GDD `Core Gameplay` / `Technical Specs`、Epics `E1/E6` | 纯数据驱动的状态机与指令调度，与 UI/渲染零耦合；可注入 PRNG、单一数值配置源（SSOT），支持单机推进、无头模拟与 E6 联机复用 |
 | **64–72 格动态异形拓扑路网** | 高 | GDD `Map and Terrain` / `Level Design Framework` | 声明式六岛图数据（≥60% 可购地、连续廊道、7–8 动态浮桥、可选星门、10 处首登秘境），支持实时邻接变更、连携重算、最短路与 3–6 步分支前瞻查询 |
 | **多维经济、清算与交互式债务系统** | 高 | GDD `Primary Mechanics` / `Resource Systems` / `Economy` | 5 维资源、加法过路费修正池 + 封顶 `1.75×` 危机倍率、1–5 印章回港清算、5 阶累计清算宝库、Lv.4 双进化、波动黑市与人类交互式债务赎身挂起流 |
-| **探索道具、遗物与空间改造系统** | 中高 | GDD `Strategic Entities & Items`、UX `S13` | 12 探索道具（背包 8 格、禁私造）、10 永久遗物、3×3 天赋与 5 环悬赏；支持约束版移形换位契（距离/等级差/补差价）、护盾可选抵伤与严格设施冷却 |
+| **探索道具、遗物与空间改造系统** | 中高 | GDD `Strategic Entities & Items`、UX `S13` | 12 探索道具（背包 8 格、禁私造）、10 永久遗物、3×3 天赋与 5 环悬赏；支持脚下施放约束（路障免自拦 / 桥头动桥 / 脚下重塑）、「自动猜拳机器人」（全员比骰、平局机器人赢、反向扣 `42🪙` 入奖池、赢摧毁独吞、单次行动最多反向 2 次）、护盾可选抵伤与严格设施冷却 |
 | **5 位性格分化前瞻 AI 系统** | 高 | GDD `AI Opponent`、Epics `E2` | 零暗箱作弊；3–6 步分支搜索与遥控骰穷举、局势感知动桥（困杀/脱困）、量子传送石脱困、黑市套利、5 套性格权重与固定节奏有序播演调度（已按需求移除倍速与一键快进） |
 | **手绘羊皮纸云海地图渲染与镜头** | 高 | GDD `Art and Audio`、DESIGN.md、EXPERIENCE.md `S02/S06` | 明亮手绘羊皮纸画布、统一矢量 SVG 资产（禁用 Emoji）、`0.22×–2.0×` 平滑平移缩放、自动棋子追踪与选目标全景拉远、连携航线/云雾/粒子与高危过路费直读 |
 | **双端响应策略 HUD 与 17 表面交互** | 中高 | DESIGN.md、EXPERIENCE.md `S01–S17` | 18 个标准化组件与严格单层互斥模态/抽屉体系；桌面键鼠快捷键 + 移动竖/横屏 `safe-area-inset` 与 `≥44×44px` 热区；全本地系统字体栈与 `tabular-nums` |
@@ -180,7 +180,7 @@ pnpm add -D tailwindcss @tailwindcss/vite
 
 - **纯规则状态机契约**：`executeCommand(state, command, config) => { nextState, events }`。
   - `GameState` 必须为 100% 纯 JSON 可序列化对象（无类实例、无函数闭包、无 DOM/Pixi 引用）。
-  - 所有中断式人类决策通过显式 `state.pendingInteraction`（联合类型：`JunctionChoice | TileAction | ShieldChoice | PortalChoice | MysteryChoice | BlackMarketStall | FirstDiscoveryChoice | Lv4EvolutionChoice | DebtLiquidation | VictoryPrompt`）表达。例如踩中敌地余额不足时，结算管线挂起并写入 `DebtLiquidation`（携带 `resumeContext`），玩家在 S14 变卖物资/抵押地块清偿后，引擎凭 `resumeContext` 原位恢复强买判定，彻底杜绝异步回调嵌套。
+  - 所有中断式人类决策通过显式 `state.pendingInteraction`（联合类型：`JunctionChoice | TileAction | ShieldChoice | PortalChoice | MysteryChoice | BlackMarketStall | FirstDiscoveryChoice | Lv4EvolutionChoice | RobotDuel | TerraformChoice | DebtLiquidation | VictoryPrompt`）表达。例如踩中敌地余额不足（或步进中途自动猜拳机器人败北欠费）时，结算管线挂起并写入 `DebtLiquidation`（携带 `resumeStep`），玩家在 S14 变卖物资/抵押地块清偿后，引擎凭 `resumeStep` 原位恢复强买判定或已反向的剩余步数，彻底杜绝异步回调嵌套。
 - **双端订阅边界**：
   - **React 19 HUD 层**：仅通过细粒度 selector 订阅当前 UI 所需切片（如顶栏仅订阅 `cash / goal / vaultLevel / stamps / turn / weather`），避免无关状态更新引发全树重渲染。
   - **PixiJS v8 地图层**：通过 `store.subscribe(...)` 在 React 生命周期外直接监听地图变更与 `DomainEvent` 播演队列，驱动 60 FPS 棋子起跳、连携鎏金线刷新、浮桥开合与金币粒子，零 React 重渲染开销。
@@ -230,13 +230,13 @@ pnpm add -D tailwindcss @tailwindcss/vite
 **选定方案**：自研双通道原生 `AudioManager`（`src/audio/`）。
 
 - **SFX 通道（Web Audio API）**：程序合成与轻量解码结合（总静态 SFX `≤ 500 KB`），零延迟响应羊皮纸翻页、木骰滚动、阶梯升调木棋落盘、火漆印章闷响、金币瀑布连音、石桥轰鸣、要塞号角与高危铜锣警报。
-- **可扩展 BGM 歌单通道（HTML5 `<audio preload="none">`）**：通过 `src/config/bgmPlaylist.ts` 声明式注册 `./assets/audio/bgm/` 下全部曲目（初始收录 `skyward_cartography.m4a`、`distant_horizon.m4a`、`catharsis.m4a`，支持随时增补任意数量），严格按需流式加载不计入首屏与 PCM 内存；支持顺序/随机无缝轮播、玩家手动切歌、独立音量/一键静音、移动端切后台自动暂停，以及浏览器自动播放拦截时静默降级为纯 SFX 并在首次手势交互后平滑淡入。
+- **可扩展 BGM 歌单通道（HTML5 `<audio preload="none">`）**：通过 `src/config/bgmPlaylist.ts` 声明式注册 `public/assets/audio/bgm/` 下全部曲目（初始收录 `skyward_cartography.m4a`、`distant_horizon.m4a`、`catharsis.m4a`、`cloud_gen_shin.m4a` 共 **4 首**，支持随时增补任意数量），严格按需流式加载不计入首屏与 PCM 内存；支持顺序/随机无缝轮播、玩家手动切歌、独立音量/一键静音、移动端切后台自动暂停，以及浏览器自动播放拦截时静默降级为纯 SFX 并在首次手势交互后平滑淡入。
 
 ### 测试与 E5 数值平衡无头模拟（D7）
 
 **选定方案**：**Vitest `v5.1.2`** 单元测试 + 独立无头模拟工具 **`pnpm sim`**（`scripts/simulate.ts`）。
 
-- **Vitest 覆盖重点**：纯规则状态转移（加法过路费、1–5 章清算、远征税免税条件、无反制强买、移形换位契距离/等级差/50% 补差价、量子传送石冷却、债务赎身挂起与恢复、存档 Zod 校验与损坏兜底）。
+- **Vitest 覆盖重点**：纯规则状态转移（加法过路费、1–5 章清算、远征税免税条件、无反制强买、脚下路障免自拦/桥头动桥/脚下重塑校验、「自动猜拳机器人」平局判负/强制反向/奖池累计/摧毁独吞/防乒乓 2 次上限/`AFTER_ROBOT_DUEL` 债务恢复、量子传送石冷却、债务赎身挂起与恢复、存档 Zod 校验与损坏兜底）。
 - **无头批量模拟器**：直接导入 `src/engine/` 与 `src/ai/`，在 Node 环境批量跑完 `N` 局（例如 `pnpm sim --games 100 --ai 4`），输出平均回合数、3+ 章清算占比、各岛圈地热力、各 AI 胜率与破产率及单步最高过路费统计，直接量化支撑 E5（`N-1 ~ N-6`）平衡定标。
 
 ### Post-v1.0（E6）好友房间实时联机边界（D8）
@@ -252,7 +252,7 @@ pnpm add -D tailwindcss @tailwindcss/vite
 
 - **ADR-01 · 为什么坚持命令式 PixiJS 桥接而非全量 `@pixi/react`**：策略棋盘的 60 FPS 缩放拖拽、相机跟随补间、多棋子环形散开与金币粒子属于连续帧更新，而 17 个 HUD 面板属于离散事件更新；命令式 PixiJS + Zustand 外部订阅可彻底切断二者重渲染耦合，并允许精确控制纹理释放，守护移动端 `≤150 MB` 内存预算。
 - **ADR-02 · 为什么采用显式 `PendingInteraction` 状态机而非异步 `Promise` 弹窗回调**：债务赎身（S14）、护盾抵伤与星门跃迁均发生在落点结算链路中间；若用 `await openModal()` 阻塞，刷新页面无法从自动存档精确恢复到弹窗中断点，且无法迁移到服务端权威联机。将所有待决交互建模为可序列化状态字段，使“任意时刻自动存档、刷新原位恢复、联机断点重连”天然成立。
-- **ADR-03 · 为什么 BGM 强制使用 HTML5 Audio 流式而非 Web Audio `decodeAudioData`**：3 首 `.m4a` 压缩仅约 `3.3–4.3 MB/首`，但一旦用 Web Audio 解码为未压缩浮点 PCM，单首 3 分钟立体声将瞬间膨胀至 `~60 MB` 内存，极易触发 iOS Safari 内存回收闪退；HTML5 Audio 流式播放可将音频常驻内存压至数 MB 内。
+- **ADR-03 · 为什么 BGM 强制使用 HTML5 Audio 流式而非 Web Audio `decodeAudioData`**：4 首 `.m4a` 压缩仅约 `2.95–4.15 MB/首`，但一旦用 Web Audio 解码为未压缩浮点 PCM，单首 3 分钟立体声将瞬间膨胀至 `~60 MB` 内存，极易触发 iOS Safari 内存回收闪退；HTML5 Audio 流式播放可将音频常驻内存压至数 MB 内。
 
 ---
 
@@ -270,7 +270,7 @@ pnpm add -D tailwindcss @tailwindcss/vite
 
 | 级别 | 触发场景示例 | 处理方式 | 是否暂停游戏 |
 |---|---|---|---|
-| **业务拒绝（Business Rejection）** | 现金/秘晶不足、远程升级额度已用、移形换位契距离超限、设施冷却中 | 引擎返回 `{ ok: false, error }`，状态保持不变；UI 禁用按钮或显示具体缺口提示 | 否 |
+| **业务拒绝（Business Rejection）** | 现金/秘晶不足、远程升级额度已用、非桥头动桥/不可重塑格、设施冷却中 | 引擎返回 `{ ok: false, error }`，状态保持不变；UI 禁用按钮或显示具体缺口提示 | 否 |
 | **可恢复降级（Recoverable）** | 无痕模式 `localStorage` 禁写、旧存档 Zod 校验损毁、WebGL 上下文短暂丢失 | 清理损坏键或切换内存/重连模式，通过 `onboarding-hint-toast` 发出温和非阻塞提示 | 否 |
 | **静默降级（Silent Fallback）** | 浏览器拦截 BGM 自动播放、某首 BGM 资源未就绪、设备不支持震动 API | 静默切为纯 SFX 模式并在设置页（S16）标明状态，首次用户手势后自动解锁 | 否 |
 | **致命异常（Fatal）** | 未捕获渲染崩溃、核心拓扑配置损坏 | 顶层 React ErrorBoundary 拦截，暂停自动循环，提供「从最近有效存档恢复 / 返回大厅」恢复面板 | 是 |
@@ -373,7 +373,7 @@ export const logger = {
 | 层级 | 模块路径 | 内容示例 | 可变性 |
 |---|---|---|---|
 | **① 不可变结构常量** | `src/config/constants.ts` | 背包上限 `8`、护盾叠加上限 `3`、缩放区间 `[0.22, 2.0]`、触控最小热区 `44px`、`saveSchemaVersion` | 编译期只读（`as const`） |
-| **② E5 可调平衡参数** | `src/config/balance.ts` | 印章清算表（N-1）、过路费修正系数（N-2）、换位契差价率（N-3）、宝库阶梯（N-4）、AI 权重（N-5）、远征税与现金胜利档位（N-6） | 编译期默认只读，支持 `pnpm sim` 注入 `Partial<BalanceConfig>` 覆盖调参 |
+| **② E5 可调平衡参数** | `src/config/balance.ts` | 印章清算表（N-1）、过路费修正系数（N-2）、自动猜拳机器人罚金 `42🪙` 与防乒乓反向次数上限 `2`（N-3）、宝库阶梯（N-4）、AI 权重（N-5）、远征税与现金胜利档位（N-6） | 编译期默认只读，支持 `pnpm sim` 注入 `Partial<BalanceConfig>` 覆盖调参 |
 | **③ 玩家偏好设置** | `src/storage/settingsStore.ts` | BGM/SFX 音量与静音、减少动态效果、新手提示开关 | 运行时可改，持久化于 `dafuwen:v1:settings` |
 | **④ 端侧自适应参数** | `src/config/platform.ts` | 桌面 vs 移动粒子并发上限（移动端自动 `50%` 裁剪）、DPR 封顶 `2`、拖拽识别阈值 `8px` | 启动时按视口/媒体查询计算 |
 
@@ -452,7 +452,7 @@ export class TypedEventBus<Events extends Record<string, unknown>> {
 
 ### 完整目录树
 
-> **初始化迁移说明**：工程初始化阶段需将工作区现有的 `assets/audio/bgm/`（`skyward_cartography.m4a`、`distant_horizon.m4a`、`catharsis.m4a`）整体迁入 `public/assets/audio/bgm/`，使 Vite 8 按原路径直出为静态流式文件，不计入首屏 JS 包体，后续新曲目直接放入该目录并在 `src/config/bgmPlaylist.ts` 登记即可。
+> **初始化迁移说明**：工程初始化阶段需将工作区现有的 `assets/audio/bgm/`（`skyward_cartography.m4a`、`distant_horizon.m4a`、`catharsis.m4a`、`cloud_gen_shin.m4a` 共 **4 首**）整体迁入 `public/assets/audio/bgm/`，使 Vite 8 按原路径直出为静态流式文件，不计入首屏 JS 包体，后续新曲目直接放入该目录并在 `src/config/bgmPlaylist.ts` 登记即可。
 
 ```text
 DaFuWen/
@@ -487,7 +487,7 @@ DaFuWen/
 │   │   ├── rng.ts                    # Mulberry32 确定性可注入 PRNG
 │   │   ├── topology.ts               # 邻接查询、浮桥开合、连携重算、最短路与 3–6 步分支前瞻
 │   │   ├── economy.ts                # 加法过路费、1–5 章清算、远征税、宝库晋升、黑市波动与抵押
-│   │   ├── items.ts                  # 12 道具合法性过滤与执行（含约束版换位契、护盾与冷却校验）
+│   │   ├── items.ts                  # 12 道具合法性过滤与执行（脚下路障免自拦/桥头动桥/重塑/自动猜拳机器人/守冷却传送石）
 │   │   ├── settlement.ts             # 落点结算、债务赎身挂起/原位恢复、破产与回合初胜负判定
 │   │   └── reducer.ts                # 统一入口 executeCommand(state, cmd, config)
 │   ├── ai/                           # 【纯 AI 决策内核 — 禁 import react/pixi/window/DOM】
@@ -633,11 +633,24 @@ renderer ────┘                                                      �
 export type DebtResumeStep =
   | { readonly kind: 'AFTER_TOLL_BUYOUT'; readonly nodeId: NodeId; readonly ownerId: PlayerId }
   | { readonly kind: 'AFTER_EXPEDITION_TAX' }
-  | { readonly kind: 'AFTER_HAZARD'; readonly nodeId: NodeId };
+  | { readonly kind: 'AFTER_HAZARD'; readonly nodeId: NodeId }
+  | {
+      readonly kind: 'AFTER_ROBOT_DUEL';
+      readonly nodeId: NodeId;
+      readonly remainingSteps: number;
+      readonly reversedFromNodeId: NodeId | null;
+      readonly robotReversalsThisMove: number; // 防无限乒乓上限 2 次，第 3 次强制停步
+    };
 
 export type PendingInteraction =
   | { readonly kind: 'JUNCTION_CHOICE'; readonly playerId: PlayerId; readonly remainingSteps: number; readonly options: readonly NodeId[] }
   | { readonly kind: 'SHIELD_CHOICE'; readonly playerId: PlayerId; readonly nodeId: NodeId; readonly rawToll: number; readonly shieldedToll: number }
+  | { readonly kind: 'PORTAL_CHOICE'; readonly playerId: PlayerId; readonly nodeId: NodeId; readonly targetNodeId: NodeId }
+  | { readonly kind: 'MYSTERY_CHOICE'; readonly playerId: PlayerId; readonly nodeId: NodeId; readonly eventId: string }
+  | { readonly kind: 'BLACK_MARKET_STALL'; readonly playerId: PlayerId; readonly nodeId: NodeId; readonly offerItemIds: readonly ItemId[] }
+  | { readonly kind: 'FIRST_DISCOVERY_CHOICE'; readonly playerId: PlayerId; readonly nodeId: NodeId }
+  | { readonly kind: 'TERRAFORM_CHOICE'; readonly playerId: PlayerId; readonly nodeId: NodeId }
+  | { readonly kind: 'ROBOT_DUEL'; readonly playerId: PlayerId; readonly nodeId: NodeId; readonly remainingSteps: number }
   | { readonly kind: 'DEBT_LIQUIDATION'; readonly playerId: PlayerId; readonly creditorId: PlayerId | null; readonly amountDue: number; readonly resumeStep: DebtResumeStep }
   | { readonly kind: 'TILE_ACTION'; readonly playerId: PlayerId; readonly nodeId: NodeId; readonly actions: readonly ('BUY' | 'HOSTILE_BUYOUT' | 'FREE_UPGRADE' | 'SKIP')[] }
   | { readonly kind: 'LV4_EVOLUTION'; readonly playerId: PlayerId; readonly nodeId: NodeId; readonly isRemote: boolean }
@@ -691,17 +704,17 @@ export class EventPlaybackController {
 
 ---
 
-#### N3 · 全图选目标联动与按住窥视（Full-Board Targeting & Peek Overlay）
+#### N3 · 全图/邻接选目标联动与按住窥视（Targeting Overlay & Peek Board）
 
-**解决的问题**：空间改造类道具（绝对路障、建桥/断桥令、地貌重塑卷、量子传送石、约束版移形换位契）需要规则合法性校验、UI 顶部取消条、Pixi 相机自动拉远全图与合法格脉冲高亮四层协同；同时关键模态弹窗（S12/S14）需支持「按住窥视地图」瞬态透明化查看全局。
+**解决的问题**：「量子传送石」（全图选落点）与多浮桥桥头「建桥/断桥令」（选择邻接浮桥）需要规则合法性校验、UI 顶部取消条、Pixi 相机自动拉远/聚焦与合法格脉冲高亮四层协同；脚下即时施放道具（绝对路障、自动猜拳机器人、地貌重塑卷、单桥头建桥/断桥令）直接校验当前格执行或弹目标地貌选择（无需进入 S13）；同时关键模态弹窗（S12/S14）需支持「按住窥视地图」瞬态透明化查看全局。
 
 **参与组件**：
-- `src/engine/items.ts`：纯函数 `computeTargetPreview(state, playerId, itemId)` 计算全图每个节点的合法态、禁用原因与移形换位契 50% 跨级补差价。
+- `src/engine/items.ts`：纯函数 `computeTargetPreview(state, playerId, itemId)` 计算全图/邻接节点的合法态与禁用原因。
 - `src/state/uiStore.ts`：管理 `targetingState`（激活时自动收起抽屉）与 `isPeekingBoard`（按住时弹窗容器降为 `opacity: 0.12` 且 `pointer-events: none`）。
-- `src/renderer/CameraController.ts` & `VfxLayer.ts`：监听 `targetingState` 自动执行 `fitAll(true)` 拉远全图并渲染合法格翡翠脉冲环与非法格半透明压暗。
+- `src/renderer/CameraController.ts` & `VfxLayer.ts`：监听 `targetingState` 自动执行 `fitAll(true)` 拉远全图（多桥头聚焦邻接桥头）并渲染合法格翡翠脉冲环与非法格半透明压暗。
 
 **数据流**：
-`S07 点击空间道具 → computeTargetPreview() → uiStore.enterTargeting() → 收起抽屉 + camera:fitAll + Pixi 高亮合法格 → 点击合法格（移形换位契先弹差价确认）→ dispatch(USE_ITEM) → 退出选目标态`（任意时刻按 `Esc` 零消耗取消）。
+`S07 点击量子传送石/多桥头桥令 → computeTargetPreview() → uiStore.enterTargeting() → 收起抽屉 + camera:fitAll + Pixi 高亮合法格 → 点击合法格 → dispatch(USE_ITEM) → 退出选目标态`（任意时刻按 `Esc` 零消耗取消）。
 
 **实现范本：**
 
@@ -711,7 +724,6 @@ export interface TargetNodeEvaluation {
   readonly nodeId: NodeId;
   readonly valid: boolean;
   readonly reasonKey?: string;
-  readonly extraGoldCost?: number; // 如移形换位契跨级 50% 升级补差价
 }
 
 export function computeTargetPreview(
@@ -720,12 +732,12 @@ export function computeTargetPreview(
   itemId: ItemId,
   config: GameConfig
 ): Readonly<Record<NodeId, TargetNodeEvaluation>> {
-  // 纯函数校验同岛/路网距离 ≤ 4、等级差 ≤ 1、设施非不可改写格等
+  // 校验量子传送石合法落点 / 当前桥头节点所衔接的邻接浮桥等
   ...
 }
 ```
 
-**适用场景**：所有需在 64–72 格地图上指定目标格/浮桥的道具施放（S13），以及强买/进化/奇遇/债务弹窗的地图窥视交互。
+**适用场景**：需在地图上指定目标的道具施放（S13：量子传送石 / 多桥头动桥令），以及强买/进化/奇遇/债务弹窗的地图窥视交互。
 
 ---
 
@@ -868,7 +880,7 @@ mv assets/audio/bgm/*.m4a public/assets/audio/bgm/
 
 **启动顺序：**
 1. 执行上述初始化与依赖安装命令，并在 `vite.config.ts` 启用 `@tailwindcss/vite`、在 `src/styles/theme.css` 导入 `DESIGN.md` 全量 `@theme` 令牌。
-2. 迁移现有 3 首 `.m4a` BGM 至 `public/assets/audio/bgm/` 并登记至 `src/config/bgmPlaylist.ts`。
+2. 迁移现有 4 首 `.m4a` BGM（含 `cloud_gen_shin.m4a`）至 `public/assets/audio/bgm/` 并登记至 `src/config/bgmPlaylist.ts`。
 3. 按下方配置接入 **Context7** 与 **Chrome DevTools MCP**，确保 AI Agent 编码期始终查询最新版本 API 与真机视口表现。
 4. 按 Epic 顺序从 **E1（`src/config/` + `src/engine/` + `tests/engine/`）** 起步，先跑通纯规则单测与 64–72 格可玩垂直切片。
 

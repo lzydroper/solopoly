@@ -31,7 +31,7 @@ _本文件专为后续参与开发的 AI Agent 编写，仅浓缩容易被遗漏
 ### 引擎与框架铁律（Engine & Framework Rules）
 
 - **PixiJS v8 命令式隔离**：地图画布通过 `src/renderer/BoardRenderer.ts` 独立挂载与运行 `Application.init({ preference: 'webgpu' })`（自动回退 WebGL2），**严禁引入 `@pixi/react` 或用 React 状态驱动每帧动画**；Pixi 端在 React 外部直接通过 `useGameStore.subscribe(...)` 监听状态切片与 `TypedEventBus`。
-- **显式 `PendingInteraction` 中断流**：岔路、护盾抵伤、债务赎身（S14）、星门、奇遇、Lv.4 进化与胜负转无尽全部建模为可序列化 `GameState.pendingInteraction`，**严禁使用 `await openModal()` 异步回调阻塞结算管线**，确保任意节点自动存档后刷新可原位恢复。
+- **显式 `PendingInteraction` 中断流**：岔路、护盾抵伤、债务赎身（S14，含步进中途机器人决斗败北欠费 `AFTER_ROBOT_DUEL` 恢复反向与余步）、星门、奇遇、地貌选择、机器人比骰、Lv.4 进化与胜负转无尽全部建模为可序列化 `GameState.pendingInteraction`，**严禁使用 `await openModal()` 异步回调阻塞结算管线**，确保任意节点自动存档后刷新可原位恢复。
 - **单层互斥 UI 纪律**：React 19 侧通过 `uiStore` 单一枚举字段严格保证至多同时存在 1 个抽屉或 1 个模态弹窗，**严禁双层弹窗叠加**；S12/S14 弹窗需保留「按住窥视地图（`opacity: 0.12` + `pointer-events: none`）」瞬态。
 - **Tailwind v4 CSS-First 令牌**：在 `src/styles/theme.css` 通过 `@import "tailwindcss";` 与 `@theme` 1:1 映射 `DESIGN.md` 全量色彩/排版/圆角令牌，不使用旧版 `tailwind.config.js`，不引入外部字体 CDN。
 - **固定节奏有序事件播演**：引擎同步返回 `DomainEvent[]`，由 `src/runtime/playbackController.ts` 按固定步进节奏（人类 `200ms/步`、AI `150ms/步`；`prefers-reduced-motion` 下 `120ms` 淡入淡出）顺序播演；**已移除一键快进与 `1x/2x/4x` 倍速，S05 仅保留高优战况摘要条**。
@@ -55,12 +55,12 @@ _本文件专为后续参与开发的 AI Agent 编写，仅浓缩容易被遗漏
 ### 测试与数值模拟规则（Testing & Simulation Rules）
 
 - **确定性种子单测**：`tests/engine/`、`tests/ai/` 与 `tests/storage/` 使用 `vitest v5.1.2`（`pnpm test`）；所有含随机分支的测试**必须传入固定种子**（Mulberry32），禁止编写非确定性 flaky 测试。
-- **核心必测边界**：加法过路费修正池 + `1.75×` 危机封顶、1–5 章清算倍率、己方地/起锚港免远征税、无反制直买强买、约束版「移形换位契」（同岛或距离 `≤4` / 等级差 `≤1` / 跨级补 50% 升级差价）、量子传送石严格触发冷却且回港不触发清算、债务赎身挂起后原位恢复强买、以及 Zod 存档损坏与无痕禁写降级。
+- **核心必测边界**：加法过路费修正池 + `1.75×` 危机封顶、1–5 章清算倍率、己方地/起锚港免远征税、无反制直买强买、脚下施放约束（绝对路障免自拦 / 建桥断桥令仅桥头 / 地貌重塑卷仅脚下）、「自动猜拳机器人」（全员经过/停留比骰、平局机器人赢、输反向缴 `42🪙` 入奖池、赢摧毁独吞、单次行动连续反向防乒乓上限 `2` 次、`AFTER_ROBOT_DUEL` 债务挂起恢复）、量子传送石严格触发冷却且回港不触发清算、债务赎身挂起后原位恢复强买、以及 Zod 存档损坏与无痕禁写降级。
 - **无头平衡压测（`pnpm sim`）**：任何修改 `src/config/balance.ts` 或 `src/ai/` 的变更均须通过 `scripts/simulate.ts` 批量无头模拟验证无死循环、无 `NaN` 现金且指标收敛于 GDD 目标区间。
 
 ### 平台与构建规则（Platform & Build Rules）
 
-- **Cloudflare Pages 零 CDN 交付**：构建命令 `pnpm build`（先 `tsc --noEmit` 再 Vite 8 构建，产物输出 `dist/`）；**严禁任何外链字体、外链脚本或 CDN 依赖**；BGM 统一存放于 `public/assets/audio/bgm/` 并在 `src/config/bgmPlaylist.ts` 注册。
+- **Cloudflare Pages 零 CDN 交付**：构建命令 `pnpm build`（先 `tsc --noEmit` 再 Vite 8 构建，产物输出 `dist/`）；**严禁任何外链字体、外链脚本或 CDN 依赖**；4 首现有 Lyria BGM（含 `cloud_gen_shin.m4a`）统一迁入 `public/assets/audio/bgm/` 并在 `src/config/bgmPlaylist.ts` 注册。
 - **双端交互与安全区硬约束**：
   - 画布强制 `touch-action: none` + `overscroll-behavior: none`，由 `CameraController` 统一处理桌面拖拽/滚轮与移动单指拖拽/双指捏合（缩放锁定 `0.22×–2.0×`，位移 `> 8px` 抑制节点误点并解除棋子追踪）。
   - 全部贴边 HUD 必须叠加 `env(safe-area-inset-top / bottom / left / right)`，全端按钮点击热区 `≥ 44×44 px`（间距 `≥ 8px`）。
@@ -93,4 +93,4 @@ _本文件专为后续参与开发的 AI Agent 编写，仅浓缩容易被遗漏
 - 保持本文件精简高密度，仅保留 AI 容易踩坑的非显而易见规则。
 - 技术栈升级、平衡机制变更或范围调整时及时同步更新，定期剔除过时条目。
 
-Last Updated: 2026-12-18
+Last Updated: 2026-12-19

@@ -6,7 +6,7 @@ created: 2026-12-18
 updated: 2026-12-18
 sources:
   - _bmad-output/planning-artifacts/gdds/gdd-DaFuWen-2026-12-18/gdd.md
-  - _bmad-output/planning-artifacts/gdds/gdd-DaFuWen-2026-12-18/epics.md
+  - _bmad-output/planning-artifacts/epics.md
   - _bmad-output/planning-artifacts/gdds/gdd-DaFuWen-2026-12-18/decision-log.md
 colors:
   surface-sky: '#DCEEF8'
@@ -399,7 +399,7 @@ DaFuWen 彻底告别原型的“暗黑纯色块 + 零散系统 Emoji”观感，
 - **安全区硬约束**：所有贴边 HUD 容器必须应用 `env(safe-area-inset-top / bottom / left / right)` 并叠加 `{spacing.safe-margin-mobile}`（`12px`），严格避让刘海屏、灵动岛、圆角裁切与底部系统手势横条。
 - **竖屏（Portrait）**：
   - 顶栏压缩为双行紧凑条（首行：现金进度条 + 宝库 + 5 印章；次行：回合/天气 + 领跑 AI 摘要 + 菜单），总高 `≤ 76px`。
-  - 所有高频操作（投骰、岔路卡片、购地/强买按钮、结束回合、AI 一键快进、4 抽屉导航）严格沉底于**拇指自然可达区（屏幕下 1/3）**。
+  - 所有高频操作（投骰、岔路卡片、购地/强买按钮、结束回合、4 抽屉导航）严格沉底于**拇指自然可达区（屏幕下 1/3）**。
   - `drawer-panel` 呈底部半屏抽屉（最高占视口 `52%`），支持下滑或点遮罩收起。
 - **横屏（Landscape）**：
   - 顶栏回归单行精简态（`≤ 48px`）；右侧保留紧贴安全区的竖向主行动键（投骰/结束回合）与镜头工具条；底部收缩为单行 `44px` 抽屉条，最大化横向六岛群览视野。
@@ -447,17 +447,17 @@ DaFuWen 彻底告别原型的“暗黑纯色块 + 零散系统 Emoji”观感，
 | `atlas-button-danger` | 实心朱红底 + 深墨描边，专用于破坏性/高危不可逆操作 | 底 `{colors.danger}`，字 `{colors.ink-inverse}`，框 `{colors.ink-primary}`，`{typography.label}` | 最小高 `{spacing.touch-min}`，圆角 `{rounded.md}`；长按确认时内部自左向右填充深墨进度条 |
 | `hud-top-bar` | 现金储备/胜利目标条（带当前现金与目标额）、宝库阶数徽章、5 枚火漆印章槽、回合与天象天气牌、领跑 AI 迷你徽章、菜单按钮 | 底 `{colors.surface-parchment}`，框 `{colors.border-bronze}`，数值 `{typography.numeric-hud}`，亮灯印章 `{colors.danger}`，未亮 `{colors.surface-parchment-deep}` | 桌面单行 `52–56px`；移动竖屏紧凑双行 `≤ 76px`；领跑 AI 现金 ≥ 80% 时其徽章切换 `{colors.warning-soft}` 底 + `{colors.warning}` 脉冲描边 |
 | `rival-glance-popover` | 顶栏下方锚定卡片，列举 1–5 位 AI 性格纹章、净现金（含目标占比条）、已盖印章数、领地数与破产淘汰灰章 | 底 `{colors.surface-cloud}`，框 `{colors.border-bronze}`，分隔 `{colors.border-hairline}`，`{typography.body}` + `{typography.numeric-badge}` | 宽 `280–340px`（移动满宽减双倍安全边距），圆角 `{rounded.lg}`；破产 AI 降为 `55%` 不透明度并加盖「已破产」墨戳 |
-| `battle-ticker-bar` | 左侧单行关键战况摘要（图标 + 简讯）+ 右侧 AI 行动速度切换（`1x/2x/4x`）与一键快进胶囊按钮 | 常态 `{colors.surface-parchment-alt}` + `{colors.ink-primary}`；高优警戒（80% 现金/被掠夺/断桥）切 `{colors.danger-soft}` + `{colors.danger}`，`{typography.caption}` | 高 `32px`（触控按钮热区外扩至 `44px`），圆角 `{rounded.full}`；无高优消息时可轻隐至仅留最近一条日志 |
+| `battle-ticker-bar` | 单行关键战况摘要（图标 + 简讯，点击展开最近 10 条简明战史；遵循固定播演节奏，不挂载倍速或一键快进控件） | 常态 `{colors.surface-parchment-alt}` + `{colors.ink-primary}`；高优警戒（80% 现金/被掠夺/断桥/机器人爆奖）切 `{colors.danger-soft}` + `{colors.danger}`，`{typography.caption}` | 高 `32px`，圆角 `{rounded.full}`；无高优消息时可轻隐至仅留最近一条日志 |
 | `camera-control-rail` | 纵向排列 4–5 枚图标按钮：聚焦棋子（`F`）、全图总览（`M`）、放大（`+`）、缩小（`-`）、快捷图鉴 | 底 `{colors.surface-cloud}`，框 `{colors.border-bronze}`，图标 `{colors.ink-primary}`，激活追踪态底 `{colors.primary}` | 单键 `{spacing.touch-min}`（`44×44px`），间距 `{spacing.2}`，外框圆角 `{rounded.lg}`；缩放至极限 `0.22×` / `2.0×` 时对应键置灰禁用 |
-| `map-node-tile` | 异形地图节点基底（按所属岛屿水彩着底）、居中手绘地形/建筑矢量图、归属玩家色边与纹章角标、常驻状态微标（`★/MAX`、`⏳`、`🔒`、`✅`）、高危朱红环与外置过路费红牌、多棋子环形扇开锚点 | 基底 `{colors.surface-cloud}`，描边 `{colors.ink-primary}`，高危环 `{colors.danger}`，标价牌底 `{colors.danger}` + 字 `{colors.ink-inverse}`，`{typography.numeric-badge}` | 节点标准径 `48–56px`（随缩放清晰矢量化）；已抵押覆 `{colors.surface-parchment-deep}` 斜纹与锁徽；高危条件（过路费 ≥ 现金 30% 或 Lv.4 要塞）触发朱红双环与常驻价格牌 |
+| `map-node-tile` | 异形地图节点基底（按所属岛屿水彩着底）、居中手绘地形/建筑矢量图、归属玩家色边与纹章角标、常驻状态微标（`★/MAX`、`⏳`、`🔒`、`✅`、路障归属标、自动猜拳机器人图标及实时奖池金徽）、高危朱红环与外置过路费红牌、多棋子环形扇开锚点 | 基底 `{colors.surface-cloud}`，描边 `{colors.ink-primary}`，高危环 `{colors.danger}`，标价牌底 `{colors.danger}` + 字 `{colors.ink-inverse}`，`{typography.numeric-badge}` | 节点标准径 `48–56px`（随缩放清晰矢量化）；已抵押覆 `{colors.surface-parchment-deep}` 斜纹与锁徽；高危条件（过路费 ≥ 现金 30% 或 Lv.4 要塞）触发朱红双环与常驻价格牌；机器人奖池牌采用 `{colors.warning-soft}` 底 + `{colors.warning}` 描边 + 等宽数字 |
 | `map-synergy-bridge` | 三类地图拓扑叠加层：① 同属相邻领地间鎏金连携光脉；② 7–8 座木石/符文浮桥（开启实木桥板 / 关闭断裂虚线与桥墩）；③ 10 处未勘探秘境云雾与罗盘问号徽 | 连携线 `{colors.primary}`，开桥 `{colors.timber}`，断桥 `{colors.ink-muted}`，云雾 `{colors.fog-cloud}`（88% 不透明），问号徽 `{colors.relic}` | 连携线宽 `3–4px` 带轻微流光（减少动态模式下改为静态实金线）；首登揭开后云雾消散露地貌 |
 | `node-hover-tooltip` | 仅桌面端悬停显示：地块名 + 地形标、归属玩家纹章、实时过路费拆解（基准/连携/咽喉/危机倍率）、预计产出、冷却状态 | 底 `{colors.surface-cloud}`，框 `{colors.border-bronze}`，主字 `{colors.ink-primary}`，次字 `{colors.ink-secondary}`，`{typography.caption}` | 最大宽 `240px`，内距 `{spacing.3}`，圆角 `{rounded.md}`；自动避让视口边缘，绝不拦截点击 |
-| `bottom-action-dock` | 左侧 4 枚带快捷键角标（`1–4`）的抽屉按钮（道具与遗物 / 浮空黑市 / 领地与抵押 / 天赋与悬赏，含红点或数量徽标）+ 右侧主行动区（投骰 / 结束回合按钮） | 底 `{colors.surface-parchment}`，框 `{colors.border-bronze}`，激活抽屉标签 `{colors.primary}`，常态 `{colors.surface-parchment-alt}` | 最小高 `56px`，每项热区 `≥ {spacing.touch-min}`，圆角 `{rounded.lg}`；AI 回合时主投骰键自动切换为不可点击等待态或收纳让位给快进条 |
+| `bottom-action-dock` | 左侧 4 枚带快捷键角标（`1–4`）的抽屉按钮（道具与遗物 / 浮空黑市 / 领地与抵押 / 天赋与悬赏，含红点或数量徽标）+ 右侧主行动区（投骰 / 结束回合按钮） | 底 `{colors.surface-parchment}`，框 `{colors.border-bronze}`，激活抽屉标签 `{colors.primary}`，常态 `{colors.surface-parchment-alt}` | 最小高 `56px`，每项热区 `≥ {spacing.touch-min}`，圆角 `{rounded.lg}`；AI 回合时主投骰键自动切换为只读等待态 |
 | `drawer-panel` | 标题栏（标题 + 关键计数如 `背包 5/8` 或 `远程升级 1/1` + 关闭键）+ 内部滚动网格/列表区 | 标题底 `{colors.surface-parchment}`，内容底 `{colors.surface-cloud}`，框 `{colors.border-bronze}`，分隔 `{colors.border-hairline}`，`{typography.heading}` | 上圆角 `{rounded.xl}`，内距 `{spacing.4}`；桌面最大高 `38vh`，移动竖屏最大高 `52vh`；空态展示暖墨引导插文 |
 | `junction-lookahead-card` | 底部悬浮岔路抉择组：含标题「选择行进方向（剩余 N 步）」与 2–3 张并排/纵向方向卡，每张卡含方向箭标 + 前方 3–6 步核心标签（检查点、未勘探秘境、高危过路费标价、公共设施） | 底 `{colors.surface-cloud}`，框 `{colors.border-bronze}`，机会标签 `{colors.success-soft}`/`{colors.success}`，危险标签 `{colors.danger-soft}`/`{colors.danger}`，秘境标签 `{colors.relic-soft}`/`{colors.relic}` | 圆角 `{rounded.lg}`，单卡内距 `{spacing.3}`，点击热区全卡覆盖（高 `≥ 64px`）；桌面悬停或移动选中时地图同步高亮该分支前方路径 |
 | `context-decision-modal` | 居中羊皮纸装帧卡：图标徽章 + 衬线标题 + 关键数值对比块（内置 `{colors.surface-cloud}` 子卡）+ 底部主/次决策按钮组 | 主底 `{colors.surface-parchment}`，内卡 `{colors.surface-cloud}`，框 `{colors.border-bronze}`，遮罩 `{colors.scrim-ink}`（55%），`{typography.heading}` | 最大宽 `460px`（移动 `92vw`），圆角 `{rounded.xl}`，内距 `{spacing.5}`；Lv.4 进化与奇遇二选一采用双栏并排对比卡（移动竖屏自动叠排） |
 | `debt-liquidation-sheet` | 顶部朱红警戒头（应付债务 / 当前现金 / 仍缺金额）+ 绿色偿债达标进度条 + 物资抛售区（建材/秘晶步进器）+ 可抵押领地勾选表（标注要塞保护提示）+ 底部「完成清偿」/「宣告破产」按钮 | 主底 `{colors.surface-parchment}`，警示头 `{colors.danger-soft}` + `{colors.danger}`，进度条 `{colors.success}`，外框 `2px` `{colors.danger}`，`{typography.numeric-hud}` | 圆角 `{rounded.xl}`，内距 `{spacing.4}`；缺口未清零前「完成清偿」禁用，一旦 `当前现金 ≥ 债务` 立即亮起翡翠绿可点击态 |
-| `targeting-mode-banner` | 顶部居中深墨胶囊条：当前施放道具图标与名 + 生效规则简述（如移形换位契距离 ≤4 格 / 等级差 ≤1 及预估补差价）+ 右侧「取消（Esc）」键 | 底 `{colors.ink-primary}`，字 `{colors.ink-inverse}`，高亮数值 `{colors.primary}`；地图上合法格描 `{colors.success}` 脉冲环，非法格降为 `{colors.ink-muted}` 半透明 | 圆角 `{rounded.full}`，横内距 `{spacing.4}`，高 `≥ 44px`；进入该模式时底图自动缩放至全景视野 |
+| `targeting-mode-banner` | 顶部居中深墨胶囊条：当前施放道具图标与名 + 生效规则简述（量子传送石全图选落点 / 多桥头建桥或断桥令选择邻接浮桥）+ 右侧「取消（Esc）」键 | 底 `{colors.ink-primary}`，字 `{colors.ink-inverse}`，高亮数值 `{colors.primary}`；地图上合法格描 `{colors.success}` 脉冲环，非法格降为 `{colors.ink-muted}` 半透明 | 圆角 `{rounded.full}`，横内距 `{spacing.4}`，高 `≥ 44px`；进入该模式时底图自动缩放至全景视野（多桥头态聚焦邻接桥头） |
 | `compendium-record-modal` | 顶部 5 选项卡（道具 / 遗物 / 奇遇 / Lv.4 奇观 / 生涯战绩）+ 收集进度条 + 卡片网格（已解锁彩色矢量详解 / 未解锁羊皮纸剪影 + 获取线索） | 主底 `{colors.surface-parchment}`，已解锁卡 `{colors.surface-cloud}`，未解锁卡 `{colors.surface-parchment-alt}`，强调 `{colors.primary-deep}`，`{typography.heading}` | 最大宽 `760px`（移动全屏圆角抽屉），圆角 `{rounded.xl}`，内距 `{spacing.5}`；生涯战绩以 2×2 精装铭牌展示四大纪录 |
 | `onboarding-hint-toast` | 顶部/底部非阻塞轻浮卡：罗盘图标 + 单句核心提示（如“己方领地与起锚港免远征税”）+「知道了」与「不再提示」小按钮 | 底 `{colors.surface-cloud}`，左竖条与外框 `{colors.primary}`，主字 `{colors.ink-primary}`，徽章 `{colors.primary-deep}`，`{typography.body}` | 最大宽 `360px`，圆角 `{rounded.lg}`，内距 `{spacing.3}`；不加全屏遮罩，不阻塞地图点击与掷骰 |
 
