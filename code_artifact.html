@@ -1,0 +1,3021 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>浮空秘藏 · 硬核异形大富翁</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #050a14;
+      color: #e2e8f0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+    }
+    .glass {
+      background: rgba(11, 18, 34, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .glass-light {
+      background: rgba(30, 41, 59, 0.74);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .scroll-thin::-webkit-scrollbar { width: 5px; height: 5px; }
+    .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.45); border-radius: 999px; }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.45); }
+      50% { box-shadow: 0 0 20px 5px rgba(251, 191, 36, 0.65); }
+    }
+    .btn-roll-glow { animation: pulseGlow 2s infinite; }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-slide-up { animation: slideUp 0.2s ease-out; }
+    canvas { touch-action: none; display: block; }
+  </style>
+</head>
+<body class="relative w-screen h-[100dvh] bg-[#050a14] text-slate-100 select-none overflow-hidden">
+
+  <!-- 100% FULLSCREEN INTERACTIVE MAP CANVAS -->
+  <canvas id="gameCanvas" class="fixed inset-0 w-full h-full cursor-grab active:cursor-grabbing"></canvas>
+
+  <!-- MINIMAL FLOATING TOP HUD (Offset on mobile top-left so native close button never overlaps!) -->
+  <header class="fixed top-2 left-[68px] sm:left-3 right-2.5 z-20 pointer-events-none flex flex-col gap-1.5">
+    <div class="flex items-center justify-between gap-1.5">
+      <!-- Compact Turn & Resource Pill -->
+      <div class="pointer-events-auto glass rounded-2xl px-2.5 py-1.5 flex items-center gap-2 sm:gap-3 shadow-xl max-w-[calc(100vw-184px)] sm:max-w-[calc(100vw-140px)] overflow-x-auto scroll-thin">
+        <div class="flex items-center gap-1.5 shrink-0 pr-1.5 border-r border-slate-700/70">
+          <div class="leading-tight">
+            <div class="text-[11px] sm:text-xs font-extrabold text-amber-300 whitespace-nowrap" id="turnIndicator">你的回合</div>
+            <div class="text-[10px] text-slate-400 whitespace-nowrap">R<strong id="roundNum" class="text-slate-200">1</strong> · <span id="weatherBadge">☀️ 晴空</span></div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 sm:gap-2.5 text-xs sm:text-sm font-bold tabular-nums shrink-0">
+          <span class="flex items-center gap-0.5 text-amber-300" title="金币"><span>🪙</span><span id="resGold">1,000</span></span>
+          <span class="flex items-center gap-0.5 text-emerald-300" title="建材"><span>🪵</span><span id="resTimber">3</span></span>
+          <span class="flex items-center gap-0.5 text-cyan-300" title="秘晶"><span>💎</span><span id="resCrystal">1</span></span>
+          <span class="flex items-center gap-0.5 text-fuchsia-300" title="遗物"><span>✨</span><span id="resRelic">0</span></span>
+          <span class="flex items-center gap-0.5 text-rose-300 pl-1 border-l border-slate-700/70" title="巡境印章：收集后回到起点清算全额地租！"><span>🚩</span><span id="resStamps">0/5</span></span>
+        </div>
+        <div class="hidden md:flex items-center gap-1.5 pl-2 border-l border-slate-700/70 text-xs shrink-0">
+          <span id="vaultBadge" class="text-amber-300 font-semibold">Lv.1 行囊</span>
+          <span id="hoardScore" class="font-extrabold text-amber-100 tabular-nums">1,285</span>
+        </div>
+      </div>
+
+      <!-- Minimal Utility Icons -->
+      <div class="pointer-events-auto flex items-center gap-1 shrink-0">
+        <button id="btnSpeed" class="glass hover:bg-slate-700/80 h-9 px-2.5 rounded-xl text-[11px] font-bold text-slate-200 shadow-lg transition" title="切换AI速度">1x</button>
+        <button id="btnMute" class="glass hover:bg-slate-700/80 w-9 h-9 rounded-xl text-sm flex items-center justify-center shadow-lg transition" title="开关音效">🔊</button>
+        <button id="btnMenu" class="glass hover:bg-slate-700/80 w-9 h-9 rounded-xl text-sm flex items-center justify-center shadow-lg transition" title="玩法与重开">⚙️</button>
+      </div>
+    </div>
+
+    <!-- Collapsible Settings Popover -->
+    <div id="menuPopover" class="hidden pointer-events-auto self-end glass rounded-xl p-2 shadow-2xl flex flex-col gap-1.5 w-40 animate-slide-up">
+      <button id="btnHelp" class="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-700/70 text-xs font-semibold text-slate-100 transition">📖 玩法与图例</button>
+      <button id="btnReset" class="w-full text-left px-3 py-2 rounded-lg hover:bg-rose-600/40 text-xs font-semibold text-rose-300 transition">🔄 重新开局</button>
+    </div>
+  </header>
+
+  <!-- TARGET SELECTION BANNER -->
+  <div id="targetBanner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-30 glass border-amber-400/70 bg-amber-950/90 px-4 py-2 rounded-2xl shadow-2xl flex items-center gap-3 animate-slide-up max-w-[92vw]">
+    <span id="targetBannerText" class="text-xs sm:text-sm font-semibold text-amber-200">请点击地图上高亮的地块</span>
+    <button id="btnCancelTarget" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 shrink-0">取消</button>
+  </div>
+
+  <!-- COMPACT TOAST NOTIFICATIONS -->
+  <div id="toastContainer" class="fixed top-16 right-2.5 z-30 flex flex-col gap-1.5 pointer-events-none max-w-[260px]"></div>
+
+  <!-- DESKTOP HOVER TOOLTIP -->
+  <div id="mapTooltip" class="hidden pointer-events-none fixed z-20 glass rounded-xl px-3 py-2 text-xs shadow-2xl max-w-[240px] border-slate-600/60"></div>
+
+  <!-- RIGHT-EDGE FLOATING CAMERA CONTROLS -->
+  <div class="fixed right-2.5 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5">
+    <button id="btnFollow" class="glass hover:bg-slate-700/80 px-2 py-2 rounded-xl text-[11px] font-bold flex flex-col items-center justify-center shadow-lg transition border-amber-400/50 text-amber-300" title="锁定/解锁视角追踪">
+      <span class="text-sm leading-none">🎥</span>
+      <span id="followLabel" class="mt-0.5 text-[10px]">追踪</span>
+    </button>
+    <button id="btnFitMap" class="glass hover:bg-slate-700/80 w-10 h-10 rounded-xl text-xs font-bold flex items-center justify-center shadow-lg transition text-slate-200" title="全图总览">🗺️</button>
+    <button id="btnZoomIn" class="glass hover:bg-slate-700/80 w-10 h-10 rounded-xl text-base font-bold flex items-center justify-center shadow-lg transition">+</button>
+    <button id="btnZoomOut" class="glass hover:bg-slate-700/80 w-10 h-10 rounded-xl text-base font-bold flex items-center justify-center shadow-lg transition">−</button>
+  </div>
+
+  <!-- FLOATING TILE INSPECT POPUP CARD -->
+  <div id="tileInspectCard" class="hidden fixed bottom-28 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-sm glass rounded-2xl p-3.5 shadow-2xl border-amber-400/50 animate-slide-up"></div>
+
+  <!-- BOTTOM HUD: PRIMARY ACTION DOCK + FLOATING DRAWER LAUNCHERS -->
+  <div class="fixed bottom-3 left-2 right-2 z-20 pointer-events-none flex flex-col items-center gap-2">
+    <div id="actionDock" class="pointer-events-auto glass rounded-2xl px-3 py-2 shadow-2xl border-slate-700/80 flex items-center gap-2 flex-wrap justify-center max-w-[96vw]"></div>
+
+    <nav class="pointer-events-auto glass rounded-2xl px-2 py-1.5 shadow-xl flex items-center gap-1.5 sm:gap-2">
+      <button data-drawer="items" class="drawer-launch relative px-3 py-1.5 rounded-xl hover:bg-slate-700/70 active:scale-95 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition">
+        <span>🎒</span><span>道具</span>
+        <span id="badgeItems" class="px-1.5 py-0.2 rounded-full bg-slate-700 text-slate-200 text-[10px] font-extrabold">0</span>
+      </button>
+      <button data-drawer="vault" class="drawer-launch px-3 py-1.5 rounded-xl hover:bg-slate-700/70 active:scale-95 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition">
+        <span>🏛️</span><span>宝库</span>
+      </button>
+      <button data-drawer="evolve" class="drawer-launch relative px-3 py-1.5 rounded-xl hover:bg-slate-700/70 active:scale-95 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition">
+        <span>🧬</span><span>进化</span>
+        <span id="badgeEvolve" class="hidden w-2 h-2 rounded-full bg-fuchsia-400 absolute top-1 right-1"></span>
+      </button>
+      <button data-drawer="rivals" class="drawer-launch px-3 py-1.5 rounded-xl hover:bg-slate-700/70 active:scale-95 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition">
+        <span>🤖</span><span>局势</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- SLIDE-UP DRAWER OVERLAY -->
+  <div id="drawerOverlay" class="hidden fixed inset-0 z-40 bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
+    <div id="drawerSheet" class="glass w-full sm:max-w-md max-h-[78dvh] rounded-t-3xl sm:rounded-2xl flex flex-col shadow-2xl border-slate-600/60 animate-slide-up overflow-hidden">
+      <div class="flex items-center justify-between px-3 pt-2.5 pb-1.5 border-b border-slate-800/90 shrink-0">
+        <div class="flex items-center gap-1">
+          <button data-tab="items" class="side-tab px-2.5 py-1.5 rounded-lg text-xs font-bold transition">🎒 道具</button>
+          <button data-tab="vault" class="side-tab px-2.5 py-1.5 rounded-lg text-xs font-bold transition">🏛️ 宝库</button>
+          <button data-tab="evolve" class="side-tab px-2.5 py-1.5 rounded-lg text-xs font-bold transition">🧬 进化</button>
+          <button data-tab="rivals" class="side-tab px-2.5 py-1.5 rounded-lg text-xs font-bold transition">🤖 局势</button>
+        </div>
+        <button id="btnCloseDrawer" class="w-8 h-8 rounded-full bg-slate-800/90 hover:bg-slate-700 text-slate-300 flex items-center justify-center text-sm font-bold">✕</button>
+      </div>
+      <div id="sidebarBody" class="flex-1 overflow-y-auto scroll-thin p-3.5 space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- MODAL OVERLAY -->
+  <div id="modalOverlay" class="hidden fixed inset-0 z-50 bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="modalCard" class="glass rounded-2xl max-w-lg w-full max-h-[86dvh] overflow-y-auto scroll-thin p-5 shadow-2xl border-slate-600/60 animate-slide-up"></div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. SYNTHESIZED WEB AUDIO ENGINE
+  // =========================================================================
+  const Sound = {
+    ctx: null,
+    muted: false,
+    init() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    },
+    tone(freq, dur, type = 'sine', vol = 0.08, delay = 0) {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime + delay;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(vol, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain); gain.connect(this.ctx.destination);
+      osc.start(now); osc.stop(now + dur + 0.02);
+    },
+    dice() { for (let i = 0; i < 4; i++) this.tone(240 + Math.random() * 260, 0.05, 'triangle', 0.06, i * 0.045); },
+    step() { this.tone(440 + Math.random() * 80, 0.06, 'sine', 0.05); },
+    coin(combo = 1) {
+      const base = 660 + Math.min(combo, 8) * 55;
+      this.tone(base, 0.12, 'sine', 0.07, 0);
+      this.tone(base * 1.25, 0.16, 'triangle', 0.07, 0.06);
+    },
+    build() {
+      this.tone(220, 0.1, 'triangle', 0.09, 0);
+      this.tone(330, 0.14, 'triangle', 0.08, 0.07);
+      this.tone(440, 0.18, 'sine', 0.08, 0.14);
+    },
+    evolve() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.25, 'triangle', 0.08, i * 0.08)); },
+    terraform() {
+      this.tone(130, 0.24, 'sawtooth', 0.06, 0);
+      this.tone(195, 0.28, 'triangle', 0.07, 0.1);
+    },
+    alert() {
+      this.tone(320, 0.14, 'sawtooth', 0.06, 0);
+      this.tone(240, 0.2, 'sawtooth', 0.06, 0.12);
+    }
+  };
+
+  // =========================================================================
+  // 2. GAME DATA DEFINITIONS (Hardcore Economy & Exploration-Only Items)
+  // =========================================================================
+  const TERRAIN_INFO = {
+    start:   { name: '起锚港湾', icon: '⚓', color: '#f59e0b', bg: '#451a03', buyable: false, desc: '地租清算中心！必须携带区域「🚩 检查点印章」回到此处才能领取领地收益（无印章仅发低保）！' },
+    checkpoint: { name: '区域检查点', icon: '🚩', color: '#f43f5e', bg: '#4c0519', buyable: false, desc: '不可购买的区域界碑（阻断跨区连携）。经过即可盖章，带印章回起点按倍率结算巨额地租与物资！' },
+    gold:    { name: '黄金矿脉', icon: '🪙', color: '#fbbf24', bg: '#422006', buyable: true,  baseCost: 280, baseToll: 200, prod: { gold: 55, timber: 0, crystal: 0 }, desc: '高额过路费与稳定金币产出，升级后是收租杀手锏。' },
+    timber:  { name: '翡翠林海', icon: '🪵', color: '#34d399', bg: '#064e3b', buyable: true,  baseCost: 240, baseToll: 165, prod: { gold: 25, timber: 1, crystal: 0 }, desc: '稳定产出建材与金币，支撑升级与要塞建设。' },
+    crystal: { name: '秘晶高地', icon: '💎', color: '#38bdf8', bg: '#0c4a6e', buyable: true,  baseCost: 360, baseToll: 245, prod: { gold: 30, timber: 0, crystal: 1 }, desc: '稀缺秘晶产地与高危高租要地，驱动终极进化！' },
+    supply:  { name: '遗迹补给', icon: '📦', color: '#2dd4bf', bg: '#134e4a', buyable: false, desc: '深入险境才能找到的野生空投！停留随机获得 1~2 件稀有战术道具！' },
+    relic:   { name: '秘宝圣坛', icon: '✨', color: '#e879f9', bg: '#4a044e', buyable: false, desc: '偏远绝境中的神圣遗迹，停留发掘 1 件永久叠加遗物！' },
+    mystery: { name: '奇遇裂隙', icon: '🎲', color: '#a78bfa', bg: '#2e1065', buyable: false, desc: '高风险随机奇遇、暗拍会、或绝境翻盘道具！' },
+    market:  { name: '浮空黑市', icon: '⚖️', color: '#fb923c', bg: '#431407', buyable: false, desc: '停留开启黑市限时道具盲盒/特卖（唯一能买到道具的地方）！' },
+    portal:  { name: '星界传送', icon: '🌀', color: '#818cf8', bg: '#1e1b4b', buyable: false, desc: '绝境逃生或奇袭偷家的跨海星门！瞬间跃迁至另一端。' },
+    hazard:  { name: '深渊险地', icon: '🌋', color: '#f43f5e', bg: '#4c0519', buyable: false, desc: '凶险绝地：扣除 260 金币（可能捡到秘晶），可用重塑卷改造成矿脉！' },
+    swamp:   { name: '沼泽泥潭', icon: '🫧', color: '#84cc16', bg: '#1a2e05', buyable: true,  baseCost: 180, baseToll: 55,  prod: { gold: 25, timber: 1, crystal: 0 }, desc: '被地貌重塑腐蚀的泥潭，过路费暴跌。' }
+  };
+
+  const EVOLUTION_PATHS = {
+    toll: {
+      id: 'toll', name: '虹吸收税要塞', icon: '🏰', badge: '死亡收租',
+      desc: '过路费飙升至 7.5x（足以将对手逼到卖地破产！），并额外掠夺踩中者 2 建材或 1 秘晶；相邻己方地块过路费 +35%。',
+      tollMult: 2.35, prodMult: 1.15
+    },
+    hoard: {
+      id: 'hoard', name: '永动囤积奇观', icon: '🌟', badge: '爆产印钞',
+      desc: '每回合自动产出 2.5x 物资并额外 +1 秘晶；每 4 回合凭空刷出 1 件随机稀有道具！',
+      tollMult: 1.45, prodMult: 2.5
+    }
+  };
+
+  // Exploration-only tactical items (NO self-crafting!)
+  const ITEMS_DB = {
+    remote_dice:  { id: 'remote_dice',  name: '遥控骰子', icon: '🎯', marketPrice: 280, desc: '精准指定步数（1~6），绝境躲避敌方Lv.4要塞或精准踩补给箱！' },
+    turbo_dice:   { id: 'turbo_dice',   name: '双倍充能骰', icon: '⚡', marketPrice: 240, desc: '投掷 2 颗骰子（2~12步）高速突围，且每经过1格拾取 +35🪙。' },
+    roadblock:    { id: 'roadblock',    name: '绝对路障', icon: '🚧', marketPrice: 220, desc: '放在咽喉要道或自家要塞上，强制下一个路过者当场停下交租！' },
+    terraform:    { id: 'terraform',    name: '地貌重塑卷', icon: '🌋', marketPrice: 340, desc: '把险地改为秘晶高地，或将敌方咽喉Lv.4要塞腐蚀成沼泽破防！' },
+    bridge_cmd:   { id: 'bridge_cmd',   name: '建桥/断桥令', icon: '🌉', marketPrice: 360, desc: '炸断战略浮桥把对手关进收租口袋阵，或架起新桥绝境逃生！' },
+    warp_stone:   { id: 'warp_stone',   name: '量子传送石', icon: '🌀', marketPrice: 320, desc: '立刻跃迁至任意己方领地或秘宝圣坛，逃离包围圈神技！' },
+    heist_drone:  { id: 'heist_drone',  name: '黑市掠夺蜂', icon: '🛸', marketPrice: 300, desc: '从最富有的对手宝库掠夺 18% 金币 + 2 建材 + 1 秘晶（护盾可挡）。' },
+    aegis:        { id: 'aegis',        name: '减伤护盾', icon: '🛡️', marketPrice: 310, desc: '减伤保命！抵消下一次过路费的 50%（最高减免 600🪙），或完全抵挡 1 次险地/掠夺。' },
+    market_surge: { id: 'market_surge', name: '市场操盘书', icon: '📈', marketPrice: 260, desc: '拉升黑市建材与秘晶收购价 +70%（3回合），高位套现救命！' },
+    harvest_boom: { id: 'harvest_boom', name: '丰收大爆发', icon: '🌾', marketPrice: 380, desc: '立刻结算你所有领地 2 倍回合产出，瞬间回血翻盘！' },
+    buyout_permit:{ id: 'buyout_permit',name: '强买折价券', icon: '💼', marketPrice: 350, desc: '下次高价强买对手地皮享 6 折金币且免除秘晶消耗！' },
+    land_swap:    { id: 'land_swap',    name: '移形换位契', icon: '🔄', marketPrice: 440, desc: '用你最低级的 1 块地皮，强行换走对手的任意核心咽喉要塞！' }
+  };
+
+  const BOUNTY_POOL = [
+    { id: 'b_syn',   title: '连携起步', desc: '拥有 2 块相邻领地形成金色连线', rewardText: '+350🪙 +1随机道具', check: (p) => G.nodes.some(n => n.owner === p.id && getSynergyCount(n.id, p.id) >= 1), grant: (p) => { p.gold += 350; grantRandomItem(p, true); } },
+    { id: 'b_buyout',title: '资本并购', desc: '高价强买 1 块对手的地皮', rewardText: '+450🪙 +1随机道具', check: (p) => (p.stats && p.stats.buyouts >= 1), grant: (p) => { p.gold += 450; grantRandomItem(p, true); } },
+    { id: 'b_geo',   title: '封锁地貌', desc: '使用地貌重塑或炸桥/建桥 1 次', rewardText: '+400🪙 +2💎', check: (p) => (p.stats && p.stats.terraforms >= 1), grant: (p) => { p.gold += 400; p.crystal += 2; } },
+    { id: 'b_evo',   title: '要塞进化', desc: '将任意一块领地进化至 Lv.4', rewardText: '+1件永久遗物！', check: (p) => G.nodes.some(n => n.owner === p.id && n.level === 4), grant: (p) => { grantRandomRelic(p); } },
+    { id: 'b_ko',    title: '破产收割', desc: '让任意 1 位 AI 领主破产淘汰', rewardText: '+1200🪙 +3💎', check: () => G.players.some(x => !x.isHuman && x.bankrupted), grant: (p) => { p.gold += 1200; p.crystal += 3; } }
+  ];
+
+  const RELICS_POOL = [
+    { id: 'golden_abacus', name: '黄金算盘', icon: '🧮', desc: '带印章回起点清算时，额外获得 +25% 金币分红！' },
+    { id: 'crystal_prism', name: '星穹棱镜', icon: '🔮', desc: '每拥有 4 块领地，每回合额外产出 +1 秘晶。' },
+    { id: 'compass_fork',  name: '岔路罗盘', icon: '🧭', desc: '每次经过 3 条以上岔路的咽喉节点，拾取 +80🪙 与 +1🪵。' },
+    { id: 'titan_wrench',  name: '泰坦扳手', icon: '🔧', desc: '地块升级与进化消耗永久降低 20%。' },
+    { id: 'hoard_magnet',  name: '囤积磁石', icon: '🧲', desc: '相邻领地连携产出加成额外 +20%！' },
+    { id: 'emerald_seed',  name: '翡翠圣种', icon: '🌱', desc: '每回合自动产出 +1 建材，且购买林海/金矿享 85 折。' },
+    { id: 'tax_seal',      name: '领主征税印', icon: '📜', desc: '对手踩到你的领地时，过路费额外 +30%！' },
+    { id: 'aether_bag',    name: '次元百宝袋', icon: '👜', desc: '每 4 回合自动刷出 1 件随机稀缺道具放入背包。' },
+    { id: 'geo_core',      name: '地脉核心', icon: '🌍', desc: '每次改地形或炸桥/建桥，立刻获赠 +260🪙 +1💎。' },
+    { id: 'lucky_dice',    name: '命运双骰', icon: '🎲', desc: '投骰有 15% 概率触发双倍步数与沿途金币拾取。' }
+  ];
+
+  const LORD_TALENTS = [
+    { id: 'hoard_1', branch: '囤积大亨', name: '远征分红', icon: '💰', cost: { crystal: 3, relic: 0 }, desc: '回起点清算时所有领地产出 +25%，并减免 50% 远征维持费。' },
+    { id: 'hoard_2', branch: '囤积大亨', name: '连携网络', icon: '🔗', req: 'hoard_1', cost: { crystal: 5, relic: 1 }, desc: '己方相邻领地连携产出倍率额外 +25%！' },
+    { id: 'hoard_3', branch: '囤积大亨', name: '无尽仓廪', icon: '👑', req: 'hoard_2', cost: { crystal: 8, relic: 2 }, desc: '每回合 30% 概率触发丰收暴击，所有领地产出翻倍！' },
+    { id: 'geo_1',   branch: '地貌主宰', name: '荒野勘探', icon: '⛏️', cost: { crystal: 3, relic: 0 }, desc: '经过无主地块时采集 +35🪙，25% 概率 +1🪵。' },
+    { id: 'geo_2',   branch: '地貌主宰', name: '黑市VIP',  icon: '🌉', req: 'geo_1', cost: { crystal: 5, relic: 1 }, desc: '黑市购买道具享 7 折优惠，并立刻获赠 1 张「建桥/断桥令」。' },
+    { id: 'geo_3',   branch: '地貌主宰', name: '岛屿主权', icon: '🏝️', req: 'geo_2', cost: { crystal: 8, relic: 2 }, desc: '进化地块免秘晶，且所有深渊险地对你改为 +180🪙 +1💎！' },
+    { id: 'tac_1',   branch: '博弈大师', name: '顺手牵羊', icon: '🧤', cost: { crystal: 3, relic: 0 }, desc: '与 AI 同格时偷取其 120 金币。' },
+    { id: 'tac_2',   branch: '博弈大师', name: '钢铁防线', icon: '🎯', req: 'tac_1', cost: { crystal: 5, relic: 1 }, desc: '你受到的敌方过路费 -20%，你布置的路障额外罚敌 220🪙。' },
+    { id: 'tac_3',   branch: '博弈大师', name: '命运执掌', icon: '⚡', req: 'tac_2', cost: { crystal: 8, relic: 2 }, desc: '每 4 回合自动获得 1 个「遥控骰子」，精准控场！' }
+  ];
+
+  const VAULT_TIERS = [
+    { lv: 1, name: '行囊',     minScore: 0,     payoutBonus: 0,    bonus: '起点清算 1.0x' },
+    { lv: 2, name: '商栈',     minScore: 4200,  payoutBonus: 0.12, bonus: '起点清算 +12%' },
+    { lv: 3, name: '黄金金库', minScore: 9500,  payoutBonus: 0.25, bonus: '起点清算 +25%' },
+    { lv: 4, name: '浮空秘藏', minScore: 18000, payoutBonus: 0.40, bonus: '起点清算 +40%' },
+    { lv: 5, name: '永恒神库', minScore: 35000, payoutBonus: 0.60, bonus: '起点清算 +60%' }
+  ];
+
+  const WEATHERS = [
+    { id: 'clear',   name: '☀️ 晴空', desc: '风平浪静，正常产出。', goldMult: 1, timberMult: 1, crystalMult: 1 },
+    { id: 'crystal', name: '💎 晶潮', desc: '秘晶高地双倍产出！', goldMult: 1, timberMult: 1, crystalMult: 2 },
+    { id: 'harvest', name: '🌿 丰年', desc: '林海与金矿产出 +40%！', goldMult: 1.4, timberMult: 1.4, crystalMult: 1 },
+    { id: 'storm',   name: '⚡ 雷市', desc: '黑市波动加剧，过路费暗流涌动！', goldMult: 1.1, timberMult: 1, crystalMult: 1.2 }
+  ];
+
+  // =========================================================================
+  // 3. MASSIVE ASYMMETRIC 48-NODE ARCHIPELAGO (Chokepoints, Pockets & 6 Bridges)
+  // =========================================================================
+  function createInitialMap() {
+    const rawNodes = [
+      // Zone 0: 破碎起锚港 (Center-West Hub, 0..5)
+      { id: 0,  x: 620,  y: 610,  type: 'start',   name: '破碎起锚港',   region: '破碎港湾' },
+      { id: 1,  x: 735,  y: 530,  type: 'gold',    name: '港湾税关',     region: '破碎港湾', choke: true },
+      { id: 2,  x: 745,  y: 685,  type: 'timber',  name: '潮汐栈道',     region: '破碎港湾', choke: true },
+      { id: 3,  x: 615,  y: 755,  type: 'mystery', name: '迷雾渡口',     region: '破碎港湾' },
+      { id: 4,  x: 490,  y: 685,  type: 'gold',    name: '旧船坞',       region: '破碎港湾' },
+      { id: 5,  x: 495,  y: 535,  type: 'timber',  name: '断崖灯塔',     region: '破碎港湾' },
+
+      // Zone 1: 北境冰渊峡谷 (Far North Narrow Pocket, 6..13) — Single base entrance at 6!
+      { id: 6,  x: 775,  y: 410,  type: 'crystal', name: '冰峡咽喉',     region: '北境冰渊', choke: true },
+      { id: 7,  x: 665,  y: 320,  type: 'checkpoint', name: '冰渊检查点', region: '北境冰渊', stampId: 'north', stampLabel: '北境印章' },
+      { id: 8,  x: 545,  y: 235,  type: 'crystal', name: '冰晶矿脉',     region: '北境冰渊' },
+      { id: 9,  x: 455,  y: 128,  type: 'hazard',  name: '冻土裂谷',     region: '北境冰渊' },
+      { id: 10, x: 625,  y: 82,   type: 'relic',   name: '极北圣坛',     region: '北境冰渊' },
+      { id: 11, x: 800,  y: 110,  type: 'supply',  name: '冰封补给仓',   region: '北境冰渊' },
+      { id: 12, x: 905,  y: 210,  type: 'crystal', name: '霜牙尖塔',     region: '北境冰渊' },
+      { id: 13, x: 800,  y: 295,  type: 'market',  name: '极地黑市',     region: '北境冰渊' },
+
+      // Zone 2: 东海黄金半岛 (Far East Jutting Trap, 14..23) — Single land isthmus 14->15!
+      { id: 14, x: 1235, y: 485,  type: 'gold',    name: '黄金地峡·西',  region: '黄金半岛', choke: true },
+      { id: 15, x: 1365, y: 450,  type: 'gold',    name: '黄金地峡·东',  region: '黄金半岛', choke: true },
+      { id: 16, x: 1485, y: 345,  type: 'timber',  name: '琥珀密林',     region: '黄金半岛' },
+      { id: 17, x: 1635, y: 340,  type: 'gold',    name: '鎏金矿场',     region: '黄金半岛' },
+      { id: 18, x: 1730, y: 465,  type: 'relic',   name: '黄金半岛神殿', region: '黄金半岛' },
+      { id: 19, x: 1700, y: 615,  type: 'supply',  name: '沉金空投箱',   region: '黄金半岛' },
+      { id: 20, x: 1575, y: 715,  type: 'gold',    name: '熔金铸坊',     region: '黄金半岛' },
+      { id: 21, x: 1445, y: 675,  type: 'portal',  name: '东海星门',     region: '黄金半岛', portalTarget: 35 },
+      { id: 22, x: 1345, y: 590,  type: 'mystery', name: '半岛秘境',     region: '黄金半岛' },
+      { id: 23, x: 1480, y: 515,  type: 'checkpoint', name: '半岛检查点', region: '黄金半岛', stampId: 'east', stampLabel: '半岛印章' },
+
+      // Zone 3: 南疆熔岩迷宫 (South Crater Pocket, 24..31) — Chokepoint at 25->24!
+      { id: 24, x: 845,  y: 785,  type: 'gold',    name: '焦岩关口',     region: '熔岩迷宫', choke: true },
+      { id: 25, x: 850,  y: 665,  type: 'hazard',  name: '炙热焦道',     region: '熔岩迷宫' },
+      { id: 26, x: 745,  y: 895,  type: 'crystal', name: '黑曜石坑',     region: '熔岩迷宫' },
+      { id: 27, x: 660,  y: 1030, type: 'hazard',  name: '熔岩断层',     region: '熔岩迷宫' },
+      { id: 28, x: 840,  y: 1125, type: 'relic',   name: '火山心脏',     region: '熔岩迷宫' },
+      { id: 29, x: 1045, y: 1085, type: 'gold',    name: '赤焰金库',     region: '熔岩迷宫' },
+      { id: 30, x: 1170, y: 960,  type: 'market',  name: '灰烬黑市',     region: '熔岩迷宫' },
+      { id: 31, x: 1020, y: 850,  type: 'checkpoint', name: '熔岩检查点', region: '熔岩迷宫', stampId: 'south', stampLabel: '熔岩印章' },
+
+      // Zone 4: 西域沉船暗礁 (Far West Crescent, 32..38)
+      { id: 32, x: 360,  y: 745,  type: 'timber',  name: '暗礁浅桥',     region: '沉船暗礁', choke: true },
+      { id: 33, x: 455,  y: 880,  type: 'gold',    name: '沉船浅滩',     region: '沉船暗礁' },
+      { id: 34, x: 275,  y: 905,  type: 'supply',  name: '海盗补给箱',   region: '沉船暗礁' },
+      { id: 35, x: 120,  y: 780,  type: 'portal',  name: '西海星门',     region: '沉船暗礁', portalTarget: 21 },
+      { id: 36, x: 95,   y: 575,  type: 'relic',   name: '深海祭坛',     region: '沉船暗礁' },
+      { id: 37, x: 175,  y: 390,  type: 'crystal', name: '珊瑚晶礁',     region: '沉船暗礁' },
+      { id: 38, x: 345,  y: 455,  type: 'checkpoint', name: '暗礁检查点', region: '沉船暗礁', stampId: 'west', stampLabel: '暗礁印章' },
+
+      // Zone 5: 中央浮空险峰 (Center-East Highground, 39..47)
+      { id: 39, x: 895,  y: 485,  type: 'timber',  name: '浮空索桥',     region: '浮空险峰', choke: true },
+      { id: 40, x: 995,  y: 375,  type: 'crystal', name: '苍穹石阶',     region: '浮空险峰' },
+      { id: 41, x: 1110, y: 260,  type: 'crystal', name: '星辉尖顶',     region: '浮空险峰' },
+      { id: 42, x: 1125, y: 465,  type: 'gold',    name: '云端税塔',     region: '浮空险峰', choke: true },
+      { id: 43, x: 1020, y: 540,  type: 'checkpoint', name: '险峰检查点', region: '浮空险峰', stampId: 'spire', stampLabel: '险峰印章' },
+      { id: 44, x: 970,  y: 655,  type: 'gold',    name: '悬崖商栈',     region: '浮空险峰' },
+      { id: 45, x: 1135, y: 660,  type: 'timber',  name: '翠林高台',     region: '浮空险峰' },
+      { id: 46, x: 1265, y: 245,  type: 'supply',  name: '浮空空投箱',   region: '浮空险峰' },
+      { id: 47, x: 1195, y: 785,  type: 'market',  name: '云海黑市',     region: '浮空险峰' }
+    ];
+
+    const baseEdges = [
+      // Zone 0
+      [0,1],[0,2],[0,5],[1,2],[2,3],[3,4],[4,5],
+      // Zone 1 (Single choke entry 1-6!)
+      [1,6],[6,7],[7,8],[8,9],[9,10],[10,11],[11,12],[12,13],[13,7],
+      // Zone 5 (Highground)
+      [1,39],[39,40],[39,44],[40,41],[40,43],[41,42],[41,46],[42,46],[42,43],[42,45],[43,44],[44,45],[44,25],[45,47],[44,47],
+      // Zone 2 (Single land isthmus 42-14-15!)
+      [42,14],[14,15],[15,16],[16,17],[17,18],[18,19],[19,20],[20,21],[21,22],[22,23],[23,15],[23,18],
+      // Zone 3 (Single choke entry 2-25-24!)
+      [2,25],[25,24],[24,26],[26,27],[27,28],[28,29],[29,30],[30,31],[31,24],
+      // Zone 4 (West Atoll)
+      [4,32],[3,33],[5,38],[32,33],[32,34],[33,34],[34,35],[35,36],[36,37],[37,38]
+    ];
+
+    const bridges = [
+      { id: 'b0', a: 12, b: 41, open: true,  name: '北境冰渊桥' },
+      { id: 'b1', a: 9,  b: 37, open: false, name: '西北断崖桥' },
+      { id: 'b2', a: 20, b: 30, open: false, name: '东南熔金桥' },
+      { id: 'b3', a: 27, b: 33, open: true,  name: '西南沉船栈桥' },
+      { id: 'b4', a: 46, b: 16, open: false, name: '东海天空索桥' },
+      { id: 'b5', a: 47, b: 30, open: true,  name: '云海熔岩浮桥' }
+    ];
+
+    const nodes = rawNodes.map(n => ({
+      ...n, owner: null, level: 0, evolution: null, roadblock: null, mortgaged: false, cooldown: 0, baseEdges: []
+    }));
+    for (const [u, v] of baseEdges) {
+      nodes[u].baseEdges.push(v);
+      nodes[v].baseEdges.push(u);
+    }
+    return { nodes, bridges };
+  }
+
+  // =========================================================================
+  // 4. GAME STATE & CAMERA TRACKING
+  // =========================================================================
+  let G = null;
+  let activeTab = 'items';
+  let drawerOpen = false;
+  let aiSpeed = 1;
+  let targetingMode = null;
+  let selectedNodeId = null;
+  let hoveredNodeId = null;
+  let particles = [];
+  let floatingTexts = [];
+  let animFrame = null;
+
+  const cam = {
+    x: 0, y: 0, scale: 0.85,
+    follow: true,
+    dragging: false, lastX: 0, lastY: 0, moved: false,
+    pointers: new Map(), lastPinchDist: null
+  };
+
+  function getIdealFollowScale() {
+    const w = window.innerWidth;
+    if (w < 640) return 0.86;
+    if (w < 1024) return 0.88;
+    return 0.92;
+  }
+
+  function setFollowMode(enabled, snapZoom = false) {
+    cam.follow = enabled;
+    if (enabled && snapZoom) cam.scale = getIdealFollowScale();
+    const btn = document.getElementById('btnFollow');
+    const lbl = document.getElementById('followLabel');
+    if (btn && lbl) {
+      btn.classList.toggle('border-amber-400/60', enabled);
+      btn.classList.toggle('text-amber-300', enabled);
+      btn.classList.toggle('border-slate-700', !enabled);
+      btn.classList.toggle('text-slate-300', !enabled);
+      lbl.textContent = enabled ? '追踪' : '定位';
+    }
+  }
+
+  function initNewGame() {
+    if (G && G.aiTimer) clearTimeout(G.aiTimer);
+    targetingMode = null;
+    selectedNodeId = null;
+    closeDrawer();
+    closeTileInspect();
+    particles = [];
+    floatingTexts = [];
+
+    const { nodes, bridges } = createInitialMap();
+
+    // Hardcore start: 0 items, 0 shields, tight 1000 Gold! Explore & survive!
+    const players = [
+      {
+        id: 0, name: '你（浮空领主）', isHuman: true, color: '#fbbf24', emoji: '👑',
+        personality: '玩家', pos: 0, prevPos: null,
+        gold: 1000, timber: 3, crystal: 1,
+        relics: [], talents: [], items: [],
+        shield: 0, buyoutDiscount: false, stamps: [], upgradedThisTurn: false, stats: { buyouts: 0, terraforms: 0 },
+        bankrupted: false, visualX: nodes[0].x, visualY: nodes[0].y, vaultLv: 1
+      },
+      {
+        id: 1, name: '赤焰霸主', isHuman: false, color: '#f43f5e', emoji: '🔥',
+        personality: '铁血围猎AI', pos: 0, prevPos: null,
+        gold: 1150, timber: 4, crystal: 2,
+        relics: [], talents: [], items: [],
+        shield: 0, buyoutDiscount: false, stamps: [], upgradedThisTurn: false, stats: { buyouts: 0, terraforms: 0 },
+        bankrupted: false, visualX: nodes[0].x, visualY: nodes[0].y, vaultLv: 1
+      },
+      {
+        id: 2, name: '星穹大贤', isHuman: false, color: '#38bdf8', emoji: '🔭',
+        personality: '极速进化AI', pos: 0, prevPos: null,
+        gold: 1100, timber: 4, crystal: 2,
+        relics: [], talents: [], items: [],
+        shield: 0, buyoutDiscount: false, stamps: [], upgradedThisTurn: false, stats: { buyouts: 0, terraforms: 0 },
+        bankrupted: false, visualX: nodes[0].x, visualY: nodes[0].y, vaultLv: 1
+      },
+      {
+        id: 3, name: '翡翠财阀', isHuman: false, color: '#34d399', emoji: '💎',
+        personality: '垄断套利AI', pos: 0, prevPos: null,
+        gold: 1200, timber: 5, crystal: 1,
+        relics: [], talents: [], items: [],
+        shield: 0, buyoutDiscount: false, stamps: [], upgradedThisTurn: false, stats: { buyouts: 0, terraforms: 0 },
+        bankrupted: false, visualX: nodes[0].x, visualY: nodes[0].y, vaultLv: 1
+      },
+      {
+        id: 4, name: '深渊刺客', isHuman: false, color: '#c084fc', emoji: '🦊',
+        personality: '断桥劫掠AI', pos: 0, prevPos: null,
+        gold: 1100, timber: 4, crystal: 2,
+        relics: [], talents: [], items: [],
+        shield: 0, buyoutDiscount: false, stamps: [], upgradedThisTurn: false, stats: { buyouts: 0, terraforms: 0 },
+        bankrupted: false, visualX: nodes[0].x, visualY: nodes[0].y, vaultLv: 1
+      }
+    ];
+
+    G = {
+      round: 1, turnIdx: 0, phase: 'ROLL',
+      nodes, bridges, players,
+      weather: WEATHERS[0],
+      marketPrices: { timber: 45, crystal: 92 }, marketSoldThisTurn: { timber: 0, crystal: 0 },
+      marketSurgeTurns: 0,
+      pendingSteps: 0, turboActive: false, forkChoices: [],
+      logs: [], completedBounties: [], activeBounty: null,
+      victoryTriggered: false, endlessMode: false, aiTimer: null
+    };
+
+    pickNextBounty();
+    addLog('⚔️ 硬核 48 格异形群岛开启！初始 0 道具，全靠探索补给箱、黑市与奇遇！4 位高智商 AI 已虎视眈眈！', 'amber');
+    cam.scale = getIdealFollowScale();
+    cam.x = window.innerWidth / 2 - nodes[0].x * cam.scale;
+    cam.y = window.innerHeight / 2 - nodes[0].y * cam.scale;
+    setFollowMode(true, false);
+    renderAll();
+  }
+
+  function getNeighbors(nodeId) {
+    const n = G.nodes[nodeId];
+    const list = [...n.baseEdges];
+    for (const br of G.bridges) {
+      if (!br.open) continue;
+      if (br.a === nodeId && !list.includes(br.b)) list.push(br.b);
+      if (br.b === nodeId && !list.includes(br.a)) list.push(br.a);
+    }
+    return list;
+  }
+
+  function hasRelic(p, relicId) { return p.relics.some(r => r.id === relicId); }
+  function hasTalent(p, talentId) { return p.talents.includes(talentId); }
+
+  function calcHoardScore(p) {
+    if (p.bankrupted) return 0;
+    let score = p.gold + p.timber * 55 + p.crystal * 125 + p.relics.length * 600 + p.talents.length * 450 + p.items.length * 220;
+    for (const n of G.nodes) {
+      if (n.owner === p.id) {
+        const base = TERRAIN_INFO[n.type].baseCost || 240;
+        score += (base * (1 + (n.level - 1) * 0.9) + (n.level === 4 ? 850 : 0)) * (n.mortgaged ? 0.5 : 1);
+      }
+    }
+    return Math.round(score);
+  }
+
+  function updateVaultTier(p) {
+    const score = calcHoardScore(p);
+    let tier = VAULT_TIERS[0];
+    for (const t of VAULT_TIERS) if (score >= t.minScore) tier = t;
+    if (tier.lv > p.vaultLv) {
+      p.vaultLv = tier.lv;
+      if (p.isHuman) {
+        Sound.evolve();
+        showToast(`🏛️ 宝库晋升：Lv.${tier.lv} ${tier.name}！（${tier.bonus}）`, 'amber');
+        addLog(`🏛️ 你的宝库晋升至 Lv.${tier.lv}「${tier.name}」！`, 'amber');
+      }
+    }
+    return tier;
+  }
+
+  function getSynergyCount(nodeId, ownerId) {
+    if (ownerId === null) return 0;
+    return getNeighbors(nodeId).filter(nb => G.nodes[nb].owner === ownerId && !G.nodes[nb].mortgaged).length;
+  }
+
+  // Steep, terrifying toll curve so Chokepoint Fortresses truly trap & bankrupt rivals!
+  function getCrisisMult() {
+    if (!G || G.round <= 10) return 1.0;
+    return 1 + Math.floor((G.round - 7) / 4) * 0.22; // +22% toll escalation every 4 rounds after R10!
+  }
+
+  function getTileToll(n) {
+    if (n.owner === null || n.mortgaged) return 0;
+    const owner = G.players[n.owner];
+    const info = TERRAIN_INFO[n.type];
+    const lvMult = [0, 1.0, 2.3, 4.5, 6.8][n.level] || 1;
+    let toll = (info.baseToll || 140) * lvMult;
+    if (n.level === 4 && n.evolution) toll *= EVOLUTION_PATHS[n.evolution].tollMult;
+    const syn = getSynergyCount(n.id, n.owner);
+    if (syn > 0) toll *= (1 + syn * 0.32);
+    if (n.choke) toll *= 1.25;
+    for (const nbId of getNeighbors(n.id)) {
+      const nb = G.nodes[nbId];
+      if (nb.owner === n.owner && !nb.mortgaged && nb.level === 4 && nb.evolution === 'toll') toll *= 1.35;
+    }
+    if (hasRelic(owner, 'tax_seal')) toll *= 1.3;
+    toll *= getCrisisMult();
+    return Math.round(toll);
+  }
+
+  function getTileProduction(n) {
+    if (n.owner === null || n.mortgaged) return { gold: 0, timber: 0, crystal: 0 };
+    const owner = G.players[n.owner];
+    const info = TERRAIN_INFO[n.type];
+    if (!info.prod) return { gold: 0, timber: 0, crystal: 0 };
+    let mult = 1 + (n.level - 1) * 0.48;
+    if (n.level === 4 && n.evolution) mult *= EVOLUTION_PATHS[n.evolution].prodMult;
+    const syn = getSynergyCount(n.id, n.owner);
+    const synStep = 0.22 + (hasRelic(owner, 'hoard_magnet') ? 0.2 : 0) + (hasTalent(owner, 'hoard_2') ? 0.25 : 0);
+    if (syn > 0) mult *= (1 + syn * synStep);
+    const vault = updateVaultTier(owner);
+    if (vault.lv === 3) mult *= 1.1;
+    else if (vault.lv === 4) mult *= 1.2;
+    else if (vault.lv >= 5) mult *= 1.35;
+    if (hasTalent(owner, 'hoard_1')) mult *= 1.2;
+
+    // Gold scales with synergy/evolution, but Timber & Crystal stay tightly bounded (no +33 Timber inflation!)
+    let gold = Math.round(info.prod.gold * Math.min(4.2, mult) * G.weather.goldMult);
+    let timber = info.prod.timber > 0 ? Math.min(3, info.prod.timber + (n.level >= 3 ? 1 : 0) + (n.level === 4 && n.evolution === 'hoard' ? 1 : 0)) : 0;
+    let crystal = info.prod.crystal > 0 ? Math.min(2, info.prod.crystal + (n.level === 4 && n.evolution === 'hoard' ? 1 : 0)) : (n.level === 4 && n.evolution === 'hoard' ? 1 : 0);
+    return { gold, timber, crystal };
+  }
+
+  function getUpgradeCost(n, p) {
+    const base = TERRAIN_INFO[n.type].baseCost || 240;
+    const disc = hasRelic(p, 'titan_wrench') ? 0.8 : 1;
+    if (n.level === 1) return { gold: Math.round(base * 0.95 * disc), timber: Math.max(1, Math.round(3 * disc)), crystal: 0 };
+    if (n.level === 2) return { gold: Math.round(base * 1.45 * disc), timber: Math.max(2, Math.round(5 * disc)), crystal: 1 };
+    if (n.level === 3) {
+      const crys = hasTalent(p, 'geo_3') ? 0 : 5;
+      return { gold: Math.round(base * 2.5 * disc), timber: Math.max(4, Math.round(8 * disc)), crystal: crys };
+    }
+    return null;
+  }
+
+  function getBuyoutCost(n, buyer) {
+    const base = TERRAIN_INFO[n.type].baseCost || 240;
+    let gold = Math.round(base * (2.6 + n.level * 1.45) + (n.level === 4 ? 1900 : 0));
+    let crystal = n.level === 2 ? 1 : (n.level === 3 ? 3 : (n.level === 4 ? 6 : 0));
+    if (buyer && buyer.buyoutDiscount) {
+      gold = Math.round(gold * 0.65);
+      crystal = Math.max(0, crystal - 2);
+    }
+    return { gold, crystal };
+  }
+
+  function getMortgageValue(n) {
+    const base = TERRAIN_INFO[n.type].baseCost || 240;
+    return Math.round((base * (1 + (n.level - 1) * 0.65) + (n.level === 4 ? 450 : 0)) * 0.58);
+  }
+
+  // Interactive Debt Liquidation Modal for Human Players (Forces selling/mortgaging land to survive!)
+  function openHumanDebtModal(creditor, amount, reasonText, onSettled) {
+    const p = G.players[0];
+    Sound.alert();
+    function renderDebt() {
+      const shortfall = Math.max(0, amount - p.gold);
+      const myTiles = G.nodes.filter(n => n.owner === 0);
+      const canPayNow = p.gold >= amount;
+      const canSellRes = p.timber > 0 || p.crystal > 0;
+      const hasAnyAssets = myTiles.length > 0 || canSellRes;
+
+      openModal(`
+        <div class="text-lg font-extrabold text-rose-400 mb-1">⚠️ 资金危机 · 强制变卖赎身！</div>
+        <p class="text-xs text-slate-300 mb-3 leading-relaxed">${reasonText}</p>
+        <div class="grid grid-cols-2 gap-2 mb-3 text-xs">
+          <div class="bg-rose-950/60 border border-rose-500/40 rounded-xl p-2 text-center">
+            <div class="text-slate-400 text-[10px]">应付债务</div>
+            <div class="font-extrabold text-rose-300 text-sm">${amount.toLocaleString()}🪙</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-700 rounded-xl p-2 text-center">
+            <div class="text-slate-400 text-[10px]">当前现金</div>
+            <div class="font-extrabold ${canPayNow ? 'text-emerald-300' : 'text-amber-300'} text-sm">${p.gold.toLocaleString()}🪙</div>
+          </div>
+        </div>
+        ${canPayNow ? `
+          <button id="btnPayDebtNow" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm mb-2">✅ 凑齐资金！支付 ${amount.toLocaleString()}🪙 死里逃生</button>
+        ` : `
+          <div class="text-xs font-bold text-amber-300 mb-2">还差 ${shortfall.toLocaleString()}🪙，请变卖资产凑钱：</div>
+          ${canSellRes ? `
+            <div class="flex gap-2 mb-2.5">
+              ${p.timber > 0 ? `<button id="debtSellT" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-amber-600/80 text-xs font-bold text-emerald-300">抛售全部 ${p.timber}🪵 (+${p.timber * G.marketPrices.timber}🪙)</button>` : ''}
+              ${p.crystal > 0 ? `<button id="debtSellC" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-amber-600/80 text-xs font-bold text-cyan-300">抛售全部 ${p.crystal}💎 (+${p.crystal * G.marketPrices.crystal}🪙)</button>` : ''}
+            </div>
+          ` : ''}
+          <div class="space-y-1.5 max-h-48 overflow-y-auto scroll-thin mb-3">
+            ${myTiles.map(t => {
+              const val = getMortgageValue(t);
+              return `
+                <button data-dtile="${t.id}" class="debt-tile-btn w-full p-2.5 rounded-xl glass-light hover:border-rose-400 flex items-center justify-between text-left transition">
+                  <div>
+                    <div class="text-xs font-bold text-white">${TERRAIN_INFO[t.type].icon} ${t.name} (Lv.${t.level})${t.mortgaged ? ' 🔒已抵押' : ''}</div>
+                    <div class="text-[10px] text-slate-400">${t.mortgaged ? '彻底割肉充公' : '抵押套现'}</div>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-extrabold text-xs">+${val}🪙</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          ${!hasAnyAssets ? `
+            <button id="btnDeclareBankrupt" class="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-sm">💀 资产耗尽 · 宣告破产</button>
+          ` : ''}
+        `}
+      `);
+
+      const payBtn = document.getElementById('btnPayDebtNow');
+      if (payBtn) payBtn.addEventListener('click', () => {
+        p.gold -= amount;
+        if (creditor && creditor.id >= 0) creditor.gold += amount;
+        closeModal();
+        Sound.coin(2);
+        addLog(`😮‍💨 你咬牙变卖资产凑齐了 ${amount}🪙 债务，死里逃生！`, 'amber');
+        renderAll();
+        if (onSettled) onSettled(false);
+      });
+      const stBtn = document.getElementById('debtSellT');
+      if (stBtn) stBtn.addEventListener('click', () => { p.gold += p.timber * G.marketPrices.timber; p.timber = 0; Sound.coin(2); renderDebt(); });
+      const scBtn = document.getElementById('debtSellC');
+      if (scBtn) scBtn.addEventListener('click', () => { p.gold += p.crystal * G.marketPrices.crystal; p.crystal = 0; Sound.coin(2); renderDebt(); });
+      document.querySelectorAll('.debt-tile-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tile = G.nodes[Number(btn.dataset.dtile)];
+          const val = getMortgageValue(tile);
+          p.gold += val;
+          if (!tile.mortgaged) tile.mortgaged = true;
+          else { tile.owner = null; tile.level = 0; tile.evolution = null; tile.mortgaged = false; }
+          Sound.alert();
+          renderDebt();
+        });
+      });
+      const bkBtn = document.getElementById('btnDeclareBankrupt');
+      if (bkBtn) bkBtn.addEventListener('click', () => {
+        p.bankrupted = true;
+        if (creditor && creditor.id >= 0) creditor.gold += p.gold + 500;
+        p.gold = 0;
+        closeModal();
+        openDefeatModal(creditor || { emoji: '⚖️', name: '浮空税署' }, G.nodes[p.pos]);
+        if (onSettled) onSettled(true);
+      });
+    }
+    renderDebt();
+  }
+
+  // Forced Liquidation & Bankruptcy Engine (For AI — and delegates to Interactive Modal for Human when needed)
+  function chargeTollWithLiquidation(debtor, creditor, amount, node, debtLabel = '过路费') {
+    let remaining = amount;
+    if (debtor.gold >= remaining) {
+      debtor.gold -= remaining;
+      creditor.gold += remaining;
+      return { paid: amount, bankrupted: false, soldCount: 0 };
+    }
+
+    // Pay whatever cash debtor has
+    let paid = debtor.gold;
+    creditor.gold += debtor.gold;
+    remaining -= debtor.gold;
+    debtor.gold = 0;
+
+    // 1. Liquidate Market Resources automatically if insolvent
+    while (remaining > 0 && debtor.crystal > 0) {
+      debtor.crystal--;
+      const gain = G.marketPrices.crystal;
+      const pay = Math.min(remaining, gain);
+      creditor.gold += pay; paid += pay; remaining -= pay;
+      if (gain > pay) debtor.gold += (gain - pay);
+    }
+    while (remaining > 0 && debtor.timber > 0) {
+      debtor.timber--;
+      const gain = G.marketPrices.timber;
+      const pay = Math.min(remaining, gain);
+      creditor.gold += pay; paid += pay; remaining -= pay;
+      if (gain > pay) debtor.gold += (gain - pay);
+    }
+
+    // 2. Force-sell/mortgage weakest lands to survive!
+    let soldCount = 0;
+    const owned = G.nodes.filter(x => x.owner === debtor.id).sort((a, b) => (a.level - b.level) || (getTileToll(a) - getTileToll(b)));
+    for (const tile of owned) {
+      if (remaining <= 0) break;
+      const val = getMortgageValue(tile);
+      if (!tile.mortgaged) {
+        tile.mortgaged = true;
+      } else {
+        // Already mortgaged -> permanently forfeit tile to raise emergency funds!
+        tile.owner = null; tile.level = 0; tile.evolution = null; tile.mortgaged = false;
+      }
+      soldCount++;
+      const pay = Math.min(remaining, val);
+      creditor.gold += pay; paid += pay; remaining -= pay;
+      if (val > pay) debtor.gold += (val - pay);
+    }
+
+    if (soldCount > 0) {
+      addLog(`⚠️ ${debtor.name} 无力支付 ${amount}🪙 ${debtLabel}，被迫抵押/变卖了 ${soldCount} 块地皮求生！`, 'rose');
+      if (debtor.isHuman) showToast(`⚠️ 死里逃生！被迫变卖 ${soldCount} 块地皮凑齐${debtLabel}！`, 'rose');
+      else if (creditor && creditor.isHuman) showToast(`😈 榨干对手！${debtor.name} 被你逼得变卖 ${soldCount} 块地皮！`, 'amber');
+    }
+
+    // 3. Still insolvent -> BANKRUPTCY!
+    if (remaining > 0) {
+      debtor.bankrupted = true;
+      for (const tile of G.nodes) {
+        if (tile.owner === debtor.id) {
+          tile.owner = null; tile.level = 0; tile.evolution = null; tile.mortgaged = false;
+        }
+      }
+      Sound.evolve();
+      spawnBurst(node.x, node.y, '#f43f5e', 30);
+      if (creditor && creditor.id >= 0) {
+        creditor.gold += 500;
+        addLog(`💀 【破产淘汰】${debtor.name} 在 ${creditor.name} 的【${node.name}】因付不起${debtLabel}彻底破产！${creditor.name} 额外斩获 500🪙 赏金！`, 'rose');
+      } else {
+        addLog(`💀 【破产淘汰】${debtor.name} 因无力承担 ${amount}🪙 ${debtLabel}，资金链彻底断裂破产！`, 'rose');
+      }
+      if (debtor.isHuman) {
+        openDefeatModal(creditor, node);
+      } else if (creditor.isHuman) {
+        showToast(`💀 干掉一位强敌！${debtor.name} 在你的要塞破产！`, 'amber');
+        checkBountyProgress();
+      }
+      return { paid, bankrupted: true, soldCount };
+    }
+
+    return { paid, bankrupted: false, soldCount };
+  }
+
+  function executeHostileBuyout(buyer, node) {
+    if (node.owner === null || node.owner === buyer.id) return false;
+    const prevOwner = G.players[node.owner];
+    const cost = getBuyoutCost(node, buyer);
+    if (buyer.gold < cost.gold || buyer.crystal < cost.crystal) {
+      if (buyer.isHuman) showToast(`强买需 ${cost.gold}🪙${cost.crystal ? ` + ${cost.crystal}💎` : ''}，物资不足！`, 'rose');
+      return false;
+    }
+    buyer.gold -= cost.gold;
+    buyer.crystal -= cost.crystal;
+    if (buyer.buyoutDiscount) buyer.buyoutDiscount = false;
+    const compensation = cost.gold; // 100% full buyout payment directly to original owner!
+    prevOwner.gold += compensation;
+    node.owner = buyer.id;
+    node.mortgaged = false;
+    if (!buyer.stats) buyer.stats = { buyouts: 0, terraforms: 0 };
+    buyer.stats.buyouts++;
+
+    Sound.evolve();
+    spawnBurst(node.x, node.y, buyer.color, 26);
+    spawnFloat(node.x, node.y, `💼 强买易主！`, buyer.color);
+    addLog(`💼 ${buyer.name} 亲身踩中并斥资 ${cost.gold}🪙 全款强买了 ${prevOwner.name} 的【${node.name}】(Lv.${node.level})！${prevOwner.name} 收到全款 +${compensation}🪙。`, 'amber');
+    if (buyer.isHuman) showToast(`💼 全款强买成功！【${node.name}】已收入囊中！`, 'amber');
+    else if (prevOwner.isHuman) showToast(`💼 ${buyer.name} 全款强买了你的【${node.name}】，你收到全额赔偿 +${compensation}🪙！`, 'amber');
+    if (buyer.isHuman) checkBountyProgress();
+    updateVaultTier(buyer);
+    renderAll();
+    if (selectedNodeId === node.id) renderTileInspect();
+    return true;
+  }
+
+  function toggleMortgageTile(p, node) {
+    if (node.owner !== p.id) return;
+    const val = getMortgageValue(node);
+    if (!node.mortgaged) {
+      node.mortgaged = true;
+      p.gold += val;
+      Sound.coin(3);
+      spawnFloat(node.x, node.y, `🏦 抵押 +${val}🪙`, '#fbbf24');
+      addLog(`🏦 你将【${node.name}】抵押融资，立刻套现 +${val} 金币！`, 'amber');
+      showToast(`🏦 抵押变现 +${val}🪙`, 'amber');
+    } else {
+      const redeem = Math.round(val * 1.12);
+      if (p.gold < redeem) { showToast(`赎回需要 ${redeem}🪙，资金不足！`, 'rose'); return; }
+      p.gold -= redeem;
+      node.mortgaged = false;
+      Sound.build();
+      spawnFloat(node.x, node.y, `🔓 赎回恢复！`, '#34d399');
+      showToast(`🔓 【${node.name}】已赎回！`, 'emerald');
+    }
+    updateVaultTier(p);
+    renderAll();
+    if (selectedNodeId === node.id) renderTileInspect();
+  }
+
+  function pickNextBounty() {
+    const rem = BOUNTY_POOL.filter(b => !G.completedBounties.includes(b.id));
+    G.activeBounty = rem.length ? rem[0] : null;
+  }
+
+  function checkBountyProgress() {
+    if (!G || !G.activeBounty) return;
+    const human = G.players[0];
+    if (G.activeBounty.check(human)) {
+      const done = G.activeBounty;
+      G.completedBounties.push(done.id);
+      done.grant(human);
+      Sound.evolve();
+      const posN = G.nodes[human.pos];
+      spawnBurst(posN.x, posN.y, '#fbbf24', 24);
+      showToast(`🏆 悬赏达成【${done.title}】：${done.rewardText}！`, 'amber');
+      addLog(`🏆 达成悬赏【${done.title}】，获赠：${done.rewardText}！`, 'amber');
+      pickNextBounty();
+    }
+  }
+
+  function addLog(msg, tone = 'slate') {
+    G.logs.unshift({ msg, tone, round: G.round });
+    if (G.logs.length > 75) G.logs.pop();
+  }
+
+  function spawnFloat(x, y, text, color = '#fbbf24') {
+    floatingTexts.push({ x, y: y - 16, text, color, life: 1.0, vy: -0.65 });
+  }
+
+  function spawnBurst(x, y, color = '#fbbf24', count = 14) {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = 1.2 + Math.random() * 2.4;
+      particles.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, color, life: 1.0, r: 2.5 + Math.random() * 2.5 });
+    }
+  }
+
+  function showToast(msg, tone = 'amber') {
+    const box = document.getElementById('toastContainer');
+    const el = document.createElement('div');
+    const toneCls = tone === 'rose' ? 'border-rose-500/60 text-rose-200 bg-rose-950/92'
+                  : tone === 'emerald' ? 'border-emerald-500/60 text-emerald-200 bg-emerald-950/92'
+                  : tone === 'cyan' ? 'border-cyan-500/60 text-cyan-200 bg-cyan-950/92'
+                  : 'border-amber-500/60 text-amber-200 bg-slate-900/95';
+    el.className = `animate-slide-up px-3 py-2 rounded-xl border text-xs font-medium shadow-xl ${toneCls}`;
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, 2600);
+  }
+
+  // =========================================================================
+  // 5. ROUND & TURN ENGINE
+  // =========================================================================
+  function getCurrentPlayer() { return G.players[G.turnIdx]; }
+
+  function startNewRoundProduction() {
+    G.round++;
+    if (G.round % 3 === 1) {
+      G.weather = WEATHERS[Math.floor(Math.random() * WEATHERS.length)];
+      addLog(`🌦️ 天象变化：${G.weather.name} — ${G.weather.desc}`, 'cyan');
+    }
+    // Tick special node cooldowns every round (prevents farming Supply/Market/Relic loops!)
+    for (const n of G.nodes) { if (n.cooldown > 0) n.cooldown--; }
+    G.marketSoldThisTurn = { timber: 0, crystal: 0 };
+
+    if (G.marketSurgeTurns > 0) {
+      G.marketSurgeTurns--;
+      if (G.marketSurgeTurns === 0) {
+        G.marketPrices = { timber: 38 + Math.floor(Math.random() * 18), crystal: 75 + Math.floor(Math.random() * 32) };
+      }
+    } else {
+      G.marketPrices.timber = Math.max(30, Math.min(62, G.marketPrices.timber + Math.floor(Math.random() * 15 - 7)));
+      G.marketPrices.crystal = Math.max(65, Math.min(125, G.marketPrices.crystal + Math.floor(Math.random() * 23 - 11)));
+    }
+    if (G.round > 10 && (G.round - 7) % 4 === 0) {
+      addLog(`🔥 【局势升温】全岛过路费进入 ${Math.round(getCrisisMult() * 100)}% 危机倍率！`, 'rose');
+    }
+
+    // User-designed Expedition Tax: t^2 + 42 (t = min(10, round), max 142G); TAX-FREE when resting on own tile or Start Hub!
+    const tTax = Math.min(10, G.round);
+    const baseUpkeep = tTax * tTax + 42;
+    for (const p of G.players) {
+      if (p.bankrupted) continue;
+      p.upgradedThisTurn = false;
+      const owned = G.nodes.filter(n => n.owner === p.id && !n.mortgaged);
+      for (const n of owned) {
+        if (n.level === 4 && n.evolution === 'hoard' && G.round % 5 === 0) grantRandomItem(p, p.isHuman);
+      }
+      if (hasRelic(p, 'aether_bag') && G.round % 5 === 0) grantRandomItem(p, p.isHuman);
+      if (hasTalent(p, 'tac_3') && G.round % 5 === 0 && p.items.length < 8) p.items.push('remote_dice');
+
+      const curNode = G.nodes[p.pos];
+      const isTaxFree = (curNode.owner === p.id) || (curNode.type === 'start');
+      if (isTaxFree) {
+        if (p.isHuman) addLog(`🏕️ 第 ${G.round} 回合：驻扎在【${curNode.name}】，免除本回合 ${baseUpkeep}🪙 远征税！`, 'emerald');
+      } else {
+        const upkeep = hasTalent(p, 'hoard_1') ? Math.round(baseUpkeep * 0.65) : baseUpkeep;
+        if (p.gold >= upkeep) {
+          p.gold -= upkeep;
+          if (p.isHuman) addLog(`⏳ 第 ${G.round} 回合：野外远征税 -${upkeep}🪙（驻扎己方领地或起点可免税）`, 'slate');
+        } else if (p.isHuman) {
+          openHumanDebtModal({ id: -1, emoji: '⚖️', name: '浮空税署' }, upkeep, `第 ${G.round} 回合野外远征税到期（需 ${upkeep}🪙），你的现金不足！`);
+        } else {
+          const bankDummy = { id: -1, name: '浮空税署', emoji: '⚖️', isHuman: false, gold: 0 };
+          chargeTollWithLiquidation(p, bankDummy, upkeep, curNode, '远征维持费');
+        }
+      }
+      updateVaultTier(p);
+    }
+
+    const human = G.players[0];
+    if (!G.victoryTriggered && !G.endlessMode && !human.bankrupted) {
+      const score = calcHoardScore(human);
+      const activeAIs = G.players.filter(p => !p.isHuman && !p.bankrupted).length;
+      if (score >= 40000 || activeAIs === 0) {
+        G.victoryTriggered = true;
+        openVictoryModal(score, activeAIs === 0);
+      }
+    }
+  }
+
+  function settleAtStartHub(p, landed = false) {
+    const stamps = p.stamps.length;
+    const node = G.nodes[0];
+    if (stamps === 0) {
+      const tiny = landed ? 90 : 50;
+      p.gold += tiny;
+      spawnFloat(node.x, node.y, `无印章低保 +${tiny}🪙`, '#94a3b8');
+      if (p.isHuman) {
+        showToast('🚩 未持有区域印章，回起点仅发微薄低保！快去各区踩检查点！', 'rose');
+        addLog(`⚓ 未带印章经过起锚港，仅领低保 +${tiny}🪙（0% 地租）。`, 'slate');
+      }
+      return;
+    }
+
+    const stampMults = [0, 0.65, 1.2, 1.8, 2.5, 3.4];
+    const baseBonusG = [0, 140, 300, 560, 900, 1400][stamps] || 1400;
+    const baseBonusC = [0, 0, 0, 1, 2, 3][stamps] || 3;
+    const vault = updateVaultTier(p);
+    const crit = hasTalent(p, 'hoard_3') && Math.random() < 0.3;
+    const mult = stampMults[Math.min(5, stamps)] * (1 + vault.payoutBonus) * (hasRelic(p, 'golden_abacus') ? 1.25 : 1) * (crit ? 2 : 1);
+
+    let totalG = baseBonusG, totalT = 0, totalC = baseBonusC;
+    const owned = G.nodes.filter(n => n.owner === p.id && !n.mortgaged);
+    for (const n of owned) {
+      const pr = getTileProduction(n);
+      totalG += Math.round(pr.gold * mult);
+      totalT += Math.round(pr.timber * mult);
+      totalC += Math.round(pr.crystal * mult);
+    }
+    if (hasRelic(p, 'emerald_seed')) totalT += stamps;
+    if (hasRelic(p, 'crystal_prism')) totalC += Math.floor(owned.length / 4);
+
+    p.gold += totalG; p.timber += totalT; p.crystal += totalC;
+    p.stamps = [];
+
+    Sound.evolve();
+    spawnBurst(node.x, node.y, '#fbbf24', 24);
+    spawnFloat(node.x, node.y, `⚓${stamps}印章清算 +${totalG}🪙${totalT ? ` +${totalT}🪵` : ''}${totalC ? ` +${totalC}💎` : ''}`, '#fbbf24');
+    addLog(`⚓ ${p.name} 携 ${stamps} 枚印章回起锚港清算：+${totalG}🪙 +${totalT}🪵 +${totalC}💎${crit ? '【暴击x2！】' : ''}！`, p.isHuman ? 'amber' : 'emerald');
+    if (p.isHuman) showToast(`⚓ ${stamps} 枚印章大清算！狂揽 +${totalG}🪙 +${totalT}🪵 +${totalC}💎！`, 'amber');
+
+    if (stamps >= 4) grantRandomItem(p, p.isHuman);
+    if (stamps >= 5) grantRandomRelic(p);
+    updateVaultTier(p);
+  }
+
+  function grantRandomItem(p, notify = false) {
+    if (p.items.length >= 8) return null;
+    const keys = Object.keys(ITEMS_DB);
+    const id = keys[Math.floor(Math.random() * keys.length)];
+    p.items.push(id);
+    if (notify) showToast(`🎁 探索获得道具：${ITEMS_DB[id].icon} ${ITEMS_DB[id].name}`, 'cyan');
+    return id;
+  }
+
+  function grantRandomRelic(p) {
+    const unowned = RELICS_POOL.filter(r => !hasRelic(p, r.id));
+    if (unowned.length === 0) {
+      p.crystal += 3; p.gold += 350;
+      if (p.isHuman) showToast('✨ 遗物已满！转化为 +3💎 +350🪙！', 'amber');
+      return null;
+    }
+    const relic = unowned[Math.floor(Math.random() * unowned.length)];
+    p.relics.push(relic);
+    Sound.evolve();
+    if (p.isHuman) {
+      showToast(`✨ 发掘永久遗物：${relic.icon} ${relic.name}！`, 'amber');
+      addLog(`✨ 发掘遗物【${relic.icon} ${relic.name}】：${relic.desc}`, 'amber');
+    } else {
+      addLog(`✨ ${p.name} 发掘了遗物【${relic.icon} ${relic.name}】！`, 'purple');
+    }
+    return relic;
+  }
+
+  function nextTurn() {
+    if (G.players[0].bankrupted) return;
+    G.phase = 'ROLL';
+    G.turboActive = false;
+    G.pendingSteps = 0;
+    G.forkChoices = [];
+    targetingMode = null;
+    closeTileInspect();
+
+    let tries = 0;
+    do {
+      G.turnIdx = (G.turnIdx + 1) % G.players.length;
+      if (G.turnIdx === 0) startNewRoundProduction();
+      tries++;
+    } while (G.players[G.turnIdx].bankrupted && tries <= G.players.length);
+
+    if (G.turnIdx === 0) setFollowMode(true, false);
+    renderAll();
+
+    const cur = getCurrentPlayer();
+    if (!cur.isHuman) {
+      const delay = aiSpeed === 4 ? 100 : aiSpeed === 2 ? 260 : 520;
+      G.aiTimer = setTimeout(() => runAITurn(cur), delay);
+    }
+  }
+
+  // =========================================================================
+  // 6. MOVEMENT & BRANCHING FORK LOGIC
+  // =========================================================================
+  function rollDiceForPlayer(p, fixedSteps = null) {
+    if (G.phase !== 'ROLL') return;
+    if (p.isHuman) { closeDrawer(); closeTileInspect(); setFollowMode(true, false); }
+    Sound.dice();
+
+    let steps = fixedSteps;
+    if (steps === null) {
+      let d1 = 1 + Math.floor(Math.random() * 6);
+      const luckyDouble = hasRelic(p, 'lucky_dice') && Math.random() < 0.15;
+      if (G.turboActive || luckyDouble) {
+        let d2 = 1 + Math.floor(Math.random() * 6);
+        steps = d1 + d2;
+        if (luckyDouble) G.turboActive = true;
+        addLog(`🎲 ${p.name} 掷出双骰：${d1}+${d2}=${steps} 步`, p.isHuman ? 'amber' : 'slate');
+      } else {
+        steps = d1;
+        addLog(`🎲 ${p.name} 掷出 ${steps} 点`, p.isHuman ? 'amber' : 'slate');
+      }
+    } else {
+      addLog(`🎯 ${p.name} 遥控精准前进 ${steps} 步！`, 'cyan');
+    }
+
+    G.pendingSteps = steps;
+    G.phase = 'MOVING';
+    renderAll();
+    stepMovement(p);
+  }
+
+  function stepMovement(p) {
+    if (G.pendingSteps <= 0) { onPlayerLanded(p); return; }
+    const neighbors = getNeighbors(p.pos);
+    let forward = neighbors.filter(id => id !== p.prevPos);
+    if (forward.length === 0) forward = neighbors;
+
+    if (forward.length === 1) {
+      advanceOneStep(p, forward[0]);
+    } else {
+      if (p.isHuman) {
+        G.phase = 'FORK';
+        G.forkChoices = forward;
+        renderAll();
+      } else {
+        const bestNext = aiChooseBestBranch(p, forward, G.pendingSteps);
+        advanceOneStep(p, bestNext);
+      }
+    }
+  }
+
+  function advanceOneStep(p, nextNodeId) {
+    p.prevPos = p.pos;
+    p.pos = nextNodeId;
+    G.pendingSteps--;
+    Sound.step();
+
+    const node = G.nodes[nextNodeId];
+
+    if (node.type === 'checkpoint' && node.stampId && !p.stamps.includes(node.stampId)) {
+      p.stamps.push(node.stampId);
+      Sound.coin(p.stamps.length + 2);
+      spawnBurst(node.x, node.y, '#f43f5e', 16);
+      spawnFloat(node.x, node.y, `🚩 盖章 ${p.stamps.length}/5!`, '#fb7185');
+      addLog(`🚩 ${p.name} 踩亮【${node.name}】，集齐 ${p.stamps.length}/5 枚区域印章！`, p.isHuman ? 'amber' : 'slate');
+      if (p.isHuman) showToast(`🚩 盖章成功：${node.stampLabel}（${p.stamps.length}/5），回起点清算地租！`, 'amber');
+    }
+    if (nextNodeId === 0 && G.pendingSteps > 0) {
+      settleAtStartHub(p, false);
+    }
+    if (G.turboActive) {
+      p.gold += 35;
+      spawnFloat(node.x, node.y, '+35🪙', '#38bdf8');
+    }
+
+    if (getNeighbors(nextNodeId).length >= 3 && hasRelic(p, 'compass_fork')) {
+      p.gold += 80; p.timber += 1;
+      spawnFloat(node.x, node.y, '🧭+80🪙+1🪵', '#e879f9');
+    }
+
+    if (node.owner === null && TERRAIN_INFO[node.type].buyable && hasTalent(p, 'geo_1')) {
+      p.gold += 35;
+      if (Math.random() < 0.25) p.timber += 1;
+    }
+
+    if (hasTalent(p, 'tac_1')) {
+      const victim = G.players.find(o => o.id !== p.id && !o.bankrupted && o.pos === nextNodeId);
+      if (victim && victim.gold >= 120) {
+        victim.gold -= 120; p.gold += 120;
+        spawnFloat(node.x, node.y, '🧤+120🪙', '#c084fc');
+      }
+    }
+
+    if (node.roadblock) {
+      const rbOwner = G.players[node.roadblock.ownerId];
+      node.roadblock = null;
+      G.pendingSteps = 0;
+      Sound.alert();
+      spawnBurst(node.x, node.y, '#f43f5e', 16);
+      spawnFloat(node.x, node.y, '🚧 路障拦截！', '#fb7185');
+      addLog(`🚧 ${p.name} 在【${node.name}】撞上 ${rbOwner.name} 的路障被迫停下！`, 'rose');
+      if (rbOwner.id !== p.id && hasTalent(rbOwner, 'tac_2')) {
+        const fine = Math.min(p.gold, 220);
+        p.gold -= fine; rbOwner.gold += fine;
+      }
+    }
+
+    renderAll();
+    const stepDelay = p.isHuman ? 200 : (aiSpeed === 4 ? 42 : aiSpeed === 2 ? 95 : 180);
+    G.aiTimer = setTimeout(() => stepMovement(p), stepDelay);
+  }
+
+  function onPlayerLanded(p) {
+    G.phase = 'LANDED';
+    const node = G.nodes[p.pos];
+    const info = TERRAIN_INFO[node.type];
+
+    if (node.type === 'start') {
+      settleAtStartHub(p, true);
+      finishLandedPhase(p); return;
+    }
+    if (node.type === 'checkpoint') {
+      if (node.stampId && !p.stamps.includes(node.stampId)) {
+        p.stamps.push(node.stampId);
+        Sound.coin(p.stamps.length + 2);
+        spawnFloat(node.x, node.y, `🚩 盖章 ${p.stamps.length}/5!`, '#fb7185');
+      }
+      finishLandedPhase(p); return;
+    }
+
+    if (node.type === 'portal' && node.portalTarget !== undefined) {
+      const dest = G.nodes[node.portalTarget];
+      Sound.terraform();
+      spawnBurst(node.x, node.y, '#818cf8', 18);
+      p.prevPos = p.pos; p.pos = dest.id;
+      p.crystal += 1;
+      spawnBurst(dest.x, dest.y, '#818cf8', 18);
+      spawnFloat(dest.x, dest.y, '🌀 跨海跃迁 +1💎', '#818cf8');
+      addLog(`🌀 ${p.name} 通过【${node.name}】瞬移至【${dest.name}】！`, 'cyan');
+      finishLandedPhase(p); return;
+    }
+
+    if (node.type === 'supply') {
+      if (node.cooldown > 0) {
+        spawnFloat(node.x, node.y, `⏳ 补给冷却中(${node.cooldown}R)`, '#94a3b8');
+        if (p.isHuman) showToast(`⏳ 【${node.name}】刚被搜刮过，还需 ${node.cooldown} 回合刷新！`, 'slate');
+        finishLandedPhase(p); return;
+      }
+      node.cooldown = 4;
+      const got1 = grantRandomItem(p, p.isHuman);
+      p.timber += 1;
+      Sound.evolve();
+      spawnBurst(node.x, node.y, '#2dd4bf', 20);
+      spawnFloat(node.x, node.y, `📦 搜刮成功！`, '#2dd4bf');
+      if (!p.isHuman && got1) addLog(`📦 ${p.name} 摸空了【${node.name}】，获得【${ITEMS_DB[got1].name}】！`, 'cyan');
+      finishLandedPhase(p); return;
+    }
+
+    if (node.type === 'relic') {
+      if (node.cooldown > 0) {
+        spawnFloat(node.x, node.y, `⏳ 圣坛充能中(${node.cooldown}R)`, '#94a3b8');
+        if (p.isHuman) showToast(`⏳ 【${node.name}】正在重新聚能（剩 ${node.cooldown} 回合）！`, 'slate');
+        finishLandedPhase(p); return;
+      }
+      node.cooldown = 5;
+      spawnBurst(node.x, node.y, '#e879f9', 20);
+      grantRandomRelic(p);
+      finishLandedPhase(p); return;
+    }
+
+    if (node.type === 'market') {
+      if (node.cooldown > 0) {
+        spawnFloat(node.x, node.y, `⏳ 黑市休市(${node.cooldown}R)`, '#94a3b8');
+        if (p.isHuman) showToast(`⏳ 【${node.name}】刚被扫货，休市 ${node.cooldown} 回合！`, 'slate');
+        finishLandedPhase(p); return;
+      }
+      node.cooldown = 3;
+      if (p.isHuman) openBlackMarketShopModal(p, node);
+      else { aiShopAtBlackMarket(p, node); finishLandedPhase(p); }
+      return;
+    }
+
+    if (node.type === 'hazard') {
+      const dmg = Math.round(280 * getCrisisMult());
+      if (hasTalent(p, 'geo_3')) {
+        p.gold += 160; p.crystal += 1;
+        spawnFloat(node.x, node.y, '🏝️+160🪙+1💎', '#38bdf8');
+      } else if (p.shield > 0) {
+        p.shield--;
+        spawnFloat(node.x, node.y, '🛡️ 护盾抵挡险地！', '#38bdf8');
+        addLog(`🛡️ ${p.name} 消耗护盾抵挡了【${node.name}】的 ${dmg}🪙 灾害！`, 'cyan');
+      } else if (p.gold >= dmg) {
+        p.gold -= dmg;
+        if (Math.random() < 0.4) { p.crystal += 1; spawnFloat(node.x, node.y, `-${dmg}🪙 +1💎`, '#fb7185'); }
+        else spawnFloat(node.x, node.y, `-${dmg}🪙`, '#fb7185');
+        addLog(`🌋 ${p.name} 误入【${node.name}】，受损 -${dmg}🪙`, 'rose');
+      } else if (p.isHuman) {
+        openHumanDebtModal({ id: -1, emoji: '🌋', name: node.name }, dmg, `你误入【${node.name}】遭遇塌方损失 ${dmg}🪙，现金不足！`, (bk) => { if (!bk) finishLandedPhase(p); });
+        return;
+      } else {
+        const bankDummy = { id: -1, name: node.name, emoji: '🌋', isHuman: false, gold: 0 };
+        chargeTollWithLiquidation(p, bankDummy, dmg, node, '险地灾害费');
+      }
+      finishLandedPhase(p); return;
+    }
+
+    if (node.type === 'mystery') {
+      if (node.cooldown > 0) {
+        spawnFloat(node.x, node.y, `⏳ 裂隙闭合(${node.cooldown}R)`, '#94a3b8');
+        finishLandedPhase(p); return;
+      }
+      node.cooldown = 3;
+      if (p.isHuman) openMysteryModal(p, node);
+      else { resolveAIMystery(p, node); finishLandedPhase(p); }
+      return;
+    }
+
+    if (info.buyable) {
+      if (node.owner === null) {
+        if (p.isHuman) renderAll();
+        else { aiDecideBuy(p, node); finishLandedPhase(p); }
+        return;
+      } else if (node.owner === p.id) {
+        if (!node.mortgaged) {
+          const pr = getTileProduction(node);
+          const bonusG = Math.round(pr.gold * 0.4);
+          p.gold += bonusG;
+          Sound.coin(2);
+          spawnFloat(node.x, node.y, `巡视 +${bonusG}🪙`, '#34d399');
+        }
+        if (p.isHuman) renderAll();
+        else { aiDecideUpgrade(p, node); finishLandedPhase(p); }
+        return;
+      } else {
+        const owner = G.players[node.owner];
+        if (!owner.bankrupted && !node.mortgaged) {
+          const rawToll = getTileToll(node);
+          let toll = rawToll;
+          const notes = [];
+          if (hasTalent(p, 'tac_2')) {
+            toll = Math.round(toll * 0.8);
+            notes.push('钢铁防线-20%');
+          }
+          if (p.shield > 0) {
+            p.shield--;
+            const absorbed = Math.min(600, Math.round(toll * 0.5));
+            toll = Math.max(0, toll - absorbed);
+            notes.push(`护盾减免-${absorbed}🪙`);
+          }
+          const noteStr = notes.length ? `（标价 ${rawToll}🪙，${notes.join('、')}）` : '';
+
+          if (p.isHuman && p.gold < toll) {
+            addLog(`💸 你踩中 ${owner.name} 的【${node.name}】(Lv.${node.level})，应付 ${toll}🪙${noteStr}，现金不足触发强制变卖！`, 'rose');
+            openHumanDebtModal(owner, toll, `你踩中 ${owner.emoji} <strong>${owner.name}</strong> 的【${node.name}】(Lv.${node.level})，应付过路费 <strong>${toll}🪙</strong>${noteStr}！`, (bk) => {
+              if (!bk) {
+                if (node.level === 4 && node.evolution === 'toll') {
+                  if (p.crystal > 0) { p.crystal--; owner.crystal++; }
+                  else if (p.timber >= 2) { p.timber -= 2; owner.timber += 2; }
+                }
+                updateVaultTier(p);
+                renderAll();
+              }
+            });
+            return;
+          } else {
+            Sound.alert();
+            const res = chargeTollWithLiquidation(p, owner, toll, node);
+            spawnFloat(node.x, node.y, `-${res.paid}🪙 → ${owner.emoji}`, '#f43f5e');
+            addLog(`💸 ${p.name} 踩中 ${owner.name} 的【${node.name}】(Lv.${node.level})，实付 ${res.paid}🪙${noteStr}！`, p.isHuman ? 'rose' : (owner.isHuman ? 'emerald' : 'slate'));
+            if (owner.isHuman && !res.bankrupted) showToast(`💰 收租 +${res.paid}🪙！${noteStr}`, 'emerald');
+            if (!res.bankrupted && node.level === 4 && node.evolution === 'toll') {
+              if (p.crystal > 0) { p.crystal--; owner.crystal++; }
+              else if (p.timber >= 2) { p.timber -= 2; owner.timber += 2; }
+            }
+            if (res.bankrupted) {
+              if (!p.isHuman) finishLandedPhase(p);
+              return;
+            }
+          }
+        }
+
+        // After surviving toll -> offer Hostile Buyout!
+        if (p.isHuman && !p.bankrupted && !owner.bankrupted) {
+          updateVaultTier(p);
+          renderAll();
+          return;
+        }
+        if (!p.isHuman && !p.bankrupted && node.owner !== null && node.owner !== p.id) {
+          const bCost = getBuyoutCost(node, p);
+          const wantChance = (node.choke || node.level >= 2 || getSynergyCount(node.id, p.id) > 0) ? 0.82 : 0.48;
+          if (p.gold >= bCost.gold + 220 && p.crystal >= bCost.crystal && Math.random() < wantChance) {
+            executeHostileBuyout(p, node);
+          }
+        }
+        finishLandedPhase(p); return;
+      }
+    }
+    finishLandedPhase(p);
+  }
+
+  function finishLandedPhase(p) {
+    updateVaultTier(p);
+    if (p.isHuman) {
+      G.phase = 'END_TURN';
+      renderAll();
+    } else {
+      const delay = aiSpeed === 4 ? 90 : aiSpeed === 2 ? 230 : 450;
+      renderAll();
+      G.aiTimer = setTimeout(() => nextTurn(), delay);
+    }
+  }
+
+  // =========================================================================
+  // 7. HUMAN ACTIONS (No Crafting — Pure Exploration & Tactics!)
+  // =========================================================================
+  function getBuyCost(node, p) {
+    let cost = TERRAIN_INFO[node.type].baseCost || 240;
+    if (hasRelic(p, 'emerald_seed') && (node.type === 'timber' || node.type === 'gold')) cost = Math.round(cost * 0.85);
+    return cost;
+  }
+
+  function buyTile(p, node) {
+    const cost = getBuyCost(node, p);
+    if (p.gold < cost || node.owner !== null) return false;
+    p.gold -= cost; node.owner = p.id; node.level = 1; node.mortgaged = false;
+    Sound.build();
+    spawnBurst(node.x, node.y, p.color, 18);
+    const syn = getSynergyCount(node.id, p.id);
+    spawnFloat(node.x, node.y, syn > 0 ? `占领! 连携x${syn + 1}` : '占领成功!', p.color);
+    addLog(`🚩 ${p.name} 买下【${node.name}】${node.choke ? '【咽喉要道】' : ''}${syn > 0 ? `（连携x${syn + 1}）` : ''}`, p.isHuman ? 'emerald' : 'slate');
+    updateVaultTier(p);
+    if (p.isHuman) checkBountyProgress();
+    return true;
+  }
+
+  function upgradeTile(p, node, chosenEvolution = null) {
+    if (node.owner !== p.id || node.mortgaged || node.level >= 4) return false;
+    const cost = getUpgradeCost(node, p);
+    if (!cost) return false;
+    if (p.gold < cost.gold || p.timber < cost.timber || p.crystal < cost.crystal) {
+      if (p.isHuman) showToast('物资不足，无法升级！', 'rose');
+      return false;
+    }
+    if (node.level === 3 && !chosenEvolution && p.isHuman) {
+      openEvolutionModal(node, cost);
+      return false;
+    }
+
+    p.gold -= cost.gold; p.timber -= cost.timber; p.crystal -= cost.crystal;
+    node.level++;
+    if (node.level === 4) {
+      node.evolution = chosenEvolution || 'toll';
+      Sound.evolve();
+      spawnBurst(node.x, node.y, '#e879f9', 26);
+      const ev = EVOLUTION_PATHS[node.evolution];
+      spawnFloat(node.x, node.y, `✨ 进化：${ev.name}！`, '#e879f9');
+      addLog(`🌟 ${p.name} 将【${node.name}】进化为【${ev.icon} ${ev.name}】（过路费 ${getTileToll(node)}🪙）！`, 'amber');
+    } else {
+      Sound.build();
+      spawnBurst(node.x, node.y, p.color, 15);
+      spawnFloat(node.x, node.y, `⬆️ Lv.${node.level}`, p.color);
+      addLog(`🏗️ ${p.name} 将【${node.name}】升级至 Lv.${node.level}（过路费 ${getTileToll(node)}🪙）`, p.isHuman ? 'emerald' : 'slate');
+    }
+    updateVaultTier(p);
+    if (p.isHuman) checkBountyProgress();
+    renderAll();
+    if (selectedNodeId === node.id) renderTileInspect();
+    return true;
+  }
+
+  function consumeItem(p, idx) { p.items.splice(idx, 1); }
+
+  function initiateUseItem(idx) {
+    const p = G.players[0];
+    if (G.turnIdx !== 0) { showToast('请等待你的回合再使用道具！', 'rose'); return; }
+    const itemId = p.items[idx];
+    if (!ITEMS_DB[itemId]) return;
+
+    if (itemId === 'remote_dice') {
+      if (G.phase !== 'ROLL') { showToast('遥控骰子只能在投骰前使用！', 'rose'); return; }
+      closeDrawer(); openRemoteDiceModal(idx); return;
+    }
+    if (itemId === 'turbo_dice') {
+      if (G.phase !== 'ROLL') { showToast('双倍充能骰只能在投骰前使用！', 'rose'); return; }
+      consumeItem(p, idx); G.turboActive = true; Sound.evolve(); closeDrawer();
+      showToast('⚡ 双倍充能骰已激活！', 'cyan'); renderAll(); return;
+    }
+    if (itemId === 'aegis') {
+      consumeItem(p, idx); p.shield++; Sound.build();
+      showToast('🛡️ 获得 1 层绝对护盾！', 'cyan'); renderAll(); return;
+    }
+    if (itemId === 'market_surge') {
+      consumeItem(p, idx); G.marketSurgeTurns = 3;
+      G.marketPrices.timber = Math.round(G.marketPrices.timber * 1.7);
+      G.marketPrices.crystal = Math.round(G.marketPrices.crystal * 1.7);
+      Sound.coin(5); showToast('📈 黑市暴涨 +70%！去「宝库」高位套现！', 'amber');
+      renderAll(); return;
+    }
+    if (itemId === 'harvest_boom') {
+      consumeItem(p, idx); closeDrawer();
+      let tg = 0, tt = 0, tc = 0;
+      const owned = G.nodes.filter(n => n.owner === p.id && !n.mortgaged);
+      for (const n of owned) {
+        const pr = getTileProduction(n);
+        tg += pr.gold * 2; tt += pr.timber * 2; tc += pr.crystal * 2;
+        spawnBurst(n.x, n.y, '#fbbf24', 10);
+        spawnFloat(n.x, n.y, `+${pr.gold * 2}🪙`, '#fbbf24');
+      }
+      if (owned.length === 0) { tg = 320; tt = 2; tc = 1; }
+      p.gold += tg; p.timber += tt; p.crystal += tc;
+      Sound.evolve(); showToast(`🌾 丰收大爆发！+${tg}🪙 +${tt}🪵 +${tc}💎`, 'amber');
+      updateVaultTier(p); renderAll(); return;
+    }
+    if (itemId === 'heist_drone') {
+      const rivals = G.players.filter(o => !o.isHuman && !o.bankrupted).sort((a, b) => calcHoardScore(b) - calcHoardScore(a));
+      if (!rivals.length) return;
+      consumeItem(p, idx); closeDrawer(); executeHeist(p, rivals[0]); renderAll(); return;
+    }
+    if (itemId === 'buyout_permit') {
+      consumeItem(p, idx); p.buyoutDiscount = true; Sound.build();
+      showToast('💼 强买折价券已激活！下次强买享 6 折免秘晶！', 'amber'); renderAll(); return;
+    }
+    if (itemId === 'land_swap') {
+      const myTiles = G.nodes.filter(n => n.owner === 0);
+      const enemyTiles = G.nodes.filter(n => n.owner !== null && n.owner !== 0);
+      if (!myTiles.length || !enemyTiles.length) { showToast('需要双方都至少拥有 1 块地皮！', 'rose'); return; }
+      closeDrawer();
+      enterTargetingMode(itemId, idx, enemyTiles.map(n => n.id), '🔄 请点击敌方核心地皮，用你最低级地皮强行互换！', (enemyId) => {
+        const enemyNode = G.nodes[enemyId];
+        const myNode = [...myTiles].sort((a, b) => a.level - b.level)[0];
+        const rival = G.players[enemyNode.owner];
+        consumeItem(p, idx);
+        enemyNode.owner = 0; enemyNode.mortgaged = false;
+        myNode.owner = rival.id; myNode.mortgaged = false;
+        Sound.evolve();
+        spawnBurst(enemyNode.x, enemyNode.y, p.color, 22);
+        spawnBurst(myNode.x, myNode.y, rival.color, 18);
+        showToast(`🔄 移形换位！换走 ${rival.name} 的【${enemyNode.name}】！`, 'cyan');
+        addLog(`🔄 你用【${myNode.name}】强行换走了 ${rival.name} 的【${enemyNode.name}】(Lv.${enemyNode.level})！`, 'cyan');
+        updateVaultTier(p); renderAll();
+      });
+      return;
+    }
+    if (itemId === 'roadblock') {
+      closeDrawer();
+      enterTargetingMode(itemId, idx, G.nodes.map(n => n.id), '🚧 请点击地图上任意咽喉/要塞放置路障', (nodeId) => {
+        G.nodes[nodeId].roadblock = { ownerId: p.id };
+        consumeItem(p, idx); Sound.build();
+        spawnBurst(G.nodes[nodeId].x, G.nodes[nodeId].y, '#f43f5e', 14);
+        addLog(`🚧 你在【${G.nodes[nodeId].name}】埋下了绝对路障！`, 'amber');
+      });
+      return;
+    }
+    if (itemId === 'terraform') {
+      closeDrawer();
+      const valid = G.nodes.filter(n => n.type !== 'start' && n.type !== 'portal' && n.type !== 'checkpoint').map(n => n.id);
+      enterTargetingMode(itemId, idx, valid, '🌋 请点击任意地块进行地貌重塑', (nodeId) => openTerraformModal(nodeId, idx));
+      return;
+    }
+    if (itemId === 'bridge_cmd') { closeDrawer(); openBridgeModal(idx); return; }
+    if (itemId === 'warp_stone') {
+      closeDrawer();
+      const valid = G.nodes.filter(n => n.owner === p.id || n.type === 'relic' || n.type === 'supply' || n.type === 'start').map(n => n.id);
+      enterTargetingMode(itemId, idx, valid, '🌀 请点击己方领地、补给箱或圣坛瞬移', (nodeId) => {
+        consumeItem(p, idx); p.prevPos = p.pos; p.pos = nodeId;
+        setFollowMode(true, false); Sound.terraform();
+        spawnBurst(G.nodes[nodeId].x, G.nodes[nodeId].y, '#818cf8', 20);
+        if (G.nodes[nodeId].type === 'relic') grantRandomRelic(p);
+        else if (G.nodes[nodeId].type === 'supply') grantRandomItem(p, true);
+        else if (G.nodes[nodeId].type === 'start') { p.gold += 240; p.timber += 1; }
+        renderAll();
+      });
+    }
+  }
+
+  function executeHeist(attacker, target) {
+    if (target.shield > 0) {
+      target.shield--; Sound.alert();
+      addLog(`🛸 ${attacker.name} 偷袭 ${target.name}，被护盾完美弹反！`, 'cyan');
+      if (attacker.isHuman) showToast(`🛡️ ${target.name} 的护盾挡住了掠夺！`, 'rose');
+      return;
+    }
+    const g = Math.round(target.gold * 0.18), t = Math.min(target.timber, 2), c = Math.min(target.crystal, 1);
+    target.gold -= g; attacker.gold += g; target.timber -= t; attacker.timber += t; target.crystal -= c; attacker.crystal += c;
+    Sound.coin(4);
+    const tNode = G.nodes[target.pos];
+    spawnFloat(tNode.x, tNode.y, `🛸 -${g}🪙`, '#f43f5e');
+    addLog(`🛸 ${attacker.name} 派出掠夺蜂劫走 ${target.name} 的 ${g}🪙 ${t}🪵 ${c}💎！`, attacker.isHuman ? 'amber' : 'rose');
+    if (attacker.isHuman) showToast(`🛸 掠夺成功：+${g}🪙 +${t}🪵 +${c}💎`, 'amber');
+    else if (target.isHuman) showToast(`🛸 遭 ${attacker.name} 掠夺 -${g}🪙！`, 'rose');
+  }
+
+  function enterTargetingMode(itemId, itemIdx, validIds, text, onPick) {
+    targetingMode = { itemId, itemIdx, validIds, onPick };
+    document.getElementById('targetBannerText').textContent = text;
+    document.getElementById('targetBanner').classList.remove('hidden');
+    setFollowMode(false, false);
+    fitCamera();
+    renderAll();
+  }
+
+  function cancelTargetingMode() {
+    targetingMode = null;
+    document.getElementById('targetBanner').classList.add('hidden');
+    renderAll();
+  }
+
+  function applyTerraform(p, nodeId, newType) {
+    const n = G.nodes[nodeId];
+    n.type = newType;
+    Sound.terraform();
+    spawnBurst(n.x, n.y, TERRAIN_INFO[newType].color, 24);
+    spawnFloat(n.x, n.y, `🌋 变为 ${TERRAIN_INFO[newType].name}!`, TERRAIN_INFO[newType].color);
+    addLog(`🌋 ${p.name} 将【${n.name}】重塑为【${TERRAIN_INFO[newType].name}】！`, 'cyan');
+    if (!p.stats) p.stats = { buyouts: 0, terraforms: 0 };
+    p.stats.terraforms++;
+    if (hasRelic(p, 'geo_core')) { p.gold += 260; p.crystal += 1; }
+    if (p.isHuman) checkBountyProgress();
+    renderAll();
+  }
+
+  function toggleBridge(p, bridgeId) {
+    const br = G.bridges.find(b => b.id === bridgeId);
+    if (!br) return;
+    br.open = !br.open;
+    const na = G.nodes[br.a], nb = G.nodes[br.b];
+    const mx = (na.x + nb.x) / 2, my = (na.y + nb.y) / 2;
+    Sound.terraform();
+    spawnBurst(mx, my, br.open ? '#fbbf24' : '#f43f5e', 24);
+    spawnFloat(mx, my, br.open ? `🌉 ${br.name} 开通！` : `💥 ${br.name} 炸断！`, br.open ? '#fbbf24' : '#fb7185');
+    addLog(`🌉 ${p.name} ${br.open ? '架设开通' : '炸毁切断'}了战略浮桥【${br.name}】！`, 'amber');
+    if (!p.stats) p.stats = { buyouts: 0, terraforms: 0 };
+    p.stats.terraforms++;
+    if (hasRelic(p, 'geo_core')) { p.gold += 260; p.crystal += 1; }
+    if (p.isHuman) checkBountyProgress();
+    renderAll();
+  }
+
+  function tradeMarket(resType, action) {
+    const p = G.players[0], price = G.marketPrices[resType];
+    const cap = resType === 'timber' ? 3 : 2;
+    if (action === 'sell') {
+      if (p[resType] <= 0) { showToast('库存不足！', 'rose'); return; }
+      if (G.marketSoldThisTurn[resType] >= cap) { showToast(`本回合黑市收购额度已满（上限 ${cap}）！`, 'rose'); return; }
+      G.marketSoldThisTurn[resType]++;
+      p[resType]--; p.gold += price; Sound.coin(2);
+    } else {
+      const buyPrice = Math.round(price * 1.15);
+      if (p.gold < buyPrice) { showToast('金币不足！', 'rose'); return; }
+      p.gold -= buyPrice; p[resType]++; Sound.coin(1);
+    }
+    updateVaultTier(p); renderAll();
+  }
+
+  function unlockTalent(talentId) {
+    const p = G.players[0], t = LORD_TALENTS.find(x => x.id === talentId);
+    if (!t || hasTalent(p, t.id)) return;
+    if (t.req && !hasTalent(p, t.req)) { showToast('请先解锁前置节点！', 'rose'); return; }
+    if (p.crystal < t.cost.crystal || p.relics.length < t.cost.relic) {
+      showToast(`需要 ${t.cost.crystal}💎 与 ${t.cost.relic}✨！`, 'rose'); return;
+    }
+    p.crystal -= t.cost.crystal; p.talents.push(t.id);
+    if (t.id === 'geo_2' && p.items.length < 8) p.items.push('bridge_cmd');
+    Sound.evolve(); showToast(`🧬 解锁领主进化：【${t.name}】！`, 'amber');
+    addLog(`🧬 解锁领主进化【${t.icon} ${t.name}】`, 'amber');
+    updateVaultTier(p); renderAll();
+  }
+
+  // =========================================================================
+  // 8. HIGH-IQ RUTHLESS AI ENGINE (Remote Upgrades, Market Arbitrage, Aggressive Buyouts & Traps!)
+  // =========================================================================
+  function runAITurn(ai) {
+    if (ai.bankrupted) { nextTurn(); return; }
+
+    // A. AI BLACK MARKET TRADING & LIQUIDITY MANAGEMENT
+    // 1) Redeem mortgaged tiles if rich
+    const mortTiles = G.nodes.filter(n => n.owner === ai.id && n.mortgaged);
+    for (const mt of mortTiles) {
+      const redeem = Math.round(getMortgageValue(mt) * 1.12);
+      if (ai.gold >= redeem + 350) {
+        ai.gold -= redeem; mt.mortgaged = false;
+        addLog(`🔓 ${ai.name} 赎回了抵押中的【${mt.name}】！`, 'slate');
+      }
+    }
+    // 2) Dump Timber/Crystal on Black Market during price surge or when short on Gold!
+    if ((G.marketSurgeTurns > 0 || G.marketPrices.timber >= 74) && ai.timber > 4) {
+      const sellAmt = ai.timber - 3;
+      const gain = sellAmt * G.marketPrices.timber;
+      ai.timber -= sellAmt; ai.gold += gain;
+      addLog(`⚖️ ${ai.name} 趁黑市高价抛售 ${sellAmt}🪵 套现 +${gain}🪙！`, 'slate');
+    }
+    if (ai.gold < 450 && ai.timber >= 4) {
+      const sellAmt = Math.min(ai.timber - 1, 4);
+      const gain = sellAmt * G.marketPrices.timber;
+      ai.timber -= sellAmt; ai.gold += gain;
+    }
+    // 3) Buy cheap Crystal on Black Market to rush Lv.4 Evolution!
+    if (G.marketPrices.crystal <= 118 && ai.gold >= 900 && ai.crystal < 4) {
+      const buyPrice = Math.round(G.marketPrices.crystal * 1.15);
+      ai.gold -= buyPrice; ai.crystal += 1;
+      addLog(`⚖️ ${ai.name} 在黑市抄底购入 1💎 秘晶备战进化！`, 'slate');
+    }
+
+    // B. AI REMOTE UPGRADES & REMOTE EVOLUTIONS (Prioritizing Chokepoints & Synergy Clusters!)
+    const ownTiles = G.nodes
+      .filter(n => n.owner === ai.id && !n.mortgaged && n.level < 4)
+      .sort((a, b) => {
+        const sa = (a.choke ? 300 : 0) + getSynergyCount(a.id, ai.id) * 140 + a.level * 90;
+        const sb = (b.choke ? 300 : 0) + getSynergyCount(b.id, ai.id) * 140 + b.level * 90;
+        return sb - sa;
+      });
+    let upgDone = 0;
+    for (const tile of ownTiles) {
+      if (upgDone >= 1) break; // Max 1 remote upgrade per turn
+      const cost = getUpgradeCost(tile, ai);
+      if (!cost) continue;
+      const reserve = ai.personality === '铁血围猎AI' ? 180 : 280;
+      if (ai.gold >= cost.gold + reserve && ai.timber >= cost.timber && ai.crystal >= cost.crystal) {
+        let evo = null;
+        if (tile.level === 3) {
+          evo = (tile.choke || ai.personality === '铁血围猎AI' || ai.personality === '断桥劫掠AI' || Math.random() < 0.65) ? 'toll' : 'hoard';
+        }
+        upgradeTile(ai, tile, evo);
+        upgDone++;
+      }
+    }
+
+    // C. AI LORD TALENTS
+    for (const t of LORD_TALENTS) {
+      if (!hasTalent(ai, t.id) && (!t.req || hasTalent(ai, t.req)) && ai.crystal >= t.cost.crystal && ai.relics.length >= t.cost.relic) {
+        ai.crystal -= t.cost.crystal; ai.talents.push(t.id);
+        if (t.id === 'geo_2' && ai.items.length < 8) ai.items.push('bridge_cmd');
+        addLog(`🧬 ${ai.name} 解锁领主进化【${t.name}】！`, 'purple');
+        break;
+      }
+    }
+
+    // D. AI AGGRESSIVE ITEM USAGE (Uses EVERY tactical item smartly!)
+    let forcedSteps = null;
+
+    if (ai.items.includes('aegis') && ai.shield === 0) {
+      consumeItem(ai, ai.items.indexOf('aegis'));
+      ai.shield++;
+      addLog(`🛡️ ${ai.name} 开启了「绝对护盾」防备收租！`, 'cyan');
+    }
+
+    if (ai.items.includes('buyout_permit') && !ai.buyoutDiscount) {
+      consumeItem(ai, ai.items.indexOf('buyout_permit'));
+      ai.buyoutDiscount = true;
+    }
+
+    if (ai.items.includes('market_surge') && (ai.timber >= 4 || ai.crystal >= 2)) {
+      consumeItem(ai, ai.items.indexOf('market_surge'));
+      G.marketSurgeTurns = 3;
+      G.marketPrices.timber = Math.round(G.marketPrices.timber * 1.7);
+      G.marketPrices.crystal = Math.round(G.marketPrices.crystal * 1.7);
+      addLog(`📈 ${ai.name} 发动「市场操盘书」拉升黑市物价 +70%！`, 'amber');
+    }
+
+    if (ai.items.includes('harvest_boom') && G.nodes.filter(n => n.owner === ai.id && !n.mortgaged).length >= 2) {
+      consumeItem(ai, ai.items.indexOf('harvest_boom'));
+      let tg = 0, tt = 0, tc = 0;
+      for (const n of G.nodes.filter(x => x.owner === ai.id && !x.mortgaged)) {
+        const pr = getTileProduction(n); tg += pr.gold * 2; tt += pr.timber * 2; tc += pr.crystal * 2;
+      }
+      ai.gold += tg; ai.timber += tt; ai.crystal += tc;
+      addLog(`🌾 ${ai.name} 发动「丰收大爆发」，瞬间爆仓 +${tg}🪙！`, 'purple');
+    }
+
+    if (ai.items.includes('heist_drone')) {
+      const targets = G.players.filter(o => o.id !== ai.id && !o.bankrupted).sort((a, b) => b.gold - a.gold);
+      if (targets.length && targets[0].gold >= 500) {
+        consumeItem(ai, ai.items.indexOf('heist_drone'));
+        executeHeist(ai, targets[0]);
+      }
+    }
+
+    if (ai.items.includes('land_swap')) {
+      const myLow = G.nodes.filter(n => n.owner === ai.id).sort((a, b) => a.level - b.level)[0];
+      const enemyHigh = G.nodes.filter(n => n.owner !== null && n.owner !== ai.id && n.level >= 2).sort((a, b) => getTileToll(b) - getTileToll(a))[0];
+      if (myLow && enemyHigh && enemyHigh.level > myLow.level) {
+        consumeItem(ai, ai.items.indexOf('land_swap'));
+        const victim = G.players[enemyHigh.owner];
+        enemyHigh.owner = ai.id; enemyHigh.mortgaged = false;
+        myLow.owner = victim.id; myLow.mortgaged = false;
+        Sound.alert();
+        addLog(`🔄 ${ai.name} 祭出「移形换位契」，用【${myLow.name}】强行换走了 ${victim.name} 的【${enemyHigh.name}】(Lv.${enemyHigh.level})！`, 'rose');
+        if (victim.isHuman) showToast(`😱 ${ai.name} 强行换走了你的【${enemyHigh.name}】！`, 'rose');
+      }
+    }
+
+    if (ai.items.includes('roadblock')) {
+      const bestTrap = G.nodes
+        .filter(n => n.owner === ai.id && !n.mortgaged && !n.roadblock)
+        .sort((a, b) => (getTileToll(b) + (b.choke ? 400 : 0)) - (getTileToll(a) + (a.choke ? 400 : 0)))[0];
+      if (bestTrap && getTileToll(bestTrap) >= 180) {
+        consumeItem(ai, ai.items.indexOf('roadblock'));
+        bestTrap.roadblock = { ownerId: ai.id };
+        addLog(`🚧 ${ai.name} 在自家高租要地【${bestTrap.name}】布下路障陷阱！`, 'rose');
+      }
+    }
+
+    if (ai.items.includes('terraform')) {
+      const enemyFort = G.nodes
+        .filter(n => n.owner !== null && n.owner !== ai.id && n.level >= 2 && n.type !== 'swamp')
+        .sort((a, b) => getTileToll(b) - getTileToll(a))[0];
+      if (enemyFort) {
+        consumeItem(ai, ai.items.indexOf('terraform'));
+        applyTerraform(ai, enemyFort.id, 'swamp');
+      } else {
+        const haz = G.nodes.find(n => n.type === 'hazard');
+        if (haz) { consumeItem(ai, ai.items.indexOf('terraform')); applyTerraform(ai, haz.id, 'crystal'); }
+      }
+    }
+
+    if (ai.items.includes('bridge_cmd') && Math.random() < 0.65) {
+      // Bomb open bridge to trap rivals OR open closed bridge to expand
+      const targetBr = G.bridges[Math.floor(Math.random() * G.bridges.length)];
+      consumeItem(ai, ai.items.indexOf('bridge_cmd'));
+      toggleBridge(ai, targetBr.id);
+    }
+
+    // Remote hostile buyouts disabled: must physically land on an opponent's tile to launch a Hostile Buyout.
+
+    continueAIRoll(ai, forcedSteps);
+  }
+
+  function continueAIRoll(ai, forcedSteps) {
+    if (ai.items.includes('remote_dice')) {
+      const bestStep = aiFindBestExactStep(ai);
+      if (bestStep && bestStep.score >= 280) {
+        consumeItem(ai, ai.items.indexOf('remote_dice'));
+        forcedSteps = bestStep.steps;
+      }
+    }
+    if (forcedSteps === null && ai.items.includes('turbo_dice') && Math.random() < 0.6) {
+      consumeItem(ai, ai.items.indexOf('turbo_dice')); G.turboActive = true;
+    }
+    rollDiceForPlayer(ai, forcedSteps);
+  }
+
+  function aiShopAtBlackMarket(ai, node) {
+    if (ai.items.length >= 8) return;
+    const pool = ['roadblock', 'remote_dice', 'aegis', 'terraform', 'bridge_cmd', 'buyout_permit', 'land_swap', 'heist_drone'];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const price = Math.round(ITEMS_DB[pick].marketPrice * (hasTalent(ai, 'geo_2') ? 0.7 : 1));
+    if (ai.gold >= price + 180) {
+      ai.gold -= price;
+      ai.items.push(pick);
+      addLog(`⚖️ ${ai.name} 在【${node.name}】斥资 ${price}🪙 购入秘宝【${ITEMS_DB[pick].name}】！`, 'purple');
+    }
+  }
+
+  function evaluateNodeForAI(ai, nodeId) {
+    const n = G.nodes[nodeId], info = TERRAIN_INFO[n.type];
+    let val = 0;
+    if (n.type === 'checkpoint') {
+      val += (n.stampId && !ai.stamps.includes(n.stampId)) ? 680 : 40;
+    }
+    else if (n.type === 'start') {
+      val += ai.stamps.length >= 2 ? (420 + ai.stamps.length * 360) : (ai.stamps.length === 1 && ai.gold < 400 ? 450 : -80);
+    }
+    else if (n.type === 'relic') val += (n.cooldown > 0 ? -40 : 580);
+    else if (n.type === 'supply') val += (n.cooldown > 0 ? -40 : 490);
+    else if (n.type === 'market') val += (n.cooldown > 0 ? -40 : (ai.gold > 550 && ai.items.length < 6 ? 340 : 120));
+    else if (n.type === 'mystery') val += 230;
+    else if (n.type === 'portal') val += (ai.personality === '断桥劫掠AI' ? 280 : 130);
+    else if (n.type === 'hazard') val -= 300;
+    else if (info.buyable) {
+      if (n.owner === null) {
+        if (ai.gold >= getBuyCost(n, ai) + 120) {
+          val += 280 + (n.choke ? 220 : 0) + getSynergyCount(n.id, ai.id) * 190;
+          if (n.type === 'crystal' && ai.personality === '极速进化AI') val += 180;
+        } else val += 20;
+      } else if (n.owner === ai.id) {
+        val += 150 + Math.min(10, G.round) * 10; // Tax-free safe haven bonus!
+      } else if (!n.mortgaged) {
+        const toll = getTileToll(n);
+        val -= (ai.shield > 0 ? 60 : toll * 1.85);
+      }
+    }
+    if (n.roadblock && n.roadblock.ownerId !== ai.id) val -= 260;
+    return val;
+  }
+
+  function aiChooseBestBranch(ai, candidates, remainingSteps) {
+    let bestId = candidates[0], bestScore = -1e9;
+    for (const cid of candidates) {
+      const s = evaluateBranchDepth(ai, cid, ai.pos, remainingSteps - 1);
+      if (s > bestScore) { bestScore = s; bestId = cid; }
+    }
+    return bestId;
+  }
+
+  function evaluateBranchDepth(ai, curId, prevId, stepsLeft) {
+    const cn = G.nodes[curId];
+    const passVal = (curId === 0 ? (ai.stamps.length >= 2 ? 650 : -50) : 0) + (cn.type === 'checkpoint' && cn.stampId && !ai.stamps.includes(cn.stampId) ? 520 : 0) + (cn.roadblock ? -240 : 0);
+    if (stepsLeft <= 0 || G.nodes[curId].roadblock) return evaluateNodeForAI(ai, curId);
+    let nexts = getNeighbors(curId).filter(x => x !== prevId);
+    if (nexts.length === 0) nexts = getNeighbors(curId);
+    let maxSub = -1e9;
+    for (const nx of nexts) {
+      const sub = evaluateBranchDepth(ai, nx, curId, stepsLeft - 1);
+      if (sub > maxSub) maxSub = sub;
+    }
+    return passVal * 0.35 + maxSub;
+  }
+
+  function aiFindBestExactStep(ai) {
+    let best = null;
+    for (let st = 1; st <= 6; st++) {
+      const sc = evaluateBranchDepth(ai, ai.pos, ai.prevPos, st);
+      if (!best || sc > best.score) best = { steps: st, score: sc };
+    }
+    return best;
+  }
+
+  function aiDecideBuy(ai, node) {
+    const cost = getBuyCost(node, ai);
+    const reserve = node.choke ? 80 : 180;
+    if (ai.gold >= cost + reserve || (ai.gold >= cost && getSynergyCount(node.id, ai.id) > 0)) buyTile(ai, node);
+  }
+
+  function aiDecideUpgrade(ai, node) {
+    const cost = getUpgradeCost(node, ai);
+    if (!cost || node.mortgaged) return;
+    if (ai.gold >= cost.gold + 180 && ai.timber >= cost.timber && ai.crystal >= cost.crystal) {
+      let evo = null;
+      if (node.level === 3) evo = (node.choke || Math.random() < 0.65) ? 'toll' : 'hoard';
+      upgradeTile(ai, node, evo);
+    }
+  }
+
+  function resolveAIMystery(ai, node) {
+    const roll = Math.random();
+    if (roll < 0.35) { ai.gold += 260; ai.timber += 2; }
+    else if (roll < 0.65) { ai.crystal += 2; }
+    else {
+      const it = grantRandomItem(ai, false);
+      if (it) addLog(`🎲 ${ai.name} 在奇遇中抽中了【${ITEMS_DB[it].name}】！`, 'purple');
+    }
+  }
+
+  // =========================================================================
+  // 9. MODALS & DRAWER MANAGEMENT
+  // =========================================================================
+  function openModal(html) {
+    document.getElementById('modalCard').innerHTML = html;
+    document.getElementById('modalOverlay').classList.remove('hidden');
+  }
+  function closeModal() { document.getElementById('modalOverlay').classList.add('hidden'); }
+
+  function openDrawer(tabName) {
+    activeTab = tabName || activeTab;
+    drawerOpen = true;
+    closeTileInspect();
+    document.getElementById('drawerOverlay').classList.remove('hidden');
+    renderSidebar();
+  }
+  function closeDrawer() {
+    drawerOpen = false;
+    document.getElementById('drawerOverlay').classList.add('hidden');
+  }
+
+  function closeTileInspect() {
+    selectedNodeId = null;
+    document.getElementById('tileInspectCard').classList.add('hidden');
+  }
+
+  function renderTileInspect() {
+    const card = document.getElementById('tileInspectCard');
+    if (selectedNodeId === null) { card.classList.add('hidden'); return; }
+    const n = G.nodes[selectedNodeId], info = TERRAIN_INFO[n.type];
+    const p = G.players[0];
+    const owner = n.owner !== null ? G.players[n.owner] : null;
+    const pr = getTileProduction(n);
+    const upg = (n.owner === 0 && !n.mortgaged && n.level < 4) ? getUpgradeCost(n, p) : null;
+    const canUpg = upg && !p.upgradedThisTurn && p.gold >= upg.gold && p.timber >= upg.timber && p.crystal >= upg.crystal && G.turnIdx === 0;
+    const isEnemyOwned = n.owner !== null && n.owner !== 0;
+    const buyoutCost = isEnemyOwned ? getBuyoutCost(n, p) : null;
+    const mortVal = n.owner === 0 ? getMortgageValue(n) : 0;
+
+    card.innerHTML = `
+      <div class="flex items-center justify-between mb-1.5">
+        <div class="font-extrabold text-sm text-amber-300 flex items-center gap-1.5 flex-wrap">
+          <span>${info.icon}</span><span>${n.name}</span>
+          <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${n.region}</span>
+          ${n.choke ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">咽喉要道</span>` : ''}
+        </div>
+        <button id="btnCloseInspect" class="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs flex items-center justify-center shrink-0">✕</button>
+      </div>
+      <div class="text-xs text-slate-300 mb-2">${info.desc}</div>
+      <div class="flex flex-wrap gap-1.5 text-[11px] mb-2.5">
+        <span class="px-2 py-0.5 rounded-md bg-slate-800 text-slate-200">归属：${owner ? `${owner.emoji} ${owner.name}` : (info.buyable ? `无主 (${getBuyCost(n, p)}🪙)` : '公共')}</span>
+        ${n.level > 0 ? `<span class="px-2 py-0.5 rounded-md bg-slate-800 text-amber-300">Lv.${n.level}${n.evolution ? `·${EVOLUTION_PATHS[n.evolution].name}` : ''}</span>` : ''}
+        ${n.owner !== null ? `<span class="px-2 py-0.5 rounded-md bg-rose-950/80 text-rose-300 font-bold">过路费 ${getTileToll(n)}🪙</span>` : ''}
+        ${n.owner !== null && !n.mortgaged ? `<span class="px-2 py-0.5 rounded-md bg-emerald-950/70 text-emerald-300">产 +${pr.gold}🪙${pr.timber ? ` +${pr.timber}🪵` : ''}${pr.crystal ? ` +${pr.crystal}💎` : ''}</span>` : ''}
+      </div>
+      <div class="flex flex-col gap-1.5">
+        ${upg ? `
+          <button id="btnInspectUpg" ${canUpg ? '' : 'disabled'} class="w-full py-2 rounded-xl text-xs font-extrabold transition ${canUpg ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">
+            ${p.upgradedThisTurn ? '⏳ 本回合远程升级次数已用完' : `${n.level === 3 ? '🌟 远程进化' : `⬆️ 远程升至 Lv.${n.level + 1}`}（${upg.gold}🪙 ${upg.timber}🪵${upg.crystal ? ` ${upg.crystal}💎` : ''}）`}
+          </button>
+        ` : ''}
+        ${n.owner === 0 && G.turnIdx === 0 ? `
+          <button id="btnInspectMortgage" class="w-full py-1.5 rounded-xl text-xs font-bold transition ${n.mortgaged ? 'bg-emerald-600/85 hover:bg-emerald-500 text-white' : 'bg-slate-800 hover:bg-amber-600/80 text-amber-200'}">
+            ${n.mortgaged ? `🔓 赎回地皮（-${Math.round(mortVal * 1.12)}🪙）` : `🏦 抵押融资（套现 +${mortVal}🪙）`}
+          </button>
+        ` : ''}
+        ${isEnemyOwned ? `
+          <div class="w-full py-1.5 px-2.5 rounded-xl bg-slate-900/80 border border-slate-700/70 text-[11px] text-slate-400 text-center">
+            💼 强买价：${buyoutCost.gold}🪙${buyoutCost.crystal ? ` + ${buyoutCost.crystal}💎` : ''}（需亲身踩中此格才能发起收购）
+          </div>
+        ` : ''}
+      </div>
+    `;
+    card.classList.remove('hidden');
+    document.getElementById('btnCloseInspect').addEventListener('click', closeTileInspect);
+    const uBtn = document.getElementById('btnInspectUpg');
+    if (uBtn) uBtn.addEventListener('click', () => { if (upgradeTile(p, n)) p.upgradedThisTurn = true; renderTileInspect(); });
+    const mBtn = document.getElementById('btnInspectMortgage');
+    if (mBtn) mBtn.addEventListener('click', () => toggleMortgageTile(p, n));
+  }
+
+  function openBlackMarketShopModal(p, node) {
+    const keys = Object.keys(ITEMS_DB).sort(() => Math.random() - 0.5).slice(0, 3);
+    const disc = hasTalent(p, 'geo_2') ? 0.7 : 1;
+    openModal(`
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-lg font-extrabold text-orange-300">⚖️ ${node.name} · 限时走私摊</div>
+        <button id="bmClose" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-300 mb-3">道具无法私造，全靠探索或黑市抢购！本摊限购 1 件，或免费抽盲盒：</p>
+      <div class="space-y-2 mb-3">
+        ${keys.map(id => {
+          const it = ITEMS_DB[id];
+          const price = Math.round(it.marketPrice * disc);
+          const ok = p.gold >= price && p.items.length < 8;
+          return `
+            <button data-bmid="${id}" data-bmp="${price}" ${ok ? '' : 'disabled'} class="bm-buy w-full p-2.5 rounded-xl glass-light ${ok ? 'hover:border-amber-400' : 'opacity-45 cursor-not-allowed'} flex items-center justify-between text-left transition">
+              <div class="min-w-0 pr-2">
+                <div class="text-xs font-bold text-white">${it.icon} ${it.name}</div>
+                <div class="text-[11px] text-slate-400">${it.desc}</div>
+              </div>
+              <span class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-extrabold text-xs">${price}🪙</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <button id="bmBlind" class="w-full py-2.5 rounded-xl bg-violet-600/85 hover:bg-violet-500 text-xs font-bold text-white transition">🎁 不买，花 140🪙 赌一个随机道具盲盒（金币不足免费领 1🪵）</button>
+    `);
+    document.getElementById('bmClose').addEventListener('click', () => { closeModal(); finishLandedPhase(p); });
+    document.querySelectorAll('.bm-buy').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.bmid, pr = Number(btn.dataset.bmp);
+        p.gold -= pr; p.items.push(id); Sound.coin(3);
+        showToast(`⚖️ 购入【${ITEMS_DB[id].icon} ${ITEMS_DB[id].name}】！`, 'amber');
+        closeModal(); finishLandedPhase(p);
+      });
+    });
+    document.getElementById('bmBlind').addEventListener('click', () => {
+      if (p.gold >= 140 && p.items.length < 8) { p.gold -= 140; grantRandomItem(p, true); Sound.evolve(); }
+      else { p.timber += 1; showToast('获赠 1🪵 建材', 'emerald'); }
+      closeModal(); finishLandedPhase(p);
+    });
+  }
+
+  function openBuyoutDefenseModal(ai, node, bCost, afterCallback = null) {
+    const human = G.players[0];
+    const defenseFee = Math.round(bCost.gold * 0.75);
+    const compensation = Math.round(bCost.gold * 0.50);
+    const canDefend = human.gold >= defenseFee;
+    Sound.alert();
+    openModal(`
+      <div class="text-lg font-extrabold text-rose-300 mb-2">💼 恶意收购警报！</div>
+      <p class="text-sm text-slate-200 mb-3 leading-relaxed">
+        <strong>${ai.emoji} ${ai.name}</strong> 豪掷 <strong class="text-amber-300">${bCost.gold} 金币</strong> 企图强买你的【<strong>${node.name}</strong>】(Lv.${node.level})！
+      </p>
+      <div class="flex flex-col gap-2.5">
+        <button id="defKeep" ${canDefend ? '' : 'disabled'} class="w-full py-3 px-4 rounded-xl ${canDefend ? 'bg-cyan-600/90 hover:bg-cyan-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed'} text-left text-sm font-bold transition">
+          🛡️ 支付 ${defenseFee}🪙 溢价反制，死守要地！
+        </button>
+        <button id="defSell" class="w-full py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-left text-sm font-extrabold text-slate-950 transition">
+          💰 高价套现！让出地皮并立得 +${compensation}🪙
+        </button>
+      </div>
+    `);
+    const done = () => {
+      closeModal();
+      if (afterCallback) afterCallback();
+      else finishLandedPhase(ai);
+    };
+    if (canDefend) {
+      document.getElementById('defKeep').addEventListener('click', () => {
+        human.gold -= defenseFee; Sound.build();
+        showToast(`🛡️ 花 ${defenseFee}🪙 击退了 ${ai.name} 的强买！`, 'cyan');
+        addLog(`🛡️ 你溢价反制，成功保住【${node.name}】！`, 'cyan');
+        done();
+      });
+    }
+    document.getElementById('defSell').addEventListener('click', () => {
+      executeHostileBuyout(ai, node);
+      done();
+    });
+  }
+
+  function openMysteryModal(p, node) {
+    const events = [
+      {
+        title: '🌌 远古星界秘匣', desc: '裂隙深处藏着高能宝箱，强行撬开可能收获稀有道具或遗物，但也可能遭遇反噬。',
+        c1: { label: '稳妥搜刮（必得 +200🪙 +1随机道具）', fn: () => { p.gold += 200; grantRandomItem(p, true); Sound.coin(3); } },
+        c2: { label: '深挖核心（55%得 +2💎 +1遗物，45%失 240🪙）', fn: () => {
+          if (Math.random() < 0.55) { p.crystal += 2; grantRandomRelic(p); }
+          else { const l = Math.min(p.gold, 240); p.gold -= l; Sound.alert(); showToast(`💥 能量反噬 -${l}🪙`, 'rose'); }
+        }}
+      },
+      {
+        title: '🧙 浮空地貌师的密卷', desc: '神秘地貌师愿意赠你改写地形或炸断浮桥的绝密卷轴！',
+        c1: { label: '领取「建桥/断桥令」+ 1🪵（封锁口袋阵神器）', fn: () => { if (p.items.length < 8) p.items.push('bridge_cmd'); p.timber += 1; Sound.build(); showToast('🌉 获得建桥/断桥令！', 'cyan'); } },
+        c2: { label: '领取「地貌重塑卷」+ 1💎', fn: () => { if (p.items.length < 8) p.items.push('terraform'); p.crystal += 1; Sound.build(); showToast('🌋 获得地貌重塑卷！', 'cyan'); } }
+      },
+      {
+        title: '🔨 浮空秘宝暗拍会', desc: '黑市暗拍走私秘宝（1件永久遗物 + 2秘晶 + 1随机道具）！',
+        c1: { label: '出价 480🪙 强势拍下（金币不足领 180🪙）', fn: () => {
+          if (p.gold >= 480) { p.gold -= 480; p.crystal += 2; grantRandomRelic(p); grantRandomItem(p, true); }
+          else { p.gold += 180; showToast('资金不足，领到 180🪙 补贴。', 'amber'); }
+        }},
+        c2: { label: '放弃竞拍，顺走 1 张「强买折价券」+ 2🪵', fn: () => {
+          if (p.items.length < 8) p.items.push('buyout_permit'); p.timber += 2; Sound.build(); showToast('💼 获得强买折价券！', 'cyan');
+        }}
+      }
+    ];
+    const ev = events[Math.floor(Math.random() * events.length)];
+    openModal(`
+      <div class="text-lg font-extrabold text-amber-300 mb-2">${ev.title}</div>
+      <p class="text-sm text-slate-300 mb-4 leading-relaxed">${ev.desc}</p>
+      <div class="flex flex-col gap-2.5">
+        <button id="mystBtn1" class="w-full py-3 px-4 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-left text-sm font-bold text-white transition">${ev.c1.label}</button>
+        <button id="mystBtn2" class="w-full py-3 px-4 rounded-xl bg-violet-600/85 hover:bg-violet-500 text-left text-sm font-bold text-white transition">${ev.c2.label}</button>
+      </div>
+    `);
+    document.getElementById('mystBtn1').addEventListener('click', () => { ev.c1.fn(); closeModal(); finishLandedPhase(p); });
+    document.getElementById('mystBtn2').addEventListener('click', () => { ev.c2.fn(); closeModal(); finishLandedPhase(p); });
+  }
+
+  function openEvolutionModal(node, cost) {
+    const p = G.players[0];
+    openModal(`
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-lg font-extrabold text-fuchsia-300">🌟 地块终极进化：${node.name}</div>
+        <button id="evClose" class="text-slate-400 hover:text-white text-lg">✕</button>
+      </div>
+      <p class="text-xs text-slate-300 mb-4">消耗 <strong>${cost.gold}🪙 / ${cost.timber}🪵 / ${cost.crystal}💎</strong>，二选一进化：</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        ${Object.values(EVOLUTION_PATHS).map(ev => `
+          <button data-evo="${ev.id}" class="evo-pick text-left p-3.5 rounded-xl glass-light hover:border-amber-400 transition flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">${ev.icon}</span>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">${ev.badge}</span>
+            </div>
+            <div class="font-bold text-sm text-white">${ev.name}</div>
+            <p class="text-xs text-slate-300 leading-relaxed">${ev.desc}</p>
+          </button>
+        `).join('')}
+      </div>
+    `);
+    document.getElementById('evClose').addEventListener('click', closeModal);
+    document.querySelectorAll('.evo-pick').forEach(btn => btn.addEventListener('click', () => { closeModal(); upgradeTile(p, node, btn.dataset.evo); }));
+  }
+
+  function openRemoteDiceModal(itemIdx) {
+    openModal(`
+      <div class="flex items-center justify-between mb-3">
+        <div class="text-lg font-extrabold text-cyan-300">🎯 遥控骰子</div>
+        <button id="rdClose" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-300 mb-4">精准指定步数：</p>
+      <div class="grid grid-cols-6 gap-2">
+        ${[1,2,3,4,5,6].map(n => `<button data-step="${n}" class="rd-step py-3 rounded-xl bg-cyan-600/85 hover:bg-cyan-500 font-extrabold text-lg text-white transition">${n}</button>`).join('')}
+      </div>
+    `);
+    document.getElementById('rdClose').addEventListener('click', closeModal);
+    document.querySelectorAll('.rd-step').forEach(btn => btn.addEventListener('click', () => {
+      const st = Number(btn.dataset.step);
+      consumeItem(G.players[0], itemIdx); closeModal(); rollDiceForPlayer(G.players[0], st);
+    }));
+  }
+
+  function openTerraformModal(nodeId, itemIdx) {
+    const n = G.nodes[nodeId], choices = ['gold', 'timber', 'crystal', 'swamp'];
+    openModal(`
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-lg font-extrabold text-amber-300">🌋 地貌重塑：${n.name}</div>
+        <button id="tfClose" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 mt-3">
+        ${choices.map(tp => {
+          const info = TERRAIN_INFO[tp];
+          return `
+            <button data-tp="${tp}" class="tf-pick p-3 rounded-xl glass-light hover:border-amber-400 text-left transition">
+              <div class="font-bold text-sm text-white">${info.icon} ${info.name}</div>
+              <div class="text-[11px] text-slate-400 mt-1">${info.desc}</div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `);
+    document.getElementById('tfClose').addEventListener('click', () => { closeModal(); cancelTargetingMode(); });
+    document.querySelectorAll('.tf-pick').forEach(btn => btn.addEventListener('click', () => {
+      consumeItem(G.players[0], itemIdx); closeModal(); cancelTargetingMode(); applyTerraform(G.players[0], nodeId, btn.dataset.tp);
+    }));
+  }
+
+  function openBridgeModal(itemIdx) {
+    openModal(`
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-lg font-extrabold text-amber-300">🌉 建桥 / 断桥令</div>
+        <button id="brClose" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-400 mb-3">炸断浮桥可将对手困死在半岛/峡谷内疯狂收租！</p>
+      <div class="space-y-2">
+        ${G.bridges.map(br => {
+          const na = G.nodes[br.a], nb = G.nodes[br.b];
+          return `
+            <button data-br="${br.id}" class="br-pick w-full p-3 rounded-xl glass-light hover:border-amber-400 flex items-center justify-between text-left transition">
+              <div>
+                <div class="font-bold text-sm text-white">${br.name}</div>
+                <div class="text-[11px] text-slate-400">${na.name} ↔ ${nb.name}</div>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg text-xs font-bold ${br.open ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">
+                ${br.open ? '💥 炸断封锁' : '🌉 架设开通'}
+              </span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `);
+    document.getElementById('brClose').addEventListener('click', closeModal);
+    document.querySelectorAll('.br-pick').forEach(btn => btn.addEventListener('click', () => {
+      consumeItem(G.players[0], itemIdx); closeModal(); toggleBridge(G.players[0], btn.dataset.br);
+    }));
+  }
+
+  function openVictoryModal(score, allBankrupt) {
+    Sound.evolve();
+    openModal(`
+      <div class="text-center py-2">
+        <div class="text-4xl mb-2">👑🏛️✨</div>
+        <div class="text-xl font-extrabold text-amber-300 mb-2">拨云见雾 · 一统天下！</div>
+        <p class="text-sm text-slate-300 mb-4">${allBankrupt ? '你已将 4 位硬核 AI 领主全部榨干淘汰！' : `囤积总估值突破 ${score.toLocaleString()}，登顶浮空群岛！`}</p>
+        <div class="flex flex-col sm:flex-row gap-2.5 justify-center">
+          <button id="btnEndless" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm">♾️ 继续无尽囤积</button>
+          <button id="btnNewMatch" class="px-5 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-semibold text-sm">🔄 开启新局</button>
+        </div>
+      </div>
+    `);
+    document.getElementById('btnEndless').addEventListener('click', () => { G.endlessMode = true; closeModal(); showToast('♾️ 已开启无尽囤积模式！', 'amber'); });
+    document.getElementById('btnNewMatch').addEventListener('click', () => { closeModal(); initNewGame(); });
+  }
+
+  function openDefeatModal(creditor, node) {
+    Sound.alert();
+    openModal(`
+      <div class="text-center py-2">
+        <div class="text-4xl mb-2">💀🌋</div>
+        <div class="text-xl font-extrabold text-rose-400 mb-2">资金链断裂 · 遗憾破产</div>
+        <p class="text-sm text-slate-300 mb-4">你在 ${creditor.emoji} <strong>${creditor.name}</strong> 的【${node.name}】耗尽了所有现金与地皮。重整旗鼓再来一局！</p>
+        <button id="btnRetryDefeat" class="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm">🔄 卷土重来</button>
+      </div>
+    `);
+    document.getElementById('btnRetryDefeat').addEventListener('click', () => { closeModal(); initNewGame(); });
+  }
+
+  function openHelpModal() {
+    openModal(`
+      <div class="flex items-center justify-between mb-3">
+        <div class="text-lg font-extrabold text-amber-300">📖 硬核版玩法与图例</div>
+        <button id="hlpClose" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5 mb-3 text-[11px] bg-slate-900/70 p-2.5 rounded-xl">
+        <span>🪙 金矿</span><span>🪵 林海</span><span>💎 秘晶</span>
+        <span>📦 补给箱(道具)</span><span>⚖️ 黑市(买道具)</span><span>✨ 圣坛(遗物)</span>
+        <span>🌀 逃生星门</span><span>🌉 可炸战略桥</span><span>🔒 抵押中</span>
+      </div>
+      <div class="space-y-2 text-xs text-slate-300 leading-relaxed">
+        <p><strong class="text-rose-300">🚩 区域检查点 + 回起点清算：</strong>取消无中生有每回合发钱！必须深入五大区域踩亮不可购买的「🚩 检查点」盖章，再带印章回到「⚓ 破碎起锚港」按印章倍率（最高 3.6x）结算全部领地地租与物资；不带印章回起点仅发低保！</p>
+        <p><strong class="text-amber-300">💼 亲身强买与 75% 高代价反制：</strong>取消远程抢地！必须亲身踩中敌方地皮才能天价强买（仅赔原主 50%），拒绝强买保地需硬付 75% 巨额反制费！</p>
+        <p><strong class="text-cyan-300">🏕️ 野外远征税（t²+42，上限142🪙）：</strong>停留在野外每回合需缴远征税，但<strong>驻扎在己方地皮或起锚港时完全免税</strong>！既防无地苟活，又让己方领地成为真正的远征补给大本营。</p>
+      </div>
+    `);
+    document.getElementById('hlpClose').addEventListener('click', closeModal);
+  }
+
+  // =========================================================================
+  // 10. UI RENDERING
+  // =========================================================================
+  function renderAll() {
+    if (!G) return;
+    const human = G.players[0], cur = getCurrentPlayer();
+
+    document.getElementById('roundNum').textContent = G.round;
+    document.getElementById('weatherBadge').textContent = G.weather.name;
+    const ti = document.getElementById('turnIndicator');
+    ti.textContent = cur.isHuman ? '你的回合' : `${cur.emoji} ${cur.name}`;
+    ti.style.color = cur.color;
+
+    document.getElementById('resGold').textContent = human.gold.toLocaleString();
+    document.getElementById('resTimber').textContent = human.timber;
+    document.getElementById('resCrystal').textContent = human.crystal;
+    document.getElementById('resRelic').textContent = human.relics.length;
+    document.getElementById('resStamps').textContent = `${human.stamps.length}/5`;
+
+    const vault = updateVaultTier(human);
+    document.getElementById('vaultBadge').textContent = `Lv.${vault.lv} ${vault.name}`;
+    document.getElementById('hoardScore').textContent = calcHoardScore(human).toLocaleString();
+
+    const bi = document.getElementById('badgeItems');
+    bi.textContent = human.items.length;
+    bi.className = human.items.length > 0
+      ? 'px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-extrabold'
+      : 'px-1.5 py-0.2 rounded-full bg-slate-700 text-slate-300 text-[10px] font-extrabold';
+
+    const canUnlockAny = LORD_TALENTS.some(t => !hasTalent(human, t.id) && (!t.req || hasTalent(human, t.req)) && human.crystal >= t.cost.crystal && human.relics.length >= t.cost.relic);
+    document.getElementById('badgeEvolve').classList.toggle('hidden', !canUnlockAny);
+
+    renderActionDock();
+    if (drawerOpen) renderSidebar();
+    if (selectedNodeId !== null) renderTileInspect();
+  }
+
+  function renderActionDock() {
+    const dock = document.getElementById('actionDock');
+    const cur = getCurrentPlayer();
+
+    if (!cur.isHuman) {
+      dock.innerHTML = `<div class="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-200 px-2 py-0.5"><span class="text-base">${cur.emoji}</span><span>${cur.name} 决策中...</span></div>`;
+      return;
+    }
+
+    if (G.phase === 'ROLL') {
+      dock.innerHTML = `
+        <button id="btnRoll" class="btn-roll-glow px-7 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 hover:brightness-110 active:scale-95 text-slate-950 font-extrabold text-sm sm:text-base shadow-lg transition flex items-center gap-2">
+          <span>🎲</span><span>${G.turboActive ? '投掷双倍充能骰！' : '投掷骰子'}</span>
+        </button>
+      `;
+      document.getElementById('btnRoll').addEventListener('click', () => rollDiceForPlayer(cur));
+      return;
+    }
+
+    if (G.phase === 'MOVING') {
+      dock.innerHTML = `<div class="text-xs sm:text-sm font-bold text-amber-300 px-3 py-0.5">🚶 前进中 · 剩 ${G.pendingSteps} 步</div>`;
+      return;
+    }
+
+    if (G.phase === 'FORK') {
+      dock.innerHTML = `
+        <span class="text-xs font-bold text-amber-300">🔀 岔路(剩${G.pendingSteps}步)：</span>
+        ${G.forkChoices.map(cid => {
+          const n = G.nodes[cid], info = TERRAIN_INFO[n.type];
+          return `<button data-fork="${cid}" class="fork-btn px-3 py-2 rounded-xl bg-slate-800 hover:bg-amber-500 hover:text-slate-950 active:scale-95 border border-amber-400/60 text-xs font-bold text-amber-200 transition">${info.icon} ${n.name}</button>`;
+        }).join('')}
+      `;
+      document.querySelectorAll('.fork-btn').forEach(btn => btn.addEventListener('click', () => {
+        G.phase = 'MOVING'; G.forkChoices = []; advanceOneStep(cur, Number(btn.dataset.fork));
+      }));
+      return;
+    }
+
+    if (G.phase === 'LANDED') {
+      const node = G.nodes[cur.pos];
+      if (node.owner === null && TERRAIN_INFO[node.type].buyable) {
+        const cost = getBuyCost(node, cur);
+        const canBuy = cur.gold >= cost;
+        const baseToll = TERRAIN_INFO[node.type].baseToll || 120;
+        dock.innerHTML = `
+          <div class="text-xs text-slate-200"><strong class="text-amber-300">${node.name}</strong><span class="text-slate-400 ml-1">租${baseToll}🪙</span></div>
+          <button id="btnBuy" ${canBuy ? '' : 'disabled'} class="px-4 py-2 rounded-xl ${canBuy ? 'bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950' : 'bg-slate-700 text-slate-400 cursor-not-allowed'} font-extrabold text-xs sm:text-sm transition">🚩 买地 (${cost}🪙)</button>
+          <button id="btnSkip" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition">跳过</button>
+        `;
+        if (canBuy) document.getElementById('btnBuy').addEventListener('click', () => { buyTile(cur, node); finishLandedPhase(cur); });
+        document.getElementById('btnSkip').addEventListener('click', () => finishLandedPhase(cur));
+        return;
+      }
+
+      if (node.owner === cur.id && !node.mortgaged && node.level < 4) {
+        const upg = getUpgradeCost(node, cur);
+        const canUpg = cur.gold >= upg.gold && cur.timber >= upg.timber && cur.crystal >= upg.crystal;
+        const label = node.level === 3 ? `🌟 进化 (${upg.gold}🪙 ${upg.timber}🪵 ${upg.crystal}💎)` : `⬆️ 升Lv.${node.level + 1} (${upg.gold}🪙 ${upg.timber}🪵${upg.crystal ? ` ${upg.crystal}💎` : ''})`;
+        dock.innerHTML = `
+          <button id="btnUpg" ${canUpg ? '' : 'disabled'} class="px-4 py-2 rounded-xl ${canUpg ? 'bg-fuchsia-500 hover:bg-fuchsia-400 active:scale-95 text-white' : 'bg-slate-700 text-slate-400 cursor-not-allowed'} font-extrabold text-xs sm:text-sm transition">${label}</button>
+          <button id="btnDone" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition">结束回合</button>
+        `;
+        if (canUpg) document.getElementById('btnUpg').addEventListener('click', () => {
+          if (node.level === 3) openEvolutionModal(node, upg);
+          else { upgradeTile(cur, node); finishLandedPhase(cur); }
+        });
+        document.getElementById('btnDone').addEventListener('click', () => nextTurn());
+        return;
+      }
+
+      if (node.owner !== null && node.owner !== cur.id) {
+        const bCost = getBuyoutCost(node, cur);
+        const canBuyout = cur.gold >= bCost.gold && cur.crystal >= bCost.crystal;
+        dock.innerHTML = `
+          <button id="btnLandBuyout" ${canBuyout ? '' : 'disabled'} class="px-4 py-2 rounded-xl ${canBuyout ? 'bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950' : 'bg-slate-700 text-slate-400 cursor-not-allowed'} font-extrabold text-xs sm:text-sm transition">
+            💼 强买【${node.name}】(${bCost.gold}🪙${bCost.crystal ? ` ${bCost.crystal}💎` : ''}${cur.buyoutDiscount ? '·6折' : ''})
+          </button>
+          <button id="btnEndAfterToll" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">✅ 结束回合</button>
+        `;
+        if (canBuyout) document.getElementById('btnLandBuyout').addEventListener('click', () => { if (executeHostileBuyout(cur, node)) finishLandedPhase(cur); });
+        document.getElementById('btnEndAfterToll').addEventListener('click', () => nextTurn());
+        return;
+      }
+    }
+
+    dock.innerHTML = `<button id="btnEndTurn" class="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-extrabold text-sm transition">✅ 结束回合</button>`;
+    document.getElementById('btnEndTurn').addEventListener('click', () => nextTurn());
+  }
+
+  function renderSidebar() {
+    document.querySelectorAll('.side-tab').forEach(t => {
+      const active = t.dataset.tab === activeTab;
+      t.classList.toggle('bg-amber-500/20', active);
+      t.classList.toggle('text-amber-300', active);
+      t.classList.toggle('text-slate-400', !active);
+    });
+
+    const body = document.getElementById('sidebarBody');
+    const p = G.players[0];
+
+    if (activeTab === 'items') {
+      // NO CRAFTING WORKSHOP — Pure exploration-earned backpack!
+      body.innerHTML = `
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold text-slate-200">🎒 探索背包 (${p.items.length}/8)</h3>
+            <div class="flex items-center gap-1.5">
+              ${p.shield > 0 ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-semibold">🛡️ 护盾 x${p.shield}</span>` : ''}
+              ${p.buyoutDiscount ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold">💼 强买6折</span>` : ''}
+            </div>
+          </div>
+          ${p.items.length === 0 ? `
+            <div class="glass-light rounded-2xl p-5 text-center space-y-2">
+              <div class="text-2xl">📦⚖️🎲</div>
+              <div class="text-xs font-bold text-slate-200">背包空空如也！</div>
+              <p class="text-[11px] text-slate-400 leading-relaxed">硬核模式禁止私造道具——请冒险深入偏远半岛的<strong>「📦 遗迹补给箱」</strong>、前往<strong>「⚖️ 浮空黑市」</strong>抢购，或触发<strong>「🎲 奇遇裂隙」</strong>与<strong>「🏆 岛屿悬赏」</strong>来搜刮稀缺神器！</p>
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 gap-2">
+              ${p.items.map((id, i) => {
+                const it = ITEMS_DB[id];
+                return `
+                  <div class="glass-light rounded-xl p-2.5 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-white">${it.icon} ${it.name}</div>
+                      <div class="text-[11px] text-slate-400 mt-0.5">${it.desc}</div>
+                    </div>
+                    <button data-use="${i}" class="use-item-btn shrink-0 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition">使用</button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    } else if (activeTab === 'vault') {
+      const score = calcHoardScore(p), curTier = updateVaultTier(p);
+      const nextTier = VAULT_TIERS.find(t => t.lv === curTier.lv + 1);
+      const pct = nextTier ? Math.min(100, Math.round(((score - curTier.minScore) / (nextTier.minScore - curTier.minScore)) * 100)) : 100;
+      const owned = G.nodes.filter(n => n.owner === 0 && !n.mortgaged);
+      let estG = 0, estT = 0, estC = 0;
+      owned.forEach(n => { const pr = getTileProduction(n); estG += pr.gold; estT += pr.timber; estC += pr.crystal; });
+
+      const bountyHtml = G.activeBounty ? `
+        <div class="glass-light rounded-xl p-3 border-cyan-400/40 bg-cyan-950/25">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold text-cyan-300">🏆 岛屿悬赏：${G.activeBounty.title}</span>
+            <span class="text-[11px] font-bold text-amber-300">${G.activeBounty.rewardText}</span>
+          </div>
+          <div class="text-[11px] text-slate-300 mt-1">${G.activeBounty.desc}</div>
+        </div>
+      ` : '';
+
+      body.innerHTML = bountyHtml + `
+        <div class="glass-light rounded-xl p-3 space-y-2 border-amber-500/30">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-amber-300">🏛️ Lv.${curTier.lv} ${curTier.name}</span>
+            <span class="text-xs font-extrabold text-amber-200">${score.toLocaleString()} 分</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div class="h-full bg-gradient-to-r from-amber-400 to-fuchsia-500" style="width:${pct}%"></div>
+          </div>
+          <div class="flex justify-between text-[11px] text-slate-400">
+            <span>${curTier.bonus}</span>
+            <span>${nextTier ? `距下级 ${(nextTier.minScore - score).toLocaleString()}` : '已满级'}</span>
+          </div>
+          <div class="pt-1.5 border-t border-slate-700/60 text-[11px] text-emerald-300 flex justify-between">
+            <span>有效领地：${owned.length} 块</span>
+            <span>印章 ${p.stamps.length}/5 · 基准产 ${estG}🪙 ${estT}🪵 ${estC}💎</span>
+          </div>
+        </div>
+        <div class="glass-light rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-orange-300">⚖️ 浮空黑市（资源兑换）</h3>
+            ${G.marketSurgeTurns > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">📈 暴涨 剩${G.marketSurgeTurns}回合</span>` : ''}
+          </div>
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs bg-slate-900/60 p-2 rounded-lg">
+              <span>🪵 建材 <strong class="text-amber-300">${G.marketPrices.timber}🪙</strong></span>
+              <div class="flex gap-1.5">
+                <button data-mres="timber" data-mact="buy" class="mkt-btn px-2.5 py-1 rounded bg-sky-600/85 hover:bg-sky-500 text-[11px] font-bold">买 ${Math.round(G.marketPrices.timber * 1.15)}</button>
+                <button data-mres="timber" data-mact="sell" class="mkt-btn px-2.5 py-1 rounded bg-amber-600/85 hover:bg-amber-500 text-[11px] font-bold">卖 +${G.marketPrices.timber}</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between text-xs bg-slate-900/60 p-2 rounded-lg">
+              <span>💎 秘晶 <strong class="text-amber-300">${G.marketPrices.crystal}🪙</strong></span>
+              <div class="flex gap-1.5">
+                <button data-mres="crystal" data-mact="buy" class="mkt-btn px-2.5 py-1 rounded bg-sky-600/85 hover:bg-sky-500 text-[11px] font-bold">买 ${Math.round(G.marketPrices.crystal * 1.15)}</button>
+                <button data-mres="crystal" data-mact="sell" class="mkt-btn px-2.5 py-1 rounded bg-amber-600/85 hover:bg-amber-500 text-[11px] font-bold">卖 +${G.marketPrices.crystal}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <h3 class="text-xs font-bold text-fuchsia-300 mb-2">✨ 永久遗物 (${p.relics.length}/${RELICS_POOL.length})</h3>
+          ${p.relics.length === 0 ? `<div class="text-xs text-slate-500 py-3 text-center glass-light rounded-xl">深入四大绝境的紫色「秘宝圣坛」即可发掘！</div>` : `
+            <div class="space-y-1.5">
+              ${p.relics.map(r => `
+                <div class="glass-light rounded-xl p-2.5 border-fuchsia-500/30">
+                  <div class="text-xs font-bold text-fuchsia-200">${r.icon} ${r.name}</div>
+                  <div class="text-[11px] text-slate-300 mt-0.5">${r.desc}</div>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    } else if (activeTab === 'evolve') {
+      const branches = ['囤积大亨', '地貌主宰', '博弈大师'];
+      body.innerHTML = branches.map(br => `
+        <div class="space-y-1.5">
+          <div class="text-xs font-extrabold text-amber-300 pt-1">${br}</div>
+          ${LORD_TALENTS.filter(t => t.branch === br).map(t => {
+            const unlocked = hasTalent(p, t.id), reqMet = !t.req || hasTalent(p, t.req);
+            const canBuy = !unlocked && reqMet && p.crystal >= t.cost.crystal && p.relics.length >= t.cost.relic;
+            return `
+              <div class="glass-light rounded-xl p-2.5 ${unlocked ? 'border-emerald-500/50 bg-emerald-950/30' : ''}">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-xs font-bold ${unlocked ? 'text-emerald-300' : 'text-white'}">${t.icon} ${t.name}</div>
+                  ${unlocked
+                    ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">已进化</span>`
+                    : `<button data-talent="${t.id}" ${canBuy ? '' : 'disabled'} class="talent-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${canBuy ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">${t.cost.crystal}💎${t.cost.relic ? ` ${t.cost.relic}✨` : ''}</button>`
+                  }
+                </div>
+                <div class="text-[11px] text-slate-300 mt-1">${t.desc}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `).join('');
+    } else if (activeTab === 'rivals') {
+      const ranked = [...G.players].sort((a, b) => calcHoardScore(b) - calcHoardScore(a));
+      body.innerHTML = `
+        <div class="space-y-2">
+          ${ranked.map((pl, rank) => {
+            const ownedCnt = G.nodes.filter(n => n.owner === pl.id).length;
+            const evoCnt = G.nodes.filter(n => n.owner === pl.id && n.level === 4).length;
+            return `
+              <div class="glass-light rounded-xl p-2.5 ${pl.isHuman ? 'border-amber-400/50' : ''} ${pl.bankrupted ? 'opacity-45' : ''}">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-extrabold text-slate-400">#${rank + 1}</span>
+                    <span>${pl.emoji}</span>
+                    <span class="text-xs font-bold" style="color:${pl.color}">${pl.name} ${pl.bankrupted ? '💀破产' : ''}</span>
+                  </div>
+                  <span class="text-xs font-extrabold text-amber-200">${calcHoardScore(pl).toLocaleString()} 分</span>
+                </div>
+                <div class="text-[10px] text-slate-400 mt-0.5 flex items-center justify-between">
+                  <span>${pl.personality} · 地${ownedCnt}(进化${evoCnt}) · 道具${pl.items.length}</span>
+                  <span>${pl.gold}🪙 ${pl.timber}🪵 ${pl.crystal}💎</span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        <div class="pt-2 border-t border-slate-800/80">
+          <h3 class="text-xs font-bold text-slate-300 mb-1.5">📜 实时战况日志</h3>
+          <div class="space-y-1 text-[11px]">
+            ${G.logs.slice(0, 26).map(l => {
+              const cls = l.tone === 'amber' ? 'text-amber-300' : l.tone === 'emerald' ? 'text-emerald-300' : l.tone === 'rose' ? 'text-rose-300' : l.tone === 'cyan' ? 'text-cyan-300' : l.tone === 'purple' ? 'text-fuchsia-300' : 'text-slate-400';
+              return `<div class="${cls} leading-snug"><span class="text-slate-600">[R${l.round}]</span> ${l.msg}</div>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    document.querySelectorAll('.use-item-btn').forEach(b => b.addEventListener('click', () => initiateUseItem(Number(b.dataset.use))));
+    document.querySelectorAll('.mkt-btn').forEach(b => b.addEventListener('click', () => tradeMarket(b.dataset.mres, b.dataset.mact)));
+    document.querySelectorAll('.talent-btn').forEach(b => b.addEventListener('click', () => unlockTalent(b.dataset.talent)));
+  }
+
+  // =========================================================================
+  // 11. FULLSCREEN CANVAS RENDERING (1800x1220 Irregular World)
+  // =========================================================================
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+    canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function fitCamera() {
+    const w = window.innerWidth, h = window.innerHeight;
+    const worldW = 1860, worldH = 1230;
+    const scale = Math.min((w - 20) / worldW, (h - 140) / worldH);
+    cam.scale = Math.max(0.22, Math.min(1.2, scale));
+    cam.x = (w - worldW * cam.scale) / 2;
+    cam.y = (h - worldH * cam.scale) / 2 - 8;
+  }
+
+  function screenToWorld(sx, sy) {
+    return { x: (sx - cam.x) / cam.scale, y: (sy - cam.y) / cam.scale };
+  }
+
+  function findNodeAt(wx, wy) {
+    for (const n of G.nodes) {
+      const dx = wx - n.x, dy = wy - n.y;
+      if (dx * dx + dy * dy <= 40 * 40) return n;
+    }
+    return null;
+  }
+
+  function drawLoop(ts) {
+    animFrame = requestAnimationFrame(drawLoop);
+    if (!G) return;
+
+    const w = window.innerWidth, h = window.innerHeight;
+    const time = ts * 0.001;
+
+    if (cam.follow && !cam.dragging && cam.pointers.size === 0) {
+      const focusPlayer = getCurrentPlayer();
+      if (focusPlayer) {
+        const targetX = w * 0.5 - focusPlayer.visualX * cam.scale;
+        const targetY = h * 0.46 - focusPlayer.visualY * cam.scale;
+        cam.x += (targetX - cam.x) * 0.1;
+        cam.y += (targetY - cam.y) * 0.1;
+      }
+    }
+
+    const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.45, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
+    bgGrad.addColorStop(0, '#0f1c36');
+    bgGrad.addColorStop(0.55, '#081022');
+    bgGrad.addColorStop(1, '#040710');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.translate(cam.x, cam.y);
+    ctx.scale(cam.scale, cam.scale);
+
+    // 6 Asymmetric Island Masses
+    drawIslandMass(620, 625, 195, 175, 'rgba(245, 158, 11, 0.055)', 'rgba(245, 158, 11, 0.14)');  // Harbor
+    drawIslandMass(685, 225, 290, 175, 'rgba(56, 189, 248, 0.06)',  'rgba(56, 189, 248, 0.16)');  // North Gorge
+    drawIslandMass(1520, 520, 285, 245, 'rgba(251, 191, 36, 0.06)', 'rgba(251, 191, 36, 0.16)');  // East Golden Peninsula
+    drawIslandMass(905, 965, 315, 210, 'rgba(244, 63, 94, 0.06)',   'rgba(244, 63, 94, 0.16)');   // South Lava
+    drawIslandMass(260, 645, 235, 315, 'rgba(192, 132, 252, 0.055)','rgba(192, 132, 252, 0.15)'); // West Atoll
+    drawIslandMass(1080, 505, 220, 315, 'rgba(52, 211, 153, 0.055)','rgba(52, 211, 153, 0.15)');  // Sky Spire
+
+    ctx.font = '800 15px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.3)';
+    ctx.fillText('✦ 北境冰渊峡谷（单口口袋阵）✦', 685, 38);
+    ctx.fillText('✦ 东海黄金半岛（地峡封锁区）✦', 1535, 265);
+    ctx.fillText('✦ 南疆熔岩迷宫 ✦', 910, 1190);
+    ctx.fillText('✦ 西域沉船暗礁 ✦', 235, 325);
+    ctx.fillText('✦ 中央浮空险峰 ✦', 1100, 195);
+
+    // Base Roads & Synergy Conduits
+    const drawnPairs = new Set();
+    for (const n of G.nodes) {
+      for (const nbId of n.baseEdges) {
+        const key = n.id < nbId ? `${n.id}-${nbId}` : `${nbId}-${n.id}`;
+        if (drawnPairs.has(key)) continue;
+        drawnPairs.add(key);
+        const nb = G.nodes[nbId];
+        const sameOwner = n.owner !== null && !n.mortgaged && !nb.mortgaged && n.owner === nb.owner;
+        ctx.beginPath();
+        ctx.moveTo(n.x, n.y); ctx.lineTo(nb.x, nb.y);
+        if (sameOwner) {
+          const c = G.players[n.owner].color;
+          ctx.strokeStyle = c; ctx.lineWidth = 5.5; ctx.shadowColor = c; ctx.shadowBlur = 11;
+          ctx.stroke(); ctx.shadowBlur = 0;
+        } else {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)'; ctx.lineWidth = 3; ctx.stroke();
+        }
+      }
+    }
+
+    // 6 Dynamic Strategic Bridges
+    for (const br of G.bridges) {
+      const a = G.nodes[br.a], b = G.nodes[br.b];
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      if (br.open) {
+        ctx.setLineDash([8, 4]); ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 4.5;
+        ctx.shadowColor = '#f59e0b'; ctx.shadowBlur = 8; ctx.stroke(); ctx.shadowBlur = 0; ctx.setLineDash([]);
+      } else {
+        ctx.setLineDash([5, 9]); ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)'; ctx.lineWidth = 2.5;
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      ctx.fillStyle = br.open ? '#451a03' : '#0f172a';
+      ctx.beginPath(); ctx.arc(mx, my, 12, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = br.open ? '#fbbf24' : 'rgba(148,163,184,0.3)'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(br.open ? '🌉' : '✖', mx, my + 0.5);
+    }
+
+    // Portal Arc (21 <-> 35)
+    const pA = G.nodes[21], pB = G.nodes[35];
+    ctx.beginPath(); ctx.setLineDash([4, 12]);
+    ctx.strokeStyle = 'rgba(129, 140, 248, 0.25)'; ctx.lineWidth = 2;
+    ctx.moveTo(pA.x, pA.y); ctx.quadraticCurveTo(780, 960 + Math.sin(time * 2) * 20, pB.x, pB.y);
+    ctx.stroke(); ctx.setLineDash([]);
+
+    // Nodes
+    for (const n of G.nodes) {
+      const info = TERRAIN_INFO[n.type];
+      const isForkTarget = G.phase === 'FORK' && G.forkChoices.includes(n.id);
+      const isItemTarget = targetingMode && targetingMode.validIds.includes(n.id);
+      const isSelected = selectedNodeId === n.id;
+      const isHover = hoveredNodeId === n.id;
+      const r = n.type === 'start' ? 31 : (n.level === 4 ? 29 : (n.choke ? 27 : 24));
+
+      if (isForkTarget || isItemTarget) {
+        const pr = r + 7 + Math.sin(time * 6) * 4;
+        ctx.beginPath(); ctx.arc(n.x, n.y, pr, 0, Math.PI * 2);
+        ctx.strokeStyle = isForkTarget ? '#fbbf24' : '#38bdf8'; ctx.lineWidth = 3.5; ctx.stroke();
+      } else if (n.level === 4 && !n.mortgaged) {
+        const pr = r + 4 + Math.sin(time * 3) * 2.5;
+        ctx.beginPath(); ctx.arc(n.x, n.y, pr, 0, Math.PI * 2);
+        ctx.strokeStyle = n.evolution === 'hoard' ? 'rgba(232,121,249,0.75)' : 'rgba(244,63,94,0.85)';
+        ctx.lineWidth = 2.8; ctx.stroke();
+      }
+
+      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = info.bg; ctx.fill();
+      ctx.lineWidth = n.owner !== null ? 4.5 : (isSelected || isHover ? 3.2 : (n.choke ? 2.8 : 2));
+      ctx.strokeStyle = n.owner !== null ? G.players[n.owner].color : (isHover || isSelected ? '#ffffff' : info.color);
+      ctx.stroke();
+
+      ctx.font = n.type === 'start' ? '20px sans-serif' : '16.5px sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(n.level === 4 && n.evolution ? EVOLUTION_PATHS[n.evolution].icon : info.icon, n.x, n.y - 1);
+
+      if (n.level > 0) {
+        const badgeText = n.level === 4 ? 'MAX' : '★'.repeat(n.level);
+        ctx.fillStyle = n.mortgaged ? '#64748b' : G.players[n.owner].color;
+        ctx.beginPath(); ctx.roundRect(n.x - 16, n.y + r - 9, 32, 13, 6); ctx.fill();
+        ctx.fillStyle = '#090d16'; ctx.font = '800 9px Inter, sans-serif';
+        ctx.fillText(badgeText, n.x, n.y + r - 2.5);
+      }
+      if (n.roadblock) { ctx.font = '15px sans-serif'; ctx.fillText('🚧', n.x + r - 3, n.y - r + 4); }
+      if (n.mortgaged) { ctx.font = '13px sans-serif'; ctx.fillText('🔒', n.x - r + 4, n.y - r + 4); }
+      if (n.type === 'checkpoint' && G.players[0].stamps.includes(n.stampId)) { ctx.font = '13px sans-serif'; ctx.fillText('✅', n.x + r - 3, n.y - r + 4); }
+      if (n.cooldown > 0) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        ctx.beginPath(); ctx.roundRect(n.x - 16, n.y - r - 12, 32, 14, 6); ctx.fill();
+        ctx.fillStyle = '#94a3b8'; ctx.font = '700 9px Inter, sans-serif';
+        ctx.fillText(`⏳${n.cooldown}`, n.x, n.y - r - 5);
+      }
+
+      ctx.font = n.choke ? '700 11px Inter, sans-serif' : '600 10.5px Inter, sans-serif';
+      ctx.fillStyle = isHover || isForkTarget || isSelected ? '#fef08a' : (n.choke ? '#fde68a' : 'rgba(226, 232, 240, 0.85)');
+      ctx.fillText(n.name, n.x, n.y + r + 15);
+    }
+
+    // Player Tokens
+    const groupedByNode = {};
+    for (const p of G.players) {
+      if (p.bankrupted) continue;
+      if (!groupedByNode[p.pos]) groupedByNode[p.pos] = [];
+      groupedByNode[p.pos].push(p);
+    }
+
+    for (const p of G.players) {
+      if (p.bankrupted) continue;
+      const targetNode = G.nodes[p.pos];
+      const mates = groupedByNode[p.pos];
+      const idx = mates.indexOf(p);
+      const angle = (Math.PI * 2 * idx) / Math.max(1, mates.length) - Math.PI / 2;
+      const spread = mates.length > 1 ? 16 : 0;
+      const tx = targetNode.x + Math.cos(angle) * spread;
+      const ty = targetNode.y - 23 + Math.sin(angle) * (spread * 0.55);
+
+      p.visualX += (tx - p.visualX) * 0.22;
+      p.visualY += (ty - p.visualY) * 0.22;
+
+      const isTurn = G.turnIdx === p.id;
+      const bob = isTurn ? Math.sin(time * 7) * 3.5 : 0;
+
+      if (p.isHuman) {
+        const pulse = 17 + Math.sin(time * 4) * 3.5;
+        ctx.beginPath(); ctx.arc(p.visualX, p.visualY + bob, pulse, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.6)'; ctx.lineWidth = 2.2; ctx.stroke();
+      }
+
+      ctx.beginPath(); ctx.arc(p.visualX, p.visualY + bob, isTurn ? 14.5 : 11.5, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.shadowColor = isTurn ? p.color : 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = isTurn ? 15 : 5;
+      ctx.fill(); ctx.shadowBlur = 0;
+      ctx.lineWidth = isTurn ? 2.6 : 1.6; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+
+      ctx.font = isTurn ? '14px sans-serif' : '11.5px sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(p.emoji, p.visualX, p.visualY + bob + 0.5);
+    }
+
+    // Particles & Floating Popups
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx; pt.y += pt.vy; pt.life -= 0.025;
+      if (pt.life <= 0) { particles.splice(i, 1); continue; }
+      ctx.globalAlpha = pt.life; ctx.fillStyle = pt.color;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y += ft.vy; ft.life -= 0.014;
+      if (ft.life <= 0) { floatingTexts.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.min(1, ft.life * 1.4);
+      ctx.font = '800 14px Inter, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#020617'; ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+      ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x, ft.y);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.restore();
+  }
+
+  function drawIslandMass(cx, cy, rx, ry, fill, stroke) {
+    ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.6; ctx.stroke();
+  }
+
+  // Multi-Touch Pinch-Zoom & Pan
+  canvas.addEventListener('pointerdown', (e) => {
+    Sound.init();
+    document.getElementById('menuPopover').classList.add('hidden');
+    canvas.setPointerCapture(e.pointerId);
+    cam.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (cam.pointers.size === 1) {
+      cam.dragging = true; cam.moved = false;
+      cam.lastX = e.clientX; cam.lastY = e.clientY;
+    } else if (cam.pointers.size === 2) {
+      cam.dragging = false; cam.moved = true;
+      const pts = [...cam.pointers.values()];
+      cam.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (cam.pointers.has(e.pointerId)) cam.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (cam.pointers.size === 2) {
+      const pts = [...cam.pointers.values()];
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const midX = (pts[0].x + pts[1].x) / 2, midY = (pts[0].y + pts[1].y) / 2;
+      if (cam.lastPinchDist && dist > 10) {
+        const factor = dist / cam.lastPinchDist;
+        const newScale = Math.max(0.22, Math.min(2.0, cam.scale * factor));
+        cam.x = midX - (midX - cam.x) * (newScale / cam.scale);
+        cam.y = midY - (midY - cam.y) * (newScale / cam.scale);
+        cam.scale = newScale;
+      }
+      cam.lastPinchDist = dist;
+      return;
+    }
+
+    if (cam.dragging) {
+      const dx = e.clientX - cam.lastX, dy = e.clientY - cam.lastY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+        cam.moved = true;
+        if (cam.follow) setFollowMode(false, false);
+      }
+      cam.x += dx; cam.y += dy;
+      cam.lastX = e.clientX; cam.lastY = e.clientY;
+      return;
+    }
+
+    if (e.pointerType === 'mouse') {
+      const wPos = screenToWorld(e.clientX, e.clientY);
+      const hit = findNodeAt(wPos.x, wPos.y);
+      hoveredNodeId = hit ? hit.id : null;
+      canvas.style.cursor = hit ? 'pointer' : 'grab';
+      const tip = document.getElementById('mapTooltip');
+      if (hit) {
+        const info = TERRAIN_INFO[hit.type], owner = hit.owner !== null ? G.players[hit.owner] : null;
+        tip.innerHTML = `
+          <div class="font-bold text-amber-300">${info.icon} ${hit.name} ${hit.choke ? '<span class="text-rose-400">[咽喉]</span>' : ''}</div>
+          <div class="text-slate-300 mt-0.5">${owner ? `${owner.emoji} ${owner.name} · Lv.${hit.level}` : (info.buyable ? `无主 · ${getBuyCost(hit, G.players[0])}🪙可买` : info.desc)}</div>
+          ${hit.owner !== null ? `<div class="text-rose-300 font-bold mt-0.5">过路费 ${getTileToll(hit)}🪙</div>` : ''}
+        `;
+        tip.classList.remove('hidden');
+        tip.style.left = Math.min(window.innerWidth - 250, e.clientX + 14) + 'px';
+        tip.style.top = Math.min(window.innerHeight - 95, e.clientY + 14) + 'px';
+      } else tip.classList.add('hidden');
+    }
+  });
+
+  function onPointerEnd(e) {
+    const wasSingleTap = cam.pointers.size === 1 && !cam.moved;
+    cam.pointers.delete(e.pointerId);
+    if (cam.pointers.size < 2) cam.lastPinchDist = null;
+    if (cam.pointers.size === 0) cam.dragging = false;
+    if (!wasSingleTap) return;
+
+    const wPos = screenToWorld(e.clientX, e.clientY);
+    const hit = findNodeAt(wPos.x, wPos.y);
+    if (!hit) { closeTileInspect(); return; }
+
+    if (targetingMode) {
+      if (targetingMode.validIds.includes(hit.id)) {
+        const cb = targetingMode.onPick;
+        if (targetingMode.itemId !== 'terraform') cancelTargetingMode();
+        cb(hit.id);
+      } else showToast('该地块不可作为此道具目标！', 'rose');
+      return;
+    }
+
+    if (G.phase === 'FORK' && G.turnIdx === 0 && G.forkChoices.includes(hit.id)) {
+      G.phase = 'MOVING'; G.forkChoices = [];
+      advanceOneStep(G.players[0], hit.id);
+      return;
+    }
+
+    selectedNodeId = hit.id;
+    renderTileInspect();
+  }
+
+  canvas.addEventListener('pointerup', onPointerEnd);
+  canvas.addEventListener('pointercancel', onPointerEnd);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 0.91;
+    const newScale = Math.max(0.22, Math.min(2.0, cam.scale * factor));
+    cam.x = e.clientX - (e.clientX - cam.x) * (newScale / cam.scale);
+    cam.y = e.clientY - (e.clientY - cam.y) * (newScale / cam.scale);
+    cam.scale = newScale;
+  }, { passive: false });
+
+  // =========================================================================
+  // 12. STATIC CONTROLS & BOOTSTRAP
+  // =========================================================================
+  document.querySelectorAll('.drawer-launch').forEach(btn => btn.addEventListener('click', () => openDrawer(btn.dataset.drawer)));
+  document.querySelectorAll('.side-tab').forEach(tab => tab.addEventListener('click', () => { activeTab = tab.dataset.tab; renderSidebar(); }));
+  document.getElementById('btnCloseDrawer').addEventListener('click', closeDrawer);
+  document.getElementById('drawerOverlay').addEventListener('click', (e) => { if (e.target.id === 'drawerOverlay') closeDrawer(); });
+
+  document.getElementById('btnMenu').addEventListener('click', () => document.getElementById('menuPopover').classList.toggle('hidden'));
+  document.getElementById('btnHelp').addEventListener('click', () => { document.getElementById('menuPopover').classList.add('hidden'); openHelpModal(); });
+  document.getElementById('btnReset').addEventListener('click', () => { document.getElementById('menuPopover').classList.add('hidden'); initNewGame(); showToast('🔄 已开启全新硬核战局！', 'amber'); });
+
+  document.getElementById('btnSpeed').addEventListener('click', (e) => {
+    aiSpeed = aiSpeed === 1 ? 2 : aiSpeed === 2 ? 4 : 1;
+    e.target.textContent = aiSpeed === 1 ? '1x' : aiSpeed === 2 ? '2x' : '极速';
+  });
+  document.getElementById('btnMute').addEventListener('click', (e) => { Sound.muted = !Sound.muted; e.target.textContent = Sound.muted ? '🔇' : '🔊'; });
+
+  document.getElementById('btnFollow').addEventListener('click', () => {
+    if (!cam.follow) { setFollowMode(true, true); showToast('🎥 已锁定视角追踪', 'amber'); }
+    else { setFollowMode(false, false); showToast('🖐️ 已解锁自由视角', 'slate'); }
+  });
+  document.getElementById('btnFitMap').addEventListener('click', () => { setFollowMode(false, false); fitCamera(); });
+  document.getElementById('btnZoomIn').addEventListener('click', () => {
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+    const ns = Math.min(2.0, cam.scale * 1.18);
+    cam.x = cx - (cx - cam.x) * (ns / cam.scale); cam.y = cy - (cy - cam.y) * (ns / cam.scale); cam.scale = ns;
+  });
+  document.getElementById('btnZoomOut').addEventListener('click', () => {
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+    const ns = Math.max(0.22, cam.scale * 0.85);
+    cam.x = cx - (cx - cam.x) * (ns / cam.scale); cam.y = cy - (cy - cam.y) * (ns / cam.scale); cam.scale = ns;
+  });
+  document.getElementById('btnCancelTarget').addEventListener('click', cancelTargetingMode);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && document.getElementById('modalOverlay').classList.contains('hidden') && !drawerOpen) {
+      if (G && G.turnIdx === 0 && !G.players[0].bankrupted) {
+        e.preventDefault();
+        if (G.phase === 'ROLL') rollDiceForPlayer(G.players[0]);
+        else if (G.phase === 'END_TURN') nextTurn();
+      }
+    }
+  });
+
+  // Prevent browser/WebView page-level pinch zoom from locking the HUD out of screen!
+  document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => {
+    if (e.touches && e.touches.length > 1 && e.target !== canvas) e.preventDefault();
+  }, { passive: false });
+
+  window.addEventListener('resize', resizeCanvas);
+  window.onload = () => {
+    resizeCanvas();
+    initNewGame();
+    if (animFrame) cancelAnimationFrame(animFrame);
+    animFrame = requestAnimationFrame(drawLoop);
+  };
+})();
+</script>
+</body>
+</html>
