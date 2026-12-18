@@ -1,0 +1,94 @@
+# generated: 2026-12-19
+# last_updated: 2026-12-19
+# project: DaFuWen
+# project_key: NOKEY
+# tracking_system: file-system
+# story_location: _bmad-output/implementation-artifacts
+
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+#
+# Epic Status Transitions:
+#   - backlog → in-progress: Automatically when first story is created (via create-story)
+#   - in-progress → done: Manually when all stories reach 'done' status
+#
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created in stories folder
+#   - in-progress: Developer actively working on implementation
+#   - review: Ready for code review (via Dev's code-review workflow)
+#   - done: Story completed
+#
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Finished
+#
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when first story is created
+# - Stories can be worked in parallel if team capacity allows
+# - Developer typically creates next story after previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+# - Post-v1.0: epic-6 is tracked here for completeness and should stay in backlog until v1.0 (epic-1..epic-5) ships
+# - Readiness note (2026-12-19): Consider splitting 2-2/2-3 during story creation and scaffolding lightweight DEV drawer early in E1/E2
+
+generated: 2026-12-19
+last_updated: 2026-12-19
+project: DaFuWen
+project_key: NOKEY
+tracking_system: file-system
+story_location: _bmad-output/implementation-artifacts
+
+development_status:
+  # Epic 1: 64–72 格《浮空群岛 v2.0》核心远征与生存对局闭环
+  epic-1: in-progress
+  1-1-project-scaffold-tokens-engine-base: done  # 工程脚手架初始化、视觉令牌与纯引擎底座搭建（含 4 首 BGM 迁移）
+  1-2-archipelago-v2-topology-dynamic-bridges: backlog  # 64–72 格《浮空群岛 v2.0》六岛异形拓扑与动态路网查询
+  1-3-dice-movement-junctions-secrets-facilities: backlog  # 掷骰步进、防回头多岔路预判、首登秘境与公共设施结算
+  1-4-resources-stamps-harbor-settlement-buy-upgrade: backlog  # 五维资源、区域盖章回港爆发清算与领地购买/连携/限次远程升级
+  1-5-additive-toll-buyout-tax-debt-liquidation: backlog  # 收敛加法过路费、无反制亲身强买、远征税与挂起恢复式债务赎身
+  1-6-cash-victory-endless-vertical-slice: backlog  # 回合初净现金胜利/无尽模式切换与可玩垂直切片联调
+  epic-1-retrospective: optional
+
+  # Epic 2: 深度囤积进化、探索道具博弈与 5 位性格智能 AI 生态（交付最小功能 UI 壳）
+  epic-2: backlog
+  2-1-black-market-weather-mystery-events: backlog  # 全局浮空黑市波动、4 种三资源天象与 10–12 个奇遇裂隙事件库
+  2-2-tactical-items-underfoot-rps-robot: backlog  # 12 件纯探索战术道具全集、脚下布防与「自动猜拳机器人」（S07 / S13）
+  2-3-relics-vault-lv4-evolution-talents-bounties: backlog  # 10 件永久遗物、5 阶累计清算宝库、Lv.4 双分支进化、3×3 天赋树与 5 环悬赏（S09 / S10）
+  2-4-fair-lookahead-ai-decision-kernel: backlog  # 零暗箱作弊的前瞻智能 AI 决策内核
+  2-5-ai-personality-matrix-fixed-playback-ticker: backlog  # 5 位差异化 AI 性格权重矩阵、固定节奏有序播演与对手/战况追踪（S04 / S05）
+  epic-2-retrospective: optional
+
+  # Epic 3: 明亮手绘羊皮纸云端美术重塑、双端交互与音画沉浸体验
+  epic-3: backlog
+  3-1-hand-drawn-svg-assets-texture-cache: backlog  # 统一手绘矢量 SVG 资产体系与 PixiJS 纹理缓存管线
+  3-2-seven-layer-canvas-danger-toll-camera: backlog  # 7 层手绘羊皮纸云海画布、高危过路费直读与双端手势相机（S02 / S06）
+  3-3-eighteen-hud-components-responsive-peek-a11y: backlog  # 18 个标准羊皮纸 HUD 组件精修、三态安全区响应式、窥视地图与键盘无障碍
+  3-4-tabletop-juice-reduced-motion-dual-audio: backlog  # 实体桌游手感动效、减少动态模式与双通道音频引擎（SFX + 4 首可扩展 BGM 歌单）
+  epic-3-retrospective: optional
+
+  # Epic 4: 开局自定义航海大厅、零丢档本地续玩与局外收藏图鉴
+  epic-4: backlog
+  4-1-three-key-persistence-zod-autosave: backlog  # 本地三键隔离持久化引擎、Zod 校验迁移与中断态零丢档自动存读档
+  4-2-parchment-lobby-custom-new-game: backlog  # 羊皮纸航海日志开局大厅与全项自定义新局配置（S01）
+  4-3-compendium-career-stats-modal: backlog  # 局内/局外统一收藏图鉴与四大生涯最高纪录（S15）
+  4-4-system-settings-surrender-onboarding-hints: backlog  # 系统菜单设置、主动认输战绩闭环与前 3 回合非侵入式新手轻引导（S16 / S17 / Toast）
+  epic-4-retrospective: optional
+
+  # Epic 5: 百局无头平衡定标、全端性能达标与 Cloudflare Pages 正式上线
+  epic-5: backlog
+  5-1-dev-drawer-headless-sim-balance-calibration: backlog  # DEV 调试抽屉、pnpm sim 无头百局平衡模拟与 N-1 ~ N-6 数值定标
+  5-2-zero-cdn-bundle-perf-budget-audit: backlog  # 零外部 CDN 离线打包、帧率/内存/体积硬预算达标与架构红线审计
+  5-3-cross-device-qa-cloudflare-pages-launch: backlog  # 双端全回归验收与 Cloudflare Pages 正式部署上线
+  epic-5-retrospective: optional
+
+  # Epic 6（Post-v1.0）：好友房间实时同步联机与多主题异形地图扩展
+  epic-6: backlog
+  6-1-friend-room-invite-ai-fill-symmetric-server: backlog  # 好友房间创建/房间码邀请、空位补 AI 与对称规则权威房间服务端接入
+  6-2-realtime-turn-sync-timer-reconnect: backlog  # 实时回合同步、30–45 秒倒计时、超时 AI 托管与断线原位重连
+  6-3-multi-theme-maps-procedural-generator: backlog  # 多主题异形浮空群岛地图包与过程化异形拓扑生成器
+  epic-6-retrospective: optional

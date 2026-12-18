@@ -20,7 +20,7 @@ _本文件专为后续参与开发的 AI Agent 编写，仅浓缩容易被遗漏
 
 - **渲染引擎**：`pixi.js` `v8.23.0`（命令式挂载，WebGPU 优先 / WebGL2 自动回退，不使用 `@pixi/react`）
 - **UI 框架与样式**：`react` `v19.3` + `tailwindcss` `v4.3`（`@tailwindcss/vite` + CSS-first `@theme`）
-- **构建与语言**：`vite` `v8.4`（Rolldown）+ `typescript` `v6.0`（`strict: true`）+ `pnpm` + Node.js `22 LTS+`
+- **构建与语言**：`vite` `v8.4`（Rolldown）+ `typescript` `v7.0.2`（`strict: true`，已于 Story 1.1 评审确认升级）+ `pnpm` + Node.js `22 LTS+`
 - **状态 / 校验 / 测试**：`zustand` `v5.1.0`、`zod` `v4.6.7`、`vitest` `v5.1.2`
 - **目标交付平台**：Cloudflare Pages 纯静态站点（桌面键鼠 + 移动竖/横屏全触控，零外部 CDN）
 

@@ -1,0 +1,214 @@
+@import "tailwindcss";
+
+@theme {
+  /* 基础画布、墨色与鎏金主色（15） */
+  --color-surface-sky: #DCEEF8;
+  --color-surface-cloud: #FFFDF7;
+  --color-surface-parchment: #F4EAD5;
+  --color-surface-parchment-alt: #E8D8B9;
+  --color-surface-parchment-deep: #D9C5A0;
+  --color-ink-primary: #3A2B1F;
+  --color-ink-secondary: #614B38;
+  --color-ink-muted: #7C6652;
+  --color-ink-inverse: #FFFDF7;
+  --color-primary: #D4942A;
+  --color-primary-hover: #E2A63C;
+  --color-primary-deep: #8C5810;
+  --color-border-hairline: #C9B491;
+  --color-border-bronze: #9E7438;
+  --color-timber: #7A4F2B;
+
+  /* 语义信号色与浅底（10） */
+  --color-danger: #B52B24;
+  --color-danger-soft: #F7D9D4;
+  --color-warning: #945105;
+  --color-warning-soft: #F9E6C4;
+  --color-success: #1F6E4A;
+  --color-success-soft: #D5ECD9;
+  --color-crystal: #286299;
+  --color-crystal-soft: #D5E7F5;
+  --color-relic: #6B3FA0;
+  --color-relic-soft: #E8DCF5;
+
+  /* 六大浮空岛水彩分区底色（6） */
+  --color-island-harbor: #E8DFC8;
+  --color-island-glacier: #CBE3EE;
+  --color-island-peninsula: #F3DFB2;
+  --color-island-lava: #EFC9BA;
+  --color-island-reef: #CBE0CE;
+  --color-island-peak: #DED2E8;
+
+  /* 六位玩家棋子识别色（6） */
+  --color-player-human: #1B5E9E;
+  --color-player-ai-crimson: #C4322B;
+  --color-player-ai-astral: #6A3FA0;
+  --color-player-ai-emerald: #1D7A52;
+  --color-player-ai-abyss: #3E4C59;
+  --color-player-ai-azure: #C26D18;
+
+  /* 遮罩与云雾基准色（2） */
+  --color-scrim-ink: #2A1E15;
+  --color-fog-cloud: #F7F1E3;
+
+  /* 8 级本地零 CDN 字体族 */
+  --font-display: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
+  --font-heading: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
+  --font-title: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-label: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-caption: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-numeric-hud: "SF Mono", "Cascadia Mono", "Consolas", "PingFang SC", ui-monospace, monospace;
+  --font-numeric-badge: "SF Mono", "Cascadia Mono", "Consolas", "PingFang SC", ui-monospace, monospace;
+
+  /* 6 级圆角梯度（--radius 对应 Tailwind v4 默认 rounded / DESIGN.md rounded.DEFAULT） */
+  --radius-sm: 4px;
+  --radius: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* 4px / 8px 空间网格与安全边距 / 触控最小热区 */
+  --spacing-1: 4px;
+  --spacing-2: 8px;
+  --spacing-3: 12px;
+  --spacing-4: 16px;
+  --spacing-5: 20px;
+  --spacing-6: 24px;
+  --spacing-8: 32px;
+  --spacing-10: 40px;
+  --spacing-12: 48px;
+  --spacing-safe-margin-desktop: 16px;
+  --spacing-safe-margin-mobile: 12px;
+  --spacing-touch-min: 44px;
+
+  /* 剪纸叠层暖褐墨影 */
+  --shadow-tile: 0 2px 6px rgba(58, 43, 31, 0.16);
+  --shadow-hud: 0 4px 14px rgba(58, 43, 31, 0.16);
+  --shadow-drawer: 0 10px 24px rgba(58, 43, 31, 0.22);
+  --shadow-modal: 0 18px 40px rgba(42, 30, 21, 0.34);
+}
+
+@layer base {
+  :root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    color-scheme: light;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--color-surface-sky);
+    color: var(--color-ink-primary);
+    font-family: var(--font-body);
+  }
+}
+
+@layer utilities {
+  /* 8 级排版组合工具类 */
+  .text-display {
+    font-family: var(--font-display);
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.04em;
+  }
+
+  .text-heading {
+    font-family: var(--font-heading);
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: 0.02em;
+  }
+
+  .text-title {
+    font-family: var(--font-title);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: 0.01em;
+  }
+
+  .text-body {
+    font-family: var(--font-body);
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.55;
+    letter-spacing: 0em;
+  }
+
+  .text-label {
+    font-family: var(--font-label);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: 0.03em;
+  }
+
+  .text-caption {
+    font-family: var(--font-caption);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+  }
+
+  .font-numeric-hud {
+    font-family: var(--font-numeric-hud);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: 0em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-numeric-badge {
+    font-family: var(--font-numeric-badge);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 地图画布防误触约束 */
+  .board-canvas-surface {
+    touch-action: none;
+    overscroll-behavior: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* 键盘聚焦环（DESIGN.md 规范） */
+  .atlas-focus-ring:focus-visible {
+    outline: 2px solid var(--color-primary-deep);
+    outline-offset: 2px;
+  }
+
+  /* 安全区辅助内边距（覆盖竖屏与横屏刘海/灵动岛） */
+  .safe-pad-top {
+    padding-top: calc(var(--safe-top) + var(--spacing-safe-margin-mobile));
+  }
+
+  .safe-pad-bottom {
+    padding-bottom: calc(var(--safe-bottom) + var(--spacing-safe-margin-mobile));
+  }
+
+  .safe-pad-left {
+    padding-left: calc(var(--safe-left) + var(--spacing-safe-margin-mobile));
+  }
+
+  .safe-pad-right {
+    padding-right: calc(var(--safe-right) + var(--spacing-safe-margin-mobile));
+  }
+}
