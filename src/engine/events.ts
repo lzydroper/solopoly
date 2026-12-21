@@ -52,7 +52,100 @@ export type DomainEvent =
       readonly playerId: PlayerId;
       readonly stamps: number;
       readonly goldEarned: number;
+      readonly timberEarned: number;
       readonly crystalEarned: number;
+      readonly newVaultLevel?: number;
+    }
+  | {
+      readonly type: 'property:bought';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly pricePaid: number;
+    }
+  | {
+      readonly type: 'property:upgraded';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly fromLevel: number;
+      readonly toLevel: number;
+      readonly isRemote: boolean;
+      readonly goldPaid: number;
+      readonly timberPaid: number;
+      readonly crystalPaid: number;
+    }
+  | {
+      readonly type: 'inspection:paid';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly goldEarned: number;
+    }
+  | {
+      readonly type: 'vault:promoted';
+      readonly playerId: PlayerId;
+      readonly fromLevel: number;
+      readonly toLevel: number;
+    }
+  | {
+      readonly type: 'toll:paid';
+      readonly payerId: PlayerId;
+      readonly ownerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly amount: number;
+      readonly shieldUsed: boolean;
+    }
+  | {
+      readonly type: 'tax:collected';
+      readonly playerId: PlayerId;
+      readonly turn: number;
+      readonly amount: number;
+    }
+  | {
+      readonly type: 'property:boughtOut';
+      readonly buyerId: PlayerId;
+      readonly previousOwnerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly goldPaid: number;
+      readonly crystalPaid: number;
+      readonly usedCoupon: boolean;
+    }
+  | {
+      readonly type: 'property:mortgaged';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly goldReceived: number;
+    }
+  | {
+      readonly type: 'property:redeemed';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly goldPaid: number;
+    }
+  | {
+      readonly type: 'debt:triggered';
+      readonly playerId: PlayerId;
+      readonly creditorId: PlayerId | null;
+      readonly amountDue: number;
+    }
+  | {
+      readonly type: 'debt:resolved';
+      readonly playerId: PlayerId;
+      readonly amountPaid: number;
+    }
+  | {
+      readonly type: 'player:bankrupt';
+      readonly playerId: PlayerId;
+      readonly creditorId: PlayerId | null;
+      readonly bountyPaid: number;
+    }
+  | {
+      readonly type: 'victory:triggered';
+      readonly winnerId: PlayerId;
+      readonly reason: 'CASH_GOAL' | 'ELIMINATION';
+    }
+  | {
+      readonly type: 'game:endlessEntered';
+      readonly turn: number;
+      readonly playerId: PlayerId;
     }
   | {
       readonly type: 'secret:discovered';

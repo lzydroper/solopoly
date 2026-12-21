@@ -215,6 +215,10 @@ export interface GameState {
   readonly players: Readonly<Record<PlayerId, PlayerState>>;
   readonly nodes: Readonly<Record<NodeId, NodeRuntimeState>>;
   readonly bridges: Readonly<Record<BridgeId, boolean>>;
+  readonly marketPrices: {
+    readonly timber: number;
+    readonly crystal: number;
+  };
   readonly pendingInteraction: PendingInteraction | null;
   readonly lastSeqByPlayer: Readonly<Record<PlayerId, number>>;
 }
@@ -303,6 +307,10 @@ export function createInitialGameState(
     players,
     nodes,
     bridges: { ...createInitialBridgeStateMap(config.map.bridges) },
+    marketPrices: {
+      timber: config.balance.market.timberInitial,
+      crystal: config.balance.market.crystalInitial,
+    },
     pendingInteraction: null,
     lastSeqByPlayer,
   };

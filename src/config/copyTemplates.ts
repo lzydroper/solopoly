@@ -1,3 +1,4 @@
+import type { WeatherId } from '../types/ids.ts';
 import type { GameErrorCode } from '../types/result.ts';
 
 /**
@@ -19,10 +20,21 @@ export const ERROR_MESSAGE_TEMPLATES: Readonly<Record<GameErrorCode, string>> = 
   SAVE_CORRUPTED: '检测到旧存档格式异常，已安全归档并回退至新局配置。',
 };
 
+export const WEATHER_NAMES: Readonly<Record<WeatherId, string>> = {
+  clear: '晴空',
+  crystal_tide: '晶潮',
+  bountiful: '丰年',
+  storm_market: '雷市',
+} as const;
+
 export const APP_COPY = {
   gameTitle: '浮空秘藏',
   gameSubtitle: '硬核异形大富翁 · 云端航海图',
   scaffoldReadyNote: '工程脚手架、羊皮纸视觉令牌与纯规则底座已就绪。',
+  harborSettlement: '携 {stamps} 枚印章回港清算：+{gold} 金币，+{timber} 建材，+{crystal} 秘晶。',
+  propertyUpgradeCost: '升级至 Lv.{level}：{gold} 金币 + {timber} 建材 + {crystal} 秘晶。',
+  inspectionSubsidy: '巡视领地获得 {gold} 金币补贴（基准产出 {percent}%）。',
+  weatherEffect: '{name}（金 {gold}× / 木 {timber}× / 晶 {crystal}×）',
 } as const;
 
 export function formatTemplate(

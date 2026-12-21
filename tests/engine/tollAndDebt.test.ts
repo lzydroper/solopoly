@@ -1,0 +1,300 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
+import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
+import {
+  calculateBuyoutCost,
+  calculateCrisisMultiplier,
+  calculateExpeditionTax,
+  calculateMortgageValue,
+  calculateNodeToll,
+  calculateRedeemCost,
+} from '../../src/engine/economy.ts';
+import { executeCommand } from '../../src/engine/reducer.ts';
+import { settleLanding } from '../../src/engine/settlement.ts';
+import {
+  createInitialGameState,
+  type GameConfig,
+  type GameState,
+} from '../../src/engine/state.ts';
+import { isOk } from '../../src/types/result.ts';
+
+const config: GameConfig = {
+  map: ARCHIPELAGO_V2_MAP,
+  balance: DEFAULT_BALANCE_CONFIG,
+};
+
+function makeState(pressureMode: 'standard' | 'relaxed' = 'standard'): GameState {
+  return createInitialGameState(
+    {
+      seed: 'story-1-5-toll',
+      humanName: '领主',
+      aiPlayerIds: ['crimson'],
+      ruleProfile: 'solo',
+      pressureMode,
+      victoryMode: 'dual',
+      cashGoal: 15000,
+    },
+    config,
+  );
+}
+
+describe('Story 1.5 additive toll, hostile buyout, tax, suspendable debt & bankruptcy', () => {
+  it('computes additive toll pool and caps crisis multipliers (1.75x standard / 1.30x relaxed)', () => {
+    expect(calculateCrisisMultiplier(12, 'standard', config)).toBe(1);
+    expect(calculateCrisisMultiplier(13, 'standard', config)).toBeCloseTo(1.15);
+    expect(calculateCrisisMultiplier(60, 'standard', config)).toBe(1.75);
+    expect(calculateCrisisMultiplier(16, 'relaxed', config)).toBe(1);
+    expect(calculateCrisisMultiplier(60, 'relaxed', config)).toBe(1.3);
+
+    const base = makeState('standard');
+    const state: GameState = {
+      ...base,
+      turn: 13,
+      players: {
+        ...base.players,
+        crimson: { ...base.players.crimson!, relics: ['lord_tax_seal'] },
+        human: { ...base.players.human!, talents: ['iron_defense'] },
+      },
+      nodes: {
+        ...base.nodes,
+        harbor_02: { ...base.nodes.harbor_02!, ownerId: 'crimson', level: 2 }, // chokepoint
+        harbor_03: { ...base.nodes.harbor_03!, ownerId: 'crimson', level: 4, evolution: 'fortress' },
+      },
+    };
+
+    const toll = calculateNodeToll(state, 'harbor_02', 'human', config);
+    // additivePool: chokepoint(0.2) + synergy(0.2) + adjFortress(0.2) + lordTaxSeal(0.2) = 0.8
+    expect(toll.additivePool).toBeCloseTo(0.8);
+    expect(toll.shieldedTotal).toBeGreaterThanOrEqual(toll.total - 600);
+  });
+
+  it('exempts expedition tax on start harbor or own property', () => {
+    const base = makeState('standard');
+    expect(calculateExpeditionTax(base, 'human', config)).toBe(0); // at start harbor
+
+    const onEnemy: GameState = {
+      ...base,
+      turn: 10,
+      players: {
+        ...base.players,
+        human: { ...base.players.human!, position: 'harbor_02' },
+      },
+    };
+    expect(calculateExpeditionTax(onEnemy, 'human', config)).toBe(142);
+
+    const relaxedOnEnemy: GameState = {
+      ...onEnemy,
+      options: { ...onEnemy.options, pressureMode: 'relaxed' },
+    };
+    expect(calculateExpeditionTax(relaxedOnEnemy, 'human', config)).toBe(71);
+
+    const onOwn: GameState = {
+      ...onEnemy,
+      nodes: {
+        ...onEnemy.nodes,
+        harbor_02: { ...onEnemy.nodes.harbor_02!, ownerId: 'human', level: 1 },
+      },
+    };
+    expect(calculateExpeditionTax(onOwn, 'human', config)).toBe(0);
+  });
+
+  it('suspends toll into SHIELD_CHOICE -> DEBT_LIQUIDATION -> resumes HOSTILE_BUYOUT without counter-bid', () => {
+    const base = makeState('standard');
+    const state: GameState = {
+      ...base,
+      players: {
+        ...base.players,
+        human: {
+          ...base.players.human!,
+          position: 'harbor_02',
+          cash: 50,
+          timber: 4,
+          crystal: 5,
+          shieldStacks: 1,
+          items: ['buyout_coupon'],
+        },
+        crimson: { ...base.players.crimson!, cash: 500 },
+      },
+      nodes: {
+        ...base.nodes,
+        harbor_02: { ...base.nodes.harbor_02!, ownerId: 'crimson', level: 2 }, // baseToll 200 * 1.8 * 1.2 = 432
+        harbor_03: { ...base.nodes.harbor_03!, ownerId: 'human', level: 1 },
+      },
+    };
+
+    const landed = settleLanding(state, 'human', config, []);
+    expect(landed.pendingInteraction?.kind).toBe('SHIELD_CHOICE');
+
+    // Declining shield triggers DEBT_LIQUIDATION with AFTER_TOLL_BUYOUT resumeStep
+    const debtRes = executeCommand(
+      landed,
+      { type: 'RESOLVE_SHIELD_CHOICE', actorId: 'human', clientSeq: 1, useShield: false },
+      config,
+    );
+    expect(isOk(debtRes)).toBe(true);
+    if (!isOk(debtRes)) return;
+    expect(debtRes.value.nextState.pendingInteraction?.kind).toBe('DEBT_LIQUIDATION');
+
+    // Sell timber + mortgage harbor_03 to raise enough cash and resume HOSTILE_BUYOUT
+    const resolved = executeCommand(
+      debtRes.value.nextState,
+      {
+        type: 'RESOLVE_DEBT',
+        actorId: 'human',
+        clientSeq: 2,
+        sellTimber: 4,
+        sellCrystal: 3,
+        mortgageNodeIds: ['harbor_03'],
+      },
+      config,
+    );
+    expect(isOk(resolved)).toBe(true);
+    if (!isOk(resolved)) return;
+    expect(resolved.value.nextState.pendingInteraction?.kind).toBe('TILE_ACTION');
+    if (resolved.value.nextState.pendingInteraction?.kind === 'TILE_ACTION') {
+      expect(resolved.value.nextState.pendingInteraction.actions).toContain('HOSTILE_BUYOUT');
+    }
+
+    // Buyout with coupon succeeds cleanly, owner receives 100% gold compensation
+    const richState: GameState = {
+      ...resolved.value.nextState,
+      players: {
+        ...resolved.value.nextState.players,
+        human: { ...resolved.value.nextState.players.human!, cash: 3000, crystal: 5 },
+      },
+    };
+    const expectedCost = calculateBuyoutCost(280, 2, richState.players.human!, config);
+    expect(expectedCost.usesCoupon).toBe(true);
+    const prevOwnerCash = richState.players.crimson!.cash;
+
+    const buyout = executeCommand(
+      richState,
+      { type: 'HOSTILE_BUYOUT', actorId: 'human', clientSeq: 3, nodeId: 'harbor_02' },
+      config,
+    );
+    expect(isOk(buyout)).toBe(true);
+    if (!isOk(buyout)) return;
+    expect(buyout.value.nextState.nodes.harbor_02?.ownerId).toBe('human');
+    expect(buyout.value.nextState.players.crimson?.cash).toBe(prevOwnerCash + expectedCost.gold);
+    expect(buyout.value.nextState.players.human?.items).not.toContain('buyout_coupon');
+  });
+
+  it('supports active mortgage/redeem, blocks NaN debt, suspends hazard debt, clears ghost barricade, and ends on bankruptcy', () => {
+    const base = makeState();
+    const mortVal = calculateMortgageValue(280, 2, config);
+    const redeemCost = calculateRedeemCost(280, 2, config);
+    expect(redeemCost).toBe(Math.round(mortVal * 1.12));
+
+    // Active MORTGAGE_PROPERTY & REDEEM_PROPERTY commands
+    const ownState: GameState = {
+      ...base,
+      players: {
+        ...base.players,
+        human: { ...base.players.human!, cash: 500 },
+      },
+      nodes: {
+        ...base.nodes,
+        harbor_02: { ...base.nodes.harbor_02!, ownerId: 'human', level: 2 },
+      },
+    };
+    const mortRes = executeCommand(
+      ownState,
+      { type: 'MORTGAGE_PROPERTY', actorId: 'human', clientSeq: 1, nodeId: 'harbor_02' },
+      config,
+    );
+    expect(isOk(mortRes)).toBe(true);
+    if (!isOk(mortRes)) return;
+    expect(mortRes.value.nextState.nodes.harbor_02?.mortgaged).toBe(true);
+
+    const redeemRes = executeCommand(
+      mortRes.value.nextState,
+      { type: 'REDEEM_PROPERTY', actorId: 'human', clientSeq: 2, nodeId: 'harbor_02' },
+      config,
+    );
+    expect(isOk(redeemRes)).toBe(true);
+    if (!isOk(redeemRes)) return;
+    expect(redeemRes.value.nextState.nodes.harbor_02?.mortgaged).toBe(false);
+
+    // Hazard penalty with insufficient cash suspends into DEBT_LIQUIDATION (AFTER_HAZARD)
+    const hazardState: GameState = {
+      ...base,
+      players: {
+        ...base.players,
+        human: { ...base.players.human!, position: 'glacier_11', cash: 10 },
+      },
+    };
+    const afterHazard = settleLanding(hazardState, 'human', config, []);
+    expect(afterHazard.pendingInteraction?.kind).toBe('DEBT_LIQUIDATION');
+    if (afterHazard.pendingInteraction?.kind === 'DEBT_LIQUIDATION') {
+      expect(afterHazard.pendingInteraction.resumeStep.kind).toBe('AFTER_HAZARD');
+    }
+
+    // NaN sellTimber is rejected cleanly
+    const debtState: GameState = {
+      ...base,
+      phase: 'LANDING_SETTLEMENT',
+      players: {
+        ...base.players,
+        human: { ...base.players.human!, cash: 0, timber: 0, crystal: 0 },
+      },
+      nodes: {
+        ...base.nodes,
+        harbor_02: { ...base.nodes.harbor_02!, ownerId: 'human', level: 2 },
+        harbor_07: { ...base.nodes.harbor_07!, barricadeOwnerId: 'human' },
+      },
+      pendingInteraction: {
+        kind: 'DEBT_LIQUIDATION',
+        playerId: 'human',
+        creditorId: 'crimson',
+        amountDue: 9999,
+        resumeStep: { kind: 'AFTER_EXPEDITION_TAX' },
+      },
+    };
+
+    const nanRes = executeCommand(
+      debtState,
+      { type: 'RESOLVE_DEBT', actorId: 'human', clientSeq: 1, sellTimber: Number.NaN, sellCrystal: 0, mortgageNodeIds: [] },
+      config,
+    );
+    expect(nanRes.ok).toBe(false);
+
+    // Declaring bankrupt when assets suffice is rejected
+    const cheatBankrupt = executeCommand(
+      {
+        ...debtState,
+        players: {
+          ...debtState.players,
+          human: { ...debtState.players.human!, cash: 10000 },
+        },
+      },
+      { type: 'RESOLVE_DEBT', actorId: 'human', clientSeq: 2, sellTimber: 0, sellCrystal: 0, mortgageNodeIds: [], declareBankrupt: true },
+      config,
+    );
+    expect(cheatBankrupt.ok).toBe(false);
+
+    // Valid bankruptcy clears lands, ghost barricade, pays 500 bounty, and triggers sole-survivor VICTORY_PROMPT
+    const bankrupt = executeCommand(
+      debtState,
+      {
+        type: 'RESOLVE_DEBT',
+        actorId: 'human',
+        clientSeq: 3,
+        sellTimber: 0,
+        sellCrystal: 0,
+        mortgageNodeIds: [],
+        declareBankrupt: true,
+      },
+      config,
+    );
+    expect(isOk(bankrupt)).toBe(true);
+    if (!isOk(bankrupt)) return;
+    expect(bankrupt.value.nextState.players.human?.bankrupt).toBe(true);
+    expect(bankrupt.value.nextState.nodes.harbor_02?.ownerId).toBeNull();
+    expect(bankrupt.value.nextState.nodes.harbor_07?.barricadeOwnerId).toBeNull();
+    expect(bankrupt.value.nextState.players.crimson?.cash).toBe(
+      debtState.players.crimson!.cash + 500,
+    );
+    expect(bankrupt.value.events.some((e) => e.type === 'player:bankrupt')).toBe(true);
+    expect(bankrupt.value.nextState.pendingInteraction?.kind).toBe('VICTORY_PROMPT');
+  });
+});

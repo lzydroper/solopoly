@@ -1,11 +1,21 @@
 import { MAX_INVENTORY_SIZE, MAX_STAMPS } from '../config/constants.ts';
-import { TERRAIN_DEFINITIONS } from '../config/entities.ts';
+import { isBuyableTerrain, TERRAIN_DEFINITIONS } from '../config/entities.ts';
 import type { IslandId, ItemId, NodeId, PlayerId, RelicId } from '../types/ids.ts';
+import {
+  calculateExpeditionTax,
+  calculateInspectionSubsidy,
+  calculateMortgageValue,
+  calculateNodeToll,
+  calculateNodeYield,
+  computeVaultLevel,
+  getVaultSettlementBonusRatio,
+} from './economy.ts';
 import type { DomainEvent } from './events.ts';
 import { nextFloat, nextInt, pickOne } from './rng.ts';
 import {
   ALL_ITEM_IDS,
   ALL_RELIC_IDS,
+  type DebtResumeStep,
   type GameConfig,
   type GameState,
   type NodeRuntimeState,
@@ -143,9 +153,9 @@ export function grantRandomRelic(
 }
 
 /**
- * 起锚港基础清算钩子（Story 1.4 深化完整 1–5 章领地基准产出倍率公式）。
+ * 完整 0–5 章起锚港爆发清算：清空印章、结算全部未抵押领地基准产出、发额外金/晶/道具/遗物并推进宝库阶数。
  */
-function settleHarborBasic(
+export function settleHarbor(
   state: GameState,
   playerId: PlayerId,
   config: GameConfig,
@@ -157,24 +167,78 @@ function settleHarborBasic(
   }
   const stampCount = Math.min(player.stamps.length, MAX_STAMPS);
   const tier = config.balance.stampSettlementTiers[stampCount];
-  const goldEarned = tier ? tier.bonusGold : 0;
-  const crystalEarned = tier ? tier.bonusCrystal : 0;
+  if (!tier) {
+    return state;
+  }
+
+  let totalBaseGold = 0;
+  let totalTimber = 0;
+  let totalBaseCrystal = 0;
+
+  for (const node of Object.values(state.nodes)) {
+    if (node.ownerId === playerId && !node.mortgaged && isBuyableTerrain(node.terrain)) {
+      const y = calculateNodeYield(state, node.nodeId, config);
+      totalBaseGold += y.gold;
+      totalTimber += y.timber;
+      totalBaseCrystal += y.crystal;
+    }
+  }
+
+  const vaultBonusRatio = getVaultSettlementBonusRatio(player.vaultLevel, config);
+  const abacusBonus = player.relics.includes('golden_abacus') ? 0.25 : 0;
+  const settlementMul = 1 + vaultBonusRatio + abacusBonus;
+
+  const goldFromYield = Math.round(totalBaseGold * tier.multiplier * settlementMul);
+  const goldEarned = goldFromYield + tier.bonusGold;
+  const timberEarned =
+    stampCount === 0
+      ? 0
+      : totalTimber + (player.relics.includes('emerald_seed') ? stampCount : 0);
+  const crystalEarned =
+    (stampCount === 0 ? 0 : totalBaseCrystal) + tier.bonusCrystal;
+
+  const rawNextCumulative = player.cumulativeSettledGold + goldEarned;
+  const nextCumulative = Number.isFinite(rawNextCumulative) ? Math.max(0, rawNextCumulative) : Math.max(0, player.cumulativeSettledGold);
+  const prevVaultLevel = player.vaultLevel;
+  const newVaultLevel = Math.max(prevVaultLevel, computeVaultLevel(nextCumulative, config));
+
+  let next = withPlayer(state, playerId, (p) => ({
+    ...p,
+    stamps: [],
+    cash: p.cash + goldEarned,
+    timber: p.timber + timberEarned,
+    crystal: p.crystal + crystalEarned,
+    cumulativeSettledGold: nextCumulative,
+    vaultLevel: newVaultLevel,
+  }));
 
   events.push({
     type: 'harbor:settled',
     playerId,
     stamps: stampCount,
     goldEarned,
+    timberEarned,
     crystalEarned,
+    newVaultLevel: newVaultLevel > prevVaultLevel ? newVaultLevel : undefined,
   });
 
-  return withPlayer(state, playerId, (p) => ({
-    ...p,
-    stamps: [],
-    cash: p.cash + goldEarned,
-    crystal: p.crystal + crystalEarned,
-    cumulativeSettledGold: p.cumulativeSettledGold + goldEarned,
-  }));
+  if (newVaultLevel > prevVaultLevel) {
+    events.push({
+      type: 'vault:promoted',
+      playerId,
+      fromLevel: prevVaultLevel,
+      toLevel: newVaultLevel,
+    });
+  }
+
+  for (let i = 0; i < tier.bonusItems; i += 1) {
+    next = grantRandomItem(next, playerId, events);
+  }
+  for (let i = 0; i < tier.bonusRelics; i += 1) {
+    next = grantRandomRelic(next, playerId, events);
+  }
+
+  return next;
 }
 
 /**
@@ -226,6 +290,7 @@ export function advanceMovement(
     pendingInteraction: null,
   };
   let remaining = Math.max(0, Math.trunc(stepsToMove));
+  let movedAnyStep = false;
 
   while (remaining > 0) {
     const player = state.players[playerId];
@@ -241,6 +306,9 @@ export function advanceMovement(
 
     if (options.length === 0) {
       remaining = 0;
+      if (!movedAnyStep) {
+        return { ...state, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
+      }
       break;
     }
 
@@ -281,6 +349,7 @@ export function advanceMovement(
       break;
     }
     const stepOutcome = stepIntoNode(state, playerId, nextNodeId, remaining - 1, config, events);
+    movedAnyStep = true;
     state = stepOutcome.state;
     remaining = stepOutcome.remainingSteps;
     if (stepOutcome.stoppedByBarricade) {
@@ -347,9 +416,9 @@ export function stepIntoNode(
     }
   }
 
-  // 2. 路过起锚港（仍有有效余步）自动触发基础回港清算；停留（含路障停步）留给 settleLanding 单次清算
+  // 2. 路过起锚港（仍有有效余步）自动触发回港清算；停留（含路障停步）留给 settleLanding 单次清算
   if (mapNode && mapNode.terrain === 'start' && effectiveRemaining > 0) {
-    state = settleHarborBasic(state, playerId, config, events);
+    state = settleHarbor(state, playerId, config, events);
   }
 
   // 3. 路过首登未勘探秘境（仍有有效余步时随机发奖避免阻断步进；停留/被拦停则挂起 FIRST_DISCOVERY_CHOICE）
@@ -388,6 +457,329 @@ export function stepIntoNode(
 }
 
 /**
+ * 执行玩家破产清算：全部领地归零变无主，致死债主获 500 金币击杀赏金。
+ */
+export function declarePlayerBankruptcy(
+  state: GameState,
+  playerId: PlayerId,
+  creditorId: PlayerId | null,
+  config: GameConfig,
+  events: DomainEvent[],
+): GameState {
+  let next = withPlayer(state, playerId, (p) => ({
+    ...p,
+    bankrupt: true,
+    cash: 0,
+    timber: 0,
+    crystal: 0,
+    stamps: [],
+  }));
+
+  const nextNodes: Record<NodeId, NodeRuntimeState> = {};
+  for (const [nodeId, node] of Object.entries(next.nodes)) {
+    const clearBarricade = node.barricadeOwnerId === playerId;
+    if (node.ownerId === playerId) {
+      nextNodes[nodeId] = {
+        ...node,
+        ownerId: null,
+        level: 0,
+        evolution: null,
+        mortgaged: false,
+        barricadeOwnerId: clearBarricade ? null : node.barricadeOwnerId,
+      };
+    } else if (clearBarricade) {
+      nextNodes[nodeId] = {
+        ...node,
+        barricadeOwnerId: null,
+      };
+    } else {
+      nextNodes[nodeId] = node;
+    }
+  }
+  next = { ...next, nodes: nextNodes, pendingInteraction: null };
+
+  let bountyPaid = 0;
+  if (creditorId && creditorId !== playerId) {
+    const creditor = next.players[creditorId];
+    if (creditor && !creditor.bankrupt) {
+      bountyPaid = config.balance.killBountyGold;
+      next = withPlayer(next, creditorId, (c) => ({
+        ...c,
+        cash: c.cash + bountyPaid,
+      }));
+    }
+  }
+
+  events.push({ type: 'player:bankrupt', playerId, creditorId, bountyPaid });
+  return next;
+}
+
+/**
+ * 回合初（完成远征税扣缴后）胜利条件判定。
+ */
+export function checkVictoryAtTurnStart(
+  state: GameState,
+  activePlayerId: PlayerId,
+  events: DomainEvent[],
+): GameState {
+  if (state.pendingInteraction !== null || state.phase === 'GAME_OVER') {
+    return state;
+  }
+
+  const alivePlayers = state.playerOrder
+    .map((id) => state.players[id])
+    .filter((p): p is PlayerState => p !== undefined && !p.bankrupt);
+
+  if (alivePlayers.length === 1 && state.playerOrder.length > 1) {
+    const soleWinner = alivePlayers[0];
+    if (soleWinner && state.options.victoryMode !== 'sandbox') {
+      events.push({
+        type: 'victory:triggered',
+        winnerId: soleWinner.id,
+        reason: 'ELIMINATION',
+      });
+      return {
+        ...state,
+        phase: 'LANDING_SETTLEMENT',
+        pendingInteraction: {
+          kind: 'VICTORY_PROMPT',
+          winnerId: soleWinner.id,
+          reason: 'ELIMINATION',
+        },
+      };
+    }
+  }
+
+  if (state.options.victoryMode === 'dual' && !state.options.endlessMode) {
+    const active = state.players[activePlayerId];
+    if (active && !active.bankrupt && active.cash >= state.options.cashGoal) {
+      events.push({
+        type: 'victory:triggered',
+        winnerId: active.id,
+        reason: 'CASH_GOAL',
+      });
+      return {
+        ...state,
+        phase: 'LANDING_SETTLEMENT',
+        pendingInteraction: {
+          kind: 'VICTORY_PROMPT',
+          winnerId: active.id,
+          reason: 'CASH_GOAL',
+        },
+      };
+    }
+  }
+
+  return state;
+}
+
+/**
+ * 偿债后按 resumeStep 原位恢复后续结算流程（N1 挂起恢复式状态机）。
+ */
+export function resumeAfterDebt(
+  state: GameState,
+  playerId: PlayerId,
+  resumeStep: DebtResumeStep,
+  _config: GameConfig,
+): GameState {
+  switch (resumeStep.kind) {
+    case 'AFTER_TOLL_BUYOUT': {
+      const player = state.players[playerId];
+      const node = state.nodes[resumeStep.nodeId];
+      if (!player || player.bankrupt || !node || node.ownerId !== resumeStep.ownerId) {
+        return { ...state, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
+      }
+      return {
+        ...state,
+        phase: 'LANDING_SETTLEMENT',
+        pendingInteraction: {
+          kind: 'TILE_ACTION',
+          playerId,
+          nodeId: resumeStep.nodeId,
+          actions: ['HOSTILE_BUYOUT', 'SKIP'],
+        },
+      };
+    }
+    case 'AFTER_EXPEDITION_TAX':
+      return { ...state, phase: 'PRE_ROLL_ACTION', pendingInteraction: null };
+    case 'AFTER_HAZARD':
+      return { ...state, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
+    case 'AFTER_ROBOT_DUEL':
+      return {
+        ...state,
+        phase: resumeStep.remainingSteps > 0 ? 'MOVING' : 'POST_ROLL_ACTION',
+        pendingInteraction: null,
+      };
+  }
+}
+
+/**
+ * 统一支付/挂起债务入口：人类余额不足挂起 DEBT_LIQUIDATION，AI 按价值由低到高自动变现求生。
+ */
+export function settlePaymentOrDebt(
+  state: GameState,
+  payerId: PlayerId,
+  creditorId: PlayerId | null,
+  amountDue: number,
+  resumeStep: DebtResumeStep,
+  config: GameConfig,
+  events: DomainEvent[],
+): GameState {
+  const payer = state.players[payerId];
+  if (!payer || payer.bankrupt) {
+    return resumeAfterDebt(state, payerId, resumeStep, config);
+  }
+  const safeDue = Math.max(0, Math.round(amountDue));
+  if (payer.cash >= safeDue) {
+    let next = withPlayer(state, payerId, (p) => ({ ...p, cash: p.cash - safeDue }));
+    if (creditorId && creditorId !== payerId) {
+      next = withPlayer(next, creditorId, (c) => ({ ...c, cash: c.cash + safeDue }));
+    }
+    return resumeAfterDebt(next, payerId, resumeStep, config);
+  }
+
+  // 人类玩家：挂起债务进入交互式 S14 赎身面板
+  if (payer.isHuman) {
+    events.push({ type: 'debt:triggered', playerId: payerId, creditorId, amountDue: safeDue });
+    return {
+      ...state,
+      phase: 'LANDING_SETTLEMENT',
+      pendingInteraction: {
+        kind: 'DEBT_LIQUIDATION',
+        playerId: payerId,
+        creditorId,
+        amountDue: safeDue,
+        resumeStep,
+      },
+    };
+  }
+
+  // AI 玩家：按建材 -> 秘晶 -> 低价值未抵押领地顺序自动变现求生
+  let next = state;
+  let cash = payer.cash;
+
+  while (cash < safeDue && (next.players[payerId]?.timber ?? 0) > 0) {
+    cash += next.marketPrices.timber;
+    next = withPlayer(next, payerId, (p) => ({
+      ...p,
+      timber: p.timber - 1,
+      cash: p.cash + next.marketPrices.timber,
+    }));
+  }
+  while (cash < safeDue && (next.players[payerId]?.crystal ?? 0) > 0) {
+    cash += next.marketPrices.crystal;
+    next = withPlayer(next, payerId, (p) => ({
+      ...p,
+      crystal: p.crystal - 1,
+      cash: p.cash + next.marketPrices.crystal,
+    }));
+  }
+
+  if (cash < safeDue) {
+    const mortgageCandidates = Object.values(next.nodes)
+      .filter((n) => n.ownerId === payerId && !n.mortgaged && isBuyableTerrain(n.terrain))
+      .map((n) => ({
+        nodeId: n.nodeId,
+        value: calculateMortgageValue(TERRAIN_DEFINITIONS[n.terrain].basePrice, n.level, config),
+      }))
+      .sort((a, b) => a.value - b.value);
+
+    for (const candidate of mortgageCandidates) {
+      if (cash >= safeDue) break;
+      cash += candidate.value;
+      next = withNode(next, candidate.nodeId, (n) => ({ ...n, mortgaged: true }));
+      next = withPlayer(next, payerId, (p) => ({ ...p, cash: p.cash + candidate.value }));
+      events.push({
+        type: 'property:mortgaged',
+        playerId: payerId,
+        nodeId: candidate.nodeId,
+        goldReceived: candidate.value,
+      });
+    }
+  }
+
+  if (cash < safeDue) {
+    return declarePlayerBankruptcy(next, payerId, creditorId, config, events);
+  }
+
+  next = withPlayer(next, payerId, (p) => ({ ...p, cash: p.cash - safeDue }));
+  if (creditorId && creditorId !== payerId) {
+    next = withPlayer(next, creditorId, (c) => ({ ...c, cash: c.cash + safeDue }));
+  }
+  events.push({ type: 'debt:resolved', playerId: payerId, amountPaid: safeDue });
+  return resumeAfterDebt(next, payerId, resumeStep, config);
+}
+
+/**
+ * 回合初征收野外远征税（停己方领地或起锚港免除）。
+ */
+export function collectExpeditionTaxAtTurnStart(
+  state: GameState,
+  playerId: PlayerId,
+  config: GameConfig,
+  events: DomainEvent[],
+): GameState {
+  const tax = calculateExpeditionTax(state, playerId, config);
+  if (tax <= 0) {
+    return { ...state, phase: 'PRE_ROLL_ACTION', pendingInteraction: null };
+  }
+  events.push({ type: 'tax:collected', playerId, turn: state.turn, amount: tax });
+  return settlePaymentOrDebt(
+    state,
+    playerId,
+    null,
+    tax,
+    { kind: 'AFTER_EXPEDITION_TAX' },
+    config,
+    events,
+  );
+}
+
+/**
+ * 完成敌方地块过路费支付（支持人类自选护盾 / AI 自动护盾 / 债务挂起恢复强买）。
+ */
+export function applyEnemyToll(
+  state: GameState,
+  payerId: PlayerId,
+  nodeId: NodeId,
+  amount: number,
+  shieldUsed: boolean,
+  config: GameConfig,
+  events: DomainEvent[],
+): GameState {
+  const node = state.nodes[nodeId];
+  const ownerId = node?.ownerId;
+  if (!ownerId || ownerId === payerId) {
+    return { ...state, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
+  }
+  const safeAmount = Math.max(0, Math.round(amount));
+  let next = state;
+  if (shieldUsed) {
+    next = withPlayer(next, payerId, (p) => ({
+      ...p,
+      shieldStacks: Math.max(0, p.shieldStacks - 1),
+    }));
+  }
+  events.push({
+    type: 'toll:paid',
+    payerId,
+    ownerId,
+    nodeId,
+    amount: safeAmount,
+    shieldUsed,
+  });
+  return settlePaymentOrDebt(
+    next,
+    payerId,
+    ownerId,
+    safeAmount,
+    { kind: 'AFTER_TOLL_BUYOUT', nodeId, ownerId },
+    config,
+    events,
+  );
+}
+
+/**
  * 落点结算：处理首登秘境停留、起锚港、12 类公共设施与冷却跳过。
  */
 export function settleLanding(
@@ -421,7 +813,7 @@ export function settleLanding(
 
   // 起锚港湾
   if (terrain === 'start') {
-    state = settleHarborBasic(state, playerId, config, events);
+    state = settleHarbor(state, playerId, config, events);
     return { ...state, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
   }
 
@@ -532,7 +924,6 @@ export function settleLanding(
     case 'hazard': {
       const crisisMul = computeCrisisMultiplier(state, config);
       const rawPenalty = Math.round(config.balance.hazardBasePenalty * crisisMul);
-      const actualLost = Math.max(0, Math.min(player.cash, rawPenalty));
       const roll = nextFloat(state.rngState);
       state = { ...state, rngState: roll.nextState };
       const crystalFound = roll.value < config.balance.hazardCrystalChance ? 1 : 0;
@@ -541,28 +932,124 @@ export function settleLanding(
         type: 'hazard:struck',
         playerId,
         nodeId: nodeState.nodeId,
-        goldLost: actualLost,
+        goldLost: rawPenalty,
         crystalFound,
       });
 
-      state = withPlayer(state, playerId, (p) => ({
-        ...p,
-        cash: p.cash - actualLost,
-        crystal: p.crystal + crystalFound,
-      }));
-      return { ...state, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
+      if (crystalFound > 0) {
+        state = withPlayer(state, playerId, (p) => ({
+          ...p,
+          crystal: p.crystal + crystalFound,
+        }));
+      }
+
+      return settlePaymentOrDebt(
+        state,
+        playerId,
+        null,
+        rawPenalty,
+        { kind: 'AFTER_HAZARD', nodeId: nodeState.nodeId },
+        config,
+        events,
+      );
     }
     default: {
-      // 可购地（Story 1.4/1.5 深化买地、巡视补贴、过路费与强买）
+      // 可购地：无主可购 / 己方未抵押发 40% 巡视补贴并可免费就地升级（不耗远程额度）
+      if (nodeState.ownerId === null) {
+        return {
+          ...state,
+          phase: 'LANDING_SETTLEMENT',
+          pendingInteraction: {
+            kind: 'TILE_ACTION',
+            playerId,
+            nodeId: nodeState.nodeId,
+            actions: ['BUY', 'SKIP'],
+          },
+        };
+      }
+      if (nodeState.ownerId === playerId && !nodeState.mortgaged) {
+        const subsidy = calculateInspectionSubsidy(state, nodeState.nodeId, config);
+        if (subsidy > 0) {
+          state = withPlayer(state, playerId, (p) => ({
+            ...p,
+            cash: p.cash + subsidy,
+          }));
+          events.push({
+            type: 'inspection:paid',
+            playerId,
+            nodeId: nodeState.nodeId,
+            goldEarned: subsidy,
+          });
+        }
+        const actions: Array<'FREE_UPGRADE' | 'SKIP'> =
+          nodeState.level < 3 ? ['FREE_UPGRADE', 'SKIP'] : ['SKIP'];
+        return {
+          ...state,
+          phase: 'LANDING_SETTLEMENT',
+          pendingInteraction: {
+            kind: 'TILE_ACTION',
+            playerId,
+            nodeId: nodeState.nodeId,
+            actions,
+          },
+        };
+      }
+      if (nodeState.ownerId !== playerId && !nodeState.mortgaged) {
+        const toll = calculateNodeToll(state, nodeState.nodeId, playerId, config);
+        if (toll.total <= 0) {
+          return {
+            ...state,
+            phase: 'LANDING_SETTLEMENT',
+            pendingInteraction: {
+              kind: 'TILE_ACTION',
+              playerId,
+              nodeId: nodeState.nodeId,
+              actions: ['HOSTILE_BUYOUT', 'SKIP'],
+            },
+          };
+        }
+
+        if (player.shieldStacks > 0) {
+          if (player.isHuman && toll.total >= config.balance.humanShieldPromptMinToll) {
+            return {
+              ...state,
+              phase: 'LANDING_SETTLEMENT',
+              pendingInteraction: {
+                kind: 'SHIELD_CHOICE',
+                playerId,
+                nodeId: nodeState.nodeId,
+                rawToll: toll.total,
+                shieldedToll: toll.shieldedTotal,
+              },
+            };
+          }
+          if (!player.isHuman && toll.total >= config.balance.aiShieldAutoMinToll) {
+            return applyEnemyToll(
+              state,
+              playerId,
+              nodeState.nodeId,
+              toll.shieldedTotal,
+              true,
+              config,
+              events,
+            );
+          }
+        }
+
+        return applyEnemyToll(
+          state,
+          playerId,
+          nodeState.nodeId,
+          toll.total,
+          false,
+          config,
+          events,
+        );
+      }
       return {
         ...state,
-        phase: 'LANDING_SETTLEMENT',
-        pendingInteraction: {
-          kind: 'TILE_ACTION',
-          playerId,
-          nodeId: nodeState.nodeId,
-          actions: nodeState.ownerId === null ? ['BUY', 'SKIP'] : ['SKIP'],
-        },
+        phase: 'POST_ROLL_ACTION',
+        pendingInteraction: null,
       };
     }
   }

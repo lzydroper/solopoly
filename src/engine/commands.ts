@@ -29,5 +29,23 @@ export type GameCommand =
       readonly type: 'RESOLVE_MYSTERY_CHOICE';
       readonly choice: MysteryOptionChoice;
     })
+  | (CommandBase & { readonly type: 'BUY_PROPERTY'; readonly nodeId: NodeId })
+  | (CommandBase & {
+      readonly type: 'UPGRADE_PROPERTY';
+      readonly nodeId: NodeId;
+      readonly isRemote: boolean;
+    })
+  | (CommandBase & { readonly type: 'RESOLVE_SHIELD_CHOICE'; readonly useShield: boolean })
+  | (CommandBase & { readonly type: 'HOSTILE_BUYOUT'; readonly nodeId: NodeId })
+  | (CommandBase & { readonly type: 'MORTGAGE_PROPERTY'; readonly nodeId: NodeId })
+  | (CommandBase & { readonly type: 'REDEEM_PROPERTY'; readonly nodeId: NodeId })
+  | (CommandBase & {
+      readonly type: 'RESOLVE_DEBT';
+      readonly sellTimber: number;
+      readonly sellCrystal: number;
+      readonly mortgageNodeIds: readonly NodeId[];
+      readonly declareBankrupt?: boolean;
+    })
+  | (CommandBase & { readonly type: 'RESOLVE_VICTORY_PROMPT'; readonly enterEndless: boolean })
   | (CommandBase & { readonly type: 'SKIP_TILE_ACTION' })
   | (CommandBase & { readonly type: 'END_TURN' });
