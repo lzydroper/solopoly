@@ -171,4 +171,21 @@ describe('src/config, src/ui, and src/renderer unidirectional dependency boundar
       }
     }
   });
+
+  it('keeps src/storage strictly isolated from ui/renderer/state/ai/audio/react/pixi/zustand', () => {
+    const storageDir = resolve(process.cwd(), 'src/storage');
+    const files = collectSourceFiles(storageDir);
+    expect(files.length).toBeGreaterThan(0);
+
+    const storageForbidden: readonly RegExp[] = [
+      /from\s+['"](?:\.\.\/)+(?:ui|renderer|state|ai|audio)(?:\/[^'"]*)?['"]/,
+      /from\s+['"](?:react|react-dom|pixi\.js|zustand)(?:\/[^'"]*)?['"]/,
+    ];
+    for (const file of files) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      for (const pattern of storageForbidden) {
+        expect(pattern.test(code), `${file} matched forbidden pattern ${pattern}`).toBe(false);
+      }
+    }
+  });
 });

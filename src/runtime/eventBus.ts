@@ -49,6 +49,11 @@ export class TypedEventBus<Events extends Record<string, unknown>> {
     };
   }
 
+  hasListeners<K extends keyof Events>(event: K): boolean {
+    const set = this.listeners.get(event);
+    return set !== undefined && set.size > 0;
+  }
+
   emit<K extends keyof Events>(event: K, payload: Events[K]): void {
     const set = this.listeners.get(event);
     if (!set) {

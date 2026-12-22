@@ -50,7 +50,7 @@ export class BoardRenderer {
   private reducedMotion = false;
   private hoverTimer: ReturnType<typeof setTimeout> | null = null;
   private hoverPendingNodeId: NodeId | null = null;
-  private autoFollowPaused = false;
+  private autoFollowPaused = true;
   private lastTrackedActivePlayerId: PlayerId | null = null;
   private destroyed = false;
   private renderScheduled = false;
@@ -72,6 +72,8 @@ export class BoardRenderer {
       this.app?.screen.height ?? 720,
     );
     this.islandTerrainLayer.update(dtSec, effectiveReduced);
+    this.topologyOverlayLayer.update(dtSec, effectiveReduced);
+    this.nodeTileLayer.update(dtSec, effectiveReduced);
     this.tokenLayer.update(dtSec, effectiveReduced);
     this.vfxLayer.update(dtSec, effectiveReduced);
   };
@@ -219,8 +221,10 @@ export class BoardRenderer {
       (next) => {
         if (next.gameState.activePlayerId !== this.lastTrackedActivePlayerId) {
           this.lastTrackedActivePlayerId = next.gameState.activePlayerId;
-          this.autoFollowPaused = false;
-          this.syncCameraUi();
+          // 显式聚焦模式下，仅当玩家当前处于聚焦追踪态时才随回合切换平滑跟进新行动棋子
+          if (!this.autoFollowPaused) {
+            this.focusPlayer(next.gameState.activePlayerId, true);
+          }
         }
         this.scheduleRender();
       },
@@ -289,7 +293,7 @@ export class BoardRenderer {
       },
     );
     this.unsubscribeBusReset = runtimeBus.on('board:reset', () => {
-      this.autoFollowPaused = false;
+      this.autoFollowPaused = true;
       this.tokenLayer.reset();
       this.vfxLayer.clearActiveEffects();
       this.fitAll(false);
@@ -298,9 +302,8 @@ export class BoardRenderer {
   }
 
   fitAll(userInitiated = false): void {
-    if (userInitiated) {
-      this.autoFollowPaused = true;
-    }
+    // 无论开局初始化还是用户点击，全图总览态始终退出棋子聚焦追踪
+    this.autoFollowPaused = true;
     const nodes = useGameStore.getState().config.map.nodes;
     let minX = Infinity;
     let maxX = -Infinity;

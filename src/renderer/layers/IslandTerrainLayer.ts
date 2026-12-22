@@ -1,4 +1,5 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { CAMERA_ZOOM_MAX } from '../../config/constants.ts';
 import { ISLAND_DEFINITIONS } from '../../config/entities.ts';
 import type { MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { BoardTheme } from '../../state/uiStore.ts';
@@ -207,9 +208,12 @@ export class IslandTerrainLayer {
       const titleText = isAstral
         ? `✦ ${ISLAND_DEFINITIONS[islandId].name} ✦`
         : ISLAND_DEFINITIONS[islandId].name;
+      const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      const textResolution = Math.min(4, Math.max(3, Math.ceil(dpr * CAMERA_ZOOM_MAX)));
       const label = new Text({
         text: titleText,
         style: isAstral ? this.astralTitleStyle : this.parchmentTitleStyle,
+        resolution: textResolution,
       });
       label.anchor.set(0.5, 1);
       label.alpha = isAstral ? 0.9 : 0.86;

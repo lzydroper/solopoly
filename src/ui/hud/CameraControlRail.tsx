@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useUiStore } from '../../state/uiStore.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 
@@ -11,7 +12,8 @@ interface CameraControlRailProps {
 
 /**
  * S06 右侧悬浮镜头控制条（DESIGN.md camera-control-rail）：
- * 纵向 5 枚 >= 44×44px 按钮（间距 8px）：聚焦棋子(F，追踪态亮鎏金)、全图总览(M)、放大(+)、缩小(-)、快捷图鉴。
+ * - 桌面端（md+）：纵向 5 枚 >= 44×44px 常驻按钮（聚焦 F / 全图 M / + / - / 图鉴）
+ * - 移动端（< md）：默认折叠为单枚 >= 44×44px 镜头按钮（位于底栏上方右侧，避让顶栏与地图主视野），点击展开
  */
 export function CameraControlRail({
   onFocusActive,
@@ -21,16 +23,16 @@ export function CameraControlRail({
   onOpenCompendium,
 }: CameraControlRailProps) {
   const cameraUi = useUiStore((s) => s.cameraUi);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
 
-  return (
-    <aside
-      aria-label="地图镜头控制"
-      style={{ top: 'calc(var(--safe-top, 0px) + 5rem)' }}
-      className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] z-20 flex flex-col gap-1.5 rounded-xl border border-border-bronze/85 bg-surface-cloud/90 p-1.5 backdrop-blur-md shadow-(--shadow-hud)"
-    >
+  const renderButtons = (collapseAfterTap: boolean) => (
+    <>
       <button
         type="button"
-        onClick={onFocusActive}
+        onClick={() => {
+          onFocusActive();
+          if (collapseAfterTap) setMobileExpanded(false);
+        }}
         aria-pressed={cameraUi.autoFollow}
         title="聚焦当前棋子并开启追踪 (F)"
         className={`atlas-focus-ring flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-md border text-ink-primary transition-colors ${
@@ -45,7 +47,10 @@ export function CameraControlRail({
 
       <button
         type="button"
-        onClick={onFitAll}
+        onClick={() => {
+          onFitAll();
+          if (collapseAfterTap) setMobileExpanded(false);
+        }}
         title="全图总览 (M)"
         className="atlas-focus-ring flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-md border border-border-hairline bg-surface-parchment text-ink-primary transition-colors hover:bg-surface-parchment-alt"
       >
@@ -77,14 +82,59 @@ export function CameraControlRail({
 
       <button
         type="button"
-        onClick={onOpenCompendium}
+        onClick={() => {
+          onOpenCompendium?.();
+          if (collapseAfterTap) setMobileExpanded(false);
+        }}
         aria-label="航海收藏图鉴"
-        title="航海收藏图鉴（Epic 4 完整开放）"
+        title="航海收藏图鉴"
         className="atlas-focus-ring flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-md border border-border-hairline bg-surface-parchment text-ink-primary transition-colors hover:bg-surface-parchment-alt"
       >
         <AtlasIcon id="relic_junction_compass" size={18} />
         <span className="text-[10px] leading-none">图鉴</span>
       </button>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* 桌面端常驻镜头控制条 */}
+      <aside
+        aria-label="地图镜头控制"
+        style={{ top: 'calc(var(--safe-top, 0px) + 5rem)' }}
+        className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] z-20 hidden flex-col gap-1.5 rounded-xl border border-border-bronze/85 bg-surface-cloud/90 p-1.5 backdrop-blur-md shadow-(--shadow-hud) md:flex"
+      >
+        {renderButtons(false)}
+      </aside>
+
+      {/* 移动端折叠镜头按钮（位于底栏上方右侧，不遮挡顶栏与中央地图） */}
+      <aside
+        aria-label="地图镜头控制"
+        style={{ bottom: 'calc(var(--safe-bottom, 0px) + 8.75rem)' }}
+        className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] z-20 flex flex-col items-end gap-1.5 md:hidden"
+      >
+        {mobileExpanded && (
+          <div className="flex flex-col gap-1.5 rounded-xl border border-border-bronze/85 bg-surface-cloud/95 p-1.5 backdrop-blur-md shadow-(--shadow-drawer)">
+            {renderButtons(true)}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setMobileExpanded((prev) => !prev)}
+          aria-expanded={mobileExpanded}
+          aria-label={mobileExpanded ? '收起镜头控制' : '展开镜头控制'}
+          className={`atlas-focus-ring flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-xl border shadow-(--shadow-hud) backdrop-blur-md transition-colors ${
+            mobileExpanded
+              ? 'border-border-bronze bg-primary text-ink-primary'
+              : 'border-border-bronze/85 bg-surface-parchment/95 text-ink-primary hover:bg-surface-parchment-alt'
+          }`}
+        >
+          <AtlasIcon id="relic_junction_compass" size={18} />
+          <span className="text-[10px] leading-none font-semibold">
+            {mobileExpanded ? '收起' : '镜头'}
+          </span>
+        </button>
+      </aside>
+    </>
   );
 }

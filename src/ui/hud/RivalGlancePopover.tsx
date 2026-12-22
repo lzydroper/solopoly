@@ -9,18 +9,16 @@ import { PlayerCrestIcon } from './PlayerCrestIcon.tsx';
 
 interface RivalGlancePopoverProps {
   readonly onFocusPlayer: (playerId: PlayerId) => void;
-  readonly onOpenBattleLog?: () => void;
 }
 
 /**
  * S04 全员局势一览浮层（位于 z-40 顶层，压在右侧镜头条之上绝不被遮挡）：
  * - 包含玩家自己与全部 AI 对手，按存活净现金降序排名（#1..#N），便于横向比对
- * - 底部附带最新 4 条实时战况速览，并支持一键切入完整实时战况日志流
+ * - 紧凑无冗余布局，常规视口一屏尽览免滚动；采用高不透明实底 + contain 隔离合成，避免叠在 60FPS 画布上触发全屏高斯模糊掉帧
  */
-export function RivalGlancePopover({ onFocusPlayer, onOpenBattleLog }: RivalGlancePopoverProps) {
+export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
   const gameState = useGameStore((s) => s.gameState);
   const config = useGameStore((s) => s.config);
-  const battleLogs = useGameStore((s) => s.battleLogs);
   const closePopover = useUiStore((s) => s.closePopover);
 
   const showGoalProgress =
@@ -85,20 +83,18 @@ export function RivalGlancePopover({ onFocusPlayer, onOpenBattleLog }: RivalGlan
     warningThreshold,
   ]);
 
-  const recentLogs = battleLogs.slice(0, 4);
-
   return (
     <section
       role="dialog"
       data-popover-root="true"
       aria-label="全员局势一览"
-      className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.85rem)] top-[calc(var(--safe-top,0px)+4.6rem)] z-40 flex max-h-[calc(100dvh-6.2rem)] w-[min(420px,calc(100vw-var(--safe-right,0px)-1.7rem))] flex-col overflow-hidden rounded-2xl border border-border-bronze bg-surface-cloud/98 backdrop-blur-md shadow-(--shadow-modal)"
+      className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.85rem)] top-[calc(var(--safe-top,0px)+4.6rem)] z-40 flex max-h-[calc(100dvh-6rem)] w-[min(410px,calc(100vw-var(--safe-right,0px)-1.7rem))] flex-col overflow-hidden rounded-2xl border border-border-bronze bg-surface-cloud shadow-(--shadow-modal) [contain:layout_paint]"
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-parchment/90 px-4 py-3">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-parchment px-3.5 py-2.5">
         <div>
           <h2 className="text-title text-ink-primary">全员局势一览</h2>
           <p className="text-caption text-ink-secondary">
-            含己方在内的实时净现金排名 · 点击任意领主聚焦棋子
+            实时净现金排名 · 点击任意领主聚焦棋子
           </p>
         </div>
         <button
@@ -110,8 +106,8 @@ export function RivalGlancePopover({ onFocusPlayer, onOpenBattleLog }: RivalGlan
         </button>
       </div>
 
-      <div className="atlas-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
-        <div className="flex flex-col gap-2">
+      <div className="atlas-scrollbar min-h-0 flex-1 overflow-y-auto p-2.5">
+        <div className="flex flex-col gap-1.5">
           {standings.map(
             ({ player, archetype, landsTotal, landsLv4, pct, barPct, isWarning }, index) => {
               const isActive = gameState.activePlayerId === player.id && !player.bankrupt;
@@ -127,7 +123,7 @@ export function RivalGlancePopover({ onFocusPlayer, onOpenBattleLog }: RivalGlan
                     onFocusPlayer(player.id);
                     closePopover();
                   }}
-                  className={`atlas-focus-ring flex min-h-[56px] w-full flex-col gap-1.5 rounded-xl border p-2.5 text-left transition-colors ${
+                  className={`atlas-focus-ring flex min-h-[44px] w-full flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-colors ${
                     player.bankrupt
                       ? 'cursor-not-allowed border-border-hairline bg-surface-parchment-deep/60 opacity-65'
                       : isHuman
@@ -142,7 +138,7 @@ export function RivalGlancePopover({ onFocusPlayer, onOpenBattleLog }: RivalGlan
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span
-                        className={`font-numeric-badge inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] ${
+                        className={`font-numeric-badge inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ${
                           rank === 1 && !player.bankrupt
                             ? 'bg-primary text-ink-primary'
                             : 'bg-surface-parchment-alt text-ink-secondary'
@@ -150,24 +146,30 @@ export function RivalGlancePopover({ onFocusPlayer, onOpenBattleLog }: RivalGlan
                       >
                         #{rank}
                       </span>
-                      <PlayerCrestIcon playerId={player.id} size={22} />
+                      <PlayerCrestIcon playerId={player.id} size={20} />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate text-label text-ink-primary">
                             {player.name}
                           </span>
                           {isHuman && (
-                            <span className="rounded bg-primary-deep px-1.5 py-0.5 text-[10px] font-semibold text-ink-inverse">
+                            <span className="shrink-0 whitespace-nowrap rounded bg-primary-deep px-1.5 py-0.5 text-[10px] font-semibold text-ink-inverse">
                               你
                             </span>
                           )}
                           {isActive && (
-                            <span className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-ink-primary">
+                            <span className="shrink-0 whitespace-nowrap rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-ink-primary">
                               行动中
                             </span>
                           )}
+                          <span
+                            className={`truncate text-caption text-ink-secondary ${
+                              isHuman ? 'hidden sm:inline' : ''
+                            }`}
+                          >
+                            · {archetype}
+                          </span>
                         </div>
-                        <span className="text-caption text-ink-secondary">{archetype}</span>
                       </div>
                     </div>
 
@@ -176,25 +178,25 @@ export function RivalGlancePopover({ onFocusPlayer, onOpenBattleLog }: RivalGlan
                         {APP_COPY.rivalsBankruptStamp}
                       </span>
                     ) : (
-                      <div className="text-right">
-                        <div
+                      <div className="flex shrink-0 items-baseline gap-1.5 text-right">
+                        <span
                           className={`font-numeric-hud text-sm ${
                             isWarning ? 'text-danger' : 'text-primary-deep'
                           }`}
                         >
                           {player.cash.toLocaleString('en-US')}
-                        </div>
+                        </span>
                         {showGoalProgress && (
-                          <div className="font-numeric-badge text-caption text-ink-secondary">
+                          <span className="font-numeric-badge text-caption text-ink-secondary">
                             {pct}%
-                          </div>
+                          </span>
                         )}
                       </div>
                     )}
                   </div>
 
                   {showGoalProgress && !player.bankrupt && (
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-parchment-deep/80">
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-surface-parchment-deep/80">
                       <div
                         className={`h-full transition-all ${
                           isHuman ? 'bg-success' : isWarning ? 'bg-danger' : 'bg-primary'
@@ -219,39 +221,6 @@ export function RivalGlancePopover({ onFocusPlayer, onOpenBattleLog }: RivalGlan
                 </button>
               );
             },
-          )}
-        </div>
-
-        {/* 底部附带近期实时战况速览（仿原型局势 + 实时战况一体化体验） */}
-        <div className="mt-3 rounded-xl border border-border-hairline bg-surface-parchment/55 p-2.5">
-          <div className="flex items-center justify-between gap-2 pb-1.5">
-            <span className="text-caption font-semibold text-ink-primary">实时战况速览</span>
-            {onOpenBattleLog && (
-              <button
-                type="button"
-                onClick={onOpenBattleLog}
-                className="atlas-focus-ring min-h-[32px] cursor-pointer rounded px-2 text-caption font-semibold text-primary-deep hover:bg-surface-parchment-alt"
-              >
-                全部日志（{battleLogs.length}）→
-              </button>
-            )}
-          </div>
-          {recentLogs.length === 0 ? (
-            <p className="py-1 text-caption text-ink-muted">开局伊始，等待各位领主展开远征…</p>
-          ) : (
-            <ul className="space-y-1">
-              {recentLogs.map((log) => (
-                <li
-                  key={log.id}
-                  className="flex items-start gap-1.5 text-caption leading-snug text-ink-secondary"
-                >
-                  <span className="font-numeric-badge mt-0.5 shrink-0 text-[11px] text-primary-deep">
-                    [R{log.turn}]
-                  </span>
-                  <span className="min-w-0 flex-1 tabular-nums">{log.message}</span>
-                </li>
-              ))}
-            </ul>
           )}
         </div>
       </div>

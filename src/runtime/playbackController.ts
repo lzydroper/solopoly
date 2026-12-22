@@ -37,12 +37,13 @@ function defaultReducedMotion(): boolean {
 
 /**
  * 计算单条领域事件的固定播演时长（ms）。
- * 严格遵循架构决策 D3/N2：无任何倍速或快进因子，reduced-motion 下统一压缩为 120ms。
+ * 严格遵循架构决策 D3/N2：无任何倍速或快进因子；
+ * 无论设备是否开启 reduced-motion，全端（PC / 手机）均保持统一舒缓步进节奏（减少动态仅关闭粒子/弹跳/红闪，绝不加速棋子）。
  */
 export function resolveEventPlaybackDurationMs(
   event: DomainEvent,
   isHumanActor: (playerId: PlayerId) => boolean,
-  reducedMotion: boolean,
+  _reducedMotion: boolean,
 ): number {
   let baseMs = 0;
   switch (event.type) {
@@ -71,10 +72,7 @@ export function resolveEventPlaybackDurationMs(
       break;
   }
 
-  if (baseMs <= 0) {
-    return 0;
-  }
-  return reducedMotion ? FIXED_PLAYBACK_MS.REDUCED_MOTION : baseMs;
+  return baseMs > 0 ? baseMs : 0;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { CAMERA_ZOOM_MAX } from '../../config/constants.ts';
 import type { MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { TargetingState } from '../../state/uiStore.ts';
 import type { NodeId } from '../../types/ids.ts';
@@ -82,8 +83,14 @@ export class VfxLayer {
       this.particles.push({ gfx, active: false, vx: 0, vy: 0, life: 0, maxLife: 0.7 });
     }
 
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const textResolution = Math.min(4, Math.max(3, Math.ceil(dpr * CAMERA_ZOOM_MAX)));
     for (let i = 0; i < MAX_FLOATING_TEXTS; i += 1) {
-      const label = new Text({ text: '', style: this.textStyle.clone() });
+      const label = new Text({
+        text: '',
+        style: this.textStyle.clone(),
+        resolution: textResolution,
+      });
       label.anchor.set(0.5);
       label.visible = false;
       this.floatingTextHost.addChild(label);

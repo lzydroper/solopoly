@@ -109,20 +109,20 @@ export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
       subtitle="点击领地名称可先平滑平移镜头定位，再决定远程升级、Lv.4 进化或抵押赎回。"
       onClose={closeDrawer}
     >
-      {/* 岛屿筛选与排序条 */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
+      {/* 岛屿筛选与排序条（移动端单行横向滚动胶囊，释放下方领地视野） */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="atlas-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:pb-0">
           <button
             type="button"
             onClick={() => setIslandFilter('all')}
             aria-pressed={islandFilter === 'all'}
-            className={`atlas-focus-ring min-h-[44px] cursor-pointer rounded border px-3 text-caption ${
+            className={`atlas-focus-ring shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3 py-1.5 text-caption font-medium transition-colors ${
               islandFilter === 'all'
                 ? 'border-border-bronze bg-primary text-ink-primary'
-                : 'border-border-hairline bg-surface-cloud text-ink-secondary'
+                : 'border-border-hairline bg-surface-cloud text-ink-secondary hover:bg-surface-parchment-alt'
             }`}
           >
-            全部岛屿
+            全部
           </button>
           {(Object.keys(ISLAND_DEFINITIONS) as IslandId[]).map((islandId) => (
             <button
@@ -130,10 +130,10 @@ export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
               type="button"
               onClick={() => setIslandFilter(islandId)}
               aria-pressed={islandFilter === islandId}
-              className={`atlas-focus-ring min-h-[44px] cursor-pointer rounded border px-3 text-caption ${
+              className={`atlas-focus-ring shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3 py-1.5 text-caption font-medium transition-colors ${
                 islandFilter === islandId
                   ? 'border-border-bronze bg-primary text-ink-primary'
-                  : 'border-border-hairline bg-surface-cloud text-ink-secondary'
+                  : 'border-border-hairline bg-surface-cloud text-ink-secondary hover:bg-surface-parchment-alt'
               }`}
             >
               {ISLAND_DEFINITIONS[islandId].name.slice(0, 4)}
@@ -145,7 +145,7 @@ export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
           aria-label="领地排序方式"
           value={sortMode}
           onChange={(e) => setSortMode(e.target.value as SortMode)}
-          className="atlas-focus-ring min-h-[44px] rounded border border-border-bronze bg-surface-cloud px-3 text-caption text-ink-primary"
+          className="atlas-focus-ring h-9 shrink-0 self-end rounded-lg border border-border-bronze bg-surface-cloud px-2.5 text-caption text-ink-primary sm:self-auto"
         >
           <option value="value">按价值排序</option>
           <option value="level">按等级排序</option>

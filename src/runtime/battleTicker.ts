@@ -777,15 +777,26 @@ export function extractBattleLogEntries(
       }
 
       case 'reward:granted': {
-        if (!ev.relicId) break;
         const actor = resolvePlayerName(nextState, ev.playerId);
-        const rName = RELIC_DEFINITIONS[ev.relicId]?.name ?? ev.relicId;
+        const parts: string[] = [];
+        if (ev.itemId) {
+          const itemName = ITEM_DEFINITIONS[ev.itemId]?.name ?? ev.itemId;
+          parts.push(`道具「${itemName}」`);
+        }
+        if (ev.relicId) {
+          const rName = RELIC_DEFINITIONS[ev.relicId]?.name ?? ev.relicId;
+          parts.push(`永久遗物「${rName}」`);
+        }
+        if (ev.gold && ev.gold > 0) parts.push(`+${ev.gold} 金币`);
+        if (ev.timber && ev.timber > 0) parts.push(`+${ev.timber} 建材`);
+        if (ev.crystal && ev.crystal > 0) parts.push(`+${ev.crystal} 秘晶`);
+        if (parts.length === 0) break;
         logs.push({
-          id: makeId(`ev${i}_relic`),
+          id: makeId(`ev${i}_reward`),
           turn,
           tone: 'success',
-          major: false,
-          message: `${actor} 发掘永久遗物「${rName}」`,
+          major: Boolean(ev.relicId),
+          message: `${actor} 获得 ${parts.join('、')}`,
           actorId: ev.playerId,
           focusNodeId: nextState.players[ev.playerId]?.position,
         });

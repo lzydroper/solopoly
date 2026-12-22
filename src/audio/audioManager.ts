@@ -3,6 +3,7 @@ import type { SfxId } from '../types/ids.ts';
 import { SfxSynth } from './sfxSynth.ts';
 
 export type BgmOrderMode = 'sequential' | 'shuffle';
+export type HtmlAudioEventType = 'ended' | 'error' | 'playing' | 'pause' | 'waiting';
 
 export interface HtmlAudioLike {
   src: string;
@@ -10,10 +11,12 @@ export interface HtmlAudioLike {
   volume: number;
   muted: boolean;
   loop: boolean;
+  readonly paused?: boolean;
+  readonly readyState?: number;
   play: () => Promise<void>;
   pause: () => void;
-  addEventListener: (type: 'ended' | 'error', listener: () => void) => void;
-  removeEventListener: (type: 'ended' | 'error', listener: () => void) => void;
+  addEventListener: (type: HtmlAudioEventType, listener: () => void) => void;
+  removeEventListener: (type: HtmlAudioEventType, listener: () => void) => void;
 }
 
 export interface AudioManagerOptions {
@@ -31,6 +34,7 @@ export interface AudioSnapshot {
   readonly orderMode: BgmOrderMode;
   readonly currentTrack: BgmTrack | null;
   readonly isBgmPlaying: boolean;
+  readonly isBgmLoading: boolean;
   readonly autoplayBlocked: boolean;
 }
 
@@ -63,6 +67,7 @@ export class AudioManager {
   private muted = false;
   private bgmPaused = false;
   private isBgmPlaying = false;
+  private isBgmLoading = false;
   private autoplayBlocked = false;
   private gestureUnlocked = false;
   private listenersAttached = false;
@@ -77,10 +82,46 @@ export class AudioManager {
 
   private readonly onTrackError = (): void => {
     this.isBgmPlaying = false;
+    this.isBgmLoading = false;
     this.emitChange();
   };
 
-  private readonly onFirstGesture = (): void => {
+  private readonly onTrackPlaying = (): void => {
+    if (this.disposed) return;
+    this.isBgmPlaying = true;
+    this.isBgmLoading = false;
+    this.autoplayBlocked = false;
+    this.gestureUnlocked = true;
+    this.detachGestureUnlockListeners();
+    this.emitChange();
+  };
+
+  private readonly onTrackWaiting = (): void => {
+    if (this.disposed || this.bgmPaused || this.muted) return;
+    if (!this.isBgmLoading) {
+      this.isBgmLoading = true;
+      this.emitChange();
+    }
+  };
+
+  private readonly onTrackPause = (): void => {
+    if (this.disposed) return;
+    if (this.isBgmPlaying || this.isBgmLoading) {
+      this.isBgmPlaying = false;
+      this.isBgmLoading = false;
+      this.emitChange();
+    }
+  };
+
+  private readonly onFirstGesture = (ev: Event): void => {
+    // 点击标注 data-audio-ignore-unlock 的「设置」按钮本身不抢跑起播，便于玩家在设置面板看到真实待播状态
+    if (
+      typeof Element !== 'undefined' &&
+      ev.target instanceof Element &&
+      ev.target.closest('[data-audio-ignore-unlock="true"]') !== null
+    ) {
+      return;
+    }
     this.unlockWithUserGesture();
   };
 
@@ -96,18 +137,23 @@ export class AudioManager {
   attachBrowserListeners(): void {
     if (this.listenersAttached || this.disposed) return;
     this.listenersAttached = true;
-    // 不监听 visibilitychange 暂停，允许背景音乐在切后台/切标签页时继续播放
+    // 不监听 visibilitychange 暂停，允许背景音乐在切后台/切标签页时继续播放；
+    // 使用可重试的 click/keydown 监听直至真正解锁成功，避免单次无效手势后锁死
     if (typeof window !== 'undefined' && !this.gestureUnlocked) {
-      window.addEventListener('pointerdown', this.onFirstGesture, { once: true, passive: true });
-      window.addEventListener('keydown', this.onFirstGesture, { once: true, passive: true });
+      window.addEventListener('click', this.onFirstGesture, { passive: true });
+      window.addEventListener('keydown', this.onFirstGesture, { passive: true });
     }
   }
 
   detachBrowserListeners(): void {
+    this.detachGestureUnlockListeners();
+  }
+
+  private detachGestureUnlockListeners(): void {
     if (!this.listenersAttached) return;
     this.listenersAttached = false;
     if (typeof window !== 'undefined') {
-      window.removeEventListener('pointerdown', this.onFirstGesture);
+      window.removeEventListener('click', this.onFirstGesture);
       window.removeEventListener('keydown', this.onFirstGesture);
     }
   }
@@ -117,11 +163,14 @@ export class AudioManager {
     this.sfx.unlock();
     if (
       !this.bgmPaused &&
+      !this.isBgmLoading &&
       (this.autoplayBlocked || !this.isBgmPlaying) &&
       !this.muted &&
       this.bgmVolume > 0
     ) {
       void this.playCurrentBgm();
+    } else if (this.bgmPaused || this.muted || this.isBgmPlaying) {
+      this.detachGestureUnlockListeners();
     }
   }
 
@@ -142,6 +191,7 @@ export class AudioManager {
       orderMode: this.orderMode,
       currentTrack: this.playlist[this.currentIndex] ?? null,
       isBgmPlaying: this.isBgmPlaying,
+      isBgmLoading: this.isBgmLoading,
       autoplayBlocked: this.autoplayBlocked,
     };
   }
@@ -252,6 +302,8 @@ export class AudioManager {
     el.muted = this.muted;
     el.volume = this.bgmVolume;
     const gen = ++this.playGeneration;
+    this.isBgmLoading = true;
+    this.emitChange();
     try {
       await el.play();
       if (
@@ -262,23 +314,34 @@ export class AudioManager {
         this.bgmVolume <= 0
       ) {
         el.pause();
+        this.isBgmLoading = false;
+        this.isBgmPlaying = false;
+        this.emitChange();
         return;
       }
-      this.isBgmPlaying = true;
+      const actuallyPlaying = typeof el.paused === 'boolean' ? !el.paused : true;
+      this.isBgmPlaying = actuallyPlaying;
+      this.isBgmLoading = !actuallyPlaying && (el.readyState ?? 4) < 3;
       this.autoplayBlocked = false;
+      if (actuallyPlaying) {
+        this.gestureUnlocked = true;
+        this.detachGestureUnlockListeners();
+      }
     } catch (error) {
       if (gen !== this.playGeneration || this.disposed) {
         return;
       }
+      this.isBgmLoading = false;
       const isAbort =
         typeof error === 'object' &&
         error !== null &&
         'name' in error &&
         (error as { name?: string }).name === 'AbortError';
       if (isAbort) {
+        this.emitChange();
         return;
       }
-      // 浏览器拦截自动播放：静默降级为纯 SFX，等待首次用户手势恢复
+      // 浏览器拦截自动播放：静默降级为纯 SFX，等待用户真实交互手势后平滑开启
       this.isBgmPlaying = false;
       this.autoplayBlocked = true;
     }
@@ -302,7 +365,7 @@ export class AudioManager {
   }
 
   toggleBgmPause(): boolean {
-    if (this.bgmPaused || !this.isBgmPlaying) {
+    if (this.bgmPaused || (!this.isBgmPlaying && !this.isBgmLoading)) {
       this.resumeBgm();
     } else {
       this.pauseBgm();
@@ -318,8 +381,13 @@ export class AudioManager {
       this.audio.pause();
       this.audio.removeEventListener('ended', this.onTrackEnded);
       this.audio.removeEventListener('error', this.onTrackError);
+      this.audio.removeEventListener('playing', this.onTrackPlaying);
+      this.audio.removeEventListener('pause', this.onTrackPause);
+      this.audio.removeEventListener('waiting', this.onTrackWaiting);
       this.audio = null;
     }
+    this.isBgmPlaying = false;
+    this.isBgmLoading = false;
     this.sfx.dispose();
     this.listeners.clear();
   }
@@ -330,6 +398,7 @@ export class AudioManager {
       this.audio.pause();
     }
     this.isBgmPlaying = false;
+    this.isBgmLoading = false;
   }
 
   private ensureAudio(): HtmlAudioLike | null {
@@ -344,6 +413,9 @@ export class AudioManager {
     el.loop = false;
     el.addEventListener('ended', this.onTrackEnded);
     el.addEventListener('error', this.onTrackError);
+    el.addEventListener('playing', this.onTrackPlaying);
+    el.addEventListener('pause', this.onTrackPause);
+    el.addEventListener('waiting', this.onTrackWaiting);
     this.audio = el;
     return el;
   }

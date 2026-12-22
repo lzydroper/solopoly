@@ -3,6 +3,7 @@ import { subscribeWithSelector } from 'zustand/middleware';
 import { decideAiCommand } from '../ai/agent.ts';
 import { DEFAULT_AI_COUNT, selectAiProfiles } from '../config/aiProfiles.ts';
 import { DEFAULT_BALANCE_CONFIG } from '../config/balance.ts';
+import { ITEM_DEFINITIONS, RELIC_DEFINITIONS } from '../config/entities.ts';
 import { ARCHIPELAGO_V2_MAP } from '../config/mapArchipelagoV2.ts';
 import type { GameCommand } from '../engine/commands.ts';
 import type { DomainEvent } from '../engine/events.ts';
@@ -24,6 +25,7 @@ import {
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { EventPlaybackController } from '../runtime/playbackController.ts';
 import { LocalSessionTransport } from '../runtime/transport.ts';
+import { gamePersistence } from '../storage/persistence.ts';
 import type { NodeId, PlayerId } from '../types/ids.ts';
 import { err, ok, type GameError, type Result } from '../types/result.ts';
 import { useUiStore } from './uiStore.ts';
@@ -43,7 +45,7 @@ const DEFAULT_OPTIONS: GameOptions = {
   cashGoal: 15000,
 };
 
-const AI_COMMAND_BREATHER_MS = 40;
+const AI_COMMAND_BREATHER_MS = 120;
 const MAX_AI_STEPS_PER_TURN = 32;
 
 export type ClientGameCommand = GameCommand extends infer C
@@ -67,14 +69,18 @@ export interface GameStoreState {
   readonly dispatchCommand: (command: ClientGameCommand) => Result<void, GameError>;
   readonly selectNode: (nodeId: NodeId | null) => void;
   readonly startNewGame: (options?: Partial<GameOptions>) => void;
+  readonly hydrateSavedRun: (savedState: GameState) => void;
+  readonly resumeActiveTurn: () => void;
+  readonly clearSavedRun: () => void;
   readonly cancelRuntime: () => void;
   readonly clearError: () => void;
 }
 
-function buildInitialSeqs(order: readonly PlayerId[]): Record<PlayerId, number> {
+function buildSeqsFromGameState(state: GameState): Record<PlayerId, number> {
   const seqs: Record<PlayerId, number> = {};
-  for (const id of order) {
-    seqs[id] = 1;
+  for (const id of state.playerOrder) {
+    const lastSeq = state.lastSeqByPlayer[id] ?? 0;
+    seqs[id] = Math.max(1, lastSeq + 1);
   }
   return seqs;
 }
@@ -128,7 +134,31 @@ function cancelAllRuntimeWork(): void {
   }
 }
 
-const initialGameState = createInitialGameState(DEFAULT_OPTIONS, DEFAULT_GAME_CONFIG);
+function resolveInitialGameState(): GameState {
+  const loaded = gamePersistence.loadActiveRun();
+  if (loaded.ok && loaded.value !== null) {
+    return loaded.value.state;
+  }
+  return createInitialGameState(DEFAULT_OPTIONS, DEFAULT_GAME_CONFIG);
+}
+
+const initialGameState = resolveInitialGameState();
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  const flushOnUnload = (): void => {
+    gamePersistence.flushPendingActiveRunSave();
+  };
+  window.addEventListener('pagehide', flushOnUnload);
+  window.addEventListener('beforeunload', flushOnUnload);
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      gamePersistence.flushPendingActiveRunSave();
+    }
+  });
+}
 
 export const useGameStore = create<GameStoreState>()(
   subscribeWithSelector((set, get) => {
@@ -230,6 +260,7 @@ export const useGameStore = create<GameStoreState>()(
         battleLogs: nextLogs,
         warnedAiIds: nextWarnedAiIds,
       }));
+      gamePersistence.scheduleActiveRunSave(nextState);
 
       playbackController.enqueue(events, {
         isHumanActor: (pid) =>
@@ -314,6 +345,51 @@ export const useGameStore = create<GameStoreState>()(
           } else if (ev.type === 'property:evolved') {
             runtimeBus.emit('audio:playSfx', { sfxId: 'fortress_horn' });
             runtimeBus.emit('vfx:burst', { nodeId: ev.nodeId, colorHex: 0x6b3fa0, count: 20 });
+          } else if (ev.type === 'reward:granted') {
+            const pos =
+              get().visualTokenOverrides[ev.playerId] ?? nextState.players[ev.playerId]?.position;
+            const isHuman = nextState.players[ev.playerId]?.isHuman === true;
+            const parts: string[] = [];
+            if (ev.itemId) {
+              const itemName = ITEM_DEFINITIONS[ev.itemId]?.name ?? ev.itemId;
+              parts.push(`道具【${itemName}】`);
+            }
+            if (ev.relicId) {
+              const relicName = RELIC_DEFINITIONS[ev.relicId]?.name ?? ev.relicId;
+              parts.push(`永久遗物【${relicName}】`);
+            }
+            if (ev.gold && ev.gold > 0) parts.push(`+${ev.gold} 金币`);
+            if (ev.timber && ev.timber > 0) parts.push(`+${ev.timber} 建材`);
+            if (ev.crystal && ev.crystal > 0) parts.push(`+${ev.crystal} 秘晶`);
+
+            if (parts.length > 0) {
+              runtimeBus.emit('audio:playSfx', {
+                sfxId: ev.relicId ? 'coin_cascade' : 'wax_stamp',
+              });
+              if (pos) {
+                runtimeBus.emit('vfx:burst', {
+                  nodeId: pos,
+                  colorHex: ev.relicId ? 0xb98ff5 : 0x45c98e,
+                  count: ev.relicId ? 20 : 12,
+                });
+                const shortLabel = ev.itemId
+                  ? `+${ITEM_DEFINITIONS[ev.itemId]?.name ?? ev.itemId}`
+                  : ev.relicId
+                    ? `+${RELIC_DEFINITIONS[ev.relicId]?.name ?? ev.relicId}`
+                    : parts[0]!;
+                runtimeBus.emit('vfx:floatingText', {
+                  nodeId: pos,
+                  text: shortLabel,
+                  tone: ev.relicId ? 'gold' : 'success',
+                });
+              }
+              if (isHuman) {
+                runtimeBus.emit('ui:showToast', {
+                  message: `收获：${parts.join('、')}`,
+                  tone: 'success',
+                });
+              }
+            }
           }
         },
         onComplete: () => {
@@ -337,7 +413,7 @@ export const useGameStore = create<GameStoreState>()(
       selectedNodeId: null,
       lastEvents: [],
       lastError: null,
-      nextClientSeq: buildInitialSeqs(initialGameState.playerOrder),
+      nextClientSeq: buildSeqsFromGameState(initialGameState),
       isPlaybackBusy: false,
       visualTokenOverrides: {},
       tickerEntries: [],
@@ -377,7 +453,26 @@ export const useGameStore = create<GameStoreState>()(
           selectedNodeId: null,
           lastEvents: [],
           lastError: null,
-          nextClientSeq: buildInitialSeqs(nextGame.playerOrder),
+          nextClientSeq: buildSeqsFromGameState(nextGame),
+          isPlaybackBusy: false,
+          visualTokenOverrides: {},
+          tickerEntries: [],
+          battleLogs: [],
+          warnedAiIds: [],
+        });
+        gamePersistence.scheduleActiveRunSave(nextGame);
+        runtimeBus.emit('board:reset', {});
+      },
+
+      hydrateSavedRun: (savedState) => {
+        cancelAllRuntimeWork();
+        const gen = sessionGeneration;
+        set({
+          gameState: savedState,
+          selectedNodeId: null,
+          lastEvents: [],
+          lastError: null,
+          nextClientSeq: buildSeqsFromGameState(savedState),
           isPlaybackBusy: false,
           visualTokenOverrides: {},
           tickerEntries: [],
@@ -385,6 +480,19 @@ export const useGameStore = create<GameStoreState>()(
           warnedAiIds: [],
         });
         runtimeBus.emit('board:reset', {});
+        scheduleNextAiStep(gen);
+      },
+
+      resumeActiveTurn: () => {
+        const current = get();
+        if (current.isPlaybackBusy || aiStepTimer !== null) {
+          return;
+        }
+        scheduleNextAiStep(sessionGeneration);
+      },
+
+      clearSavedRun: () => {
+        gamePersistence.clearActiveRun();
       },
 
       cancelRuntime: () => {

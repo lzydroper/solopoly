@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
+import { STORAGE_KEYS } from '../../src/config/constants.ts';
+import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
+import { createInitialGameState, type GameConfig } from '../../src/engine/state.ts';
+import { createPersistenceManager, type StorageLike } from '../../src/storage/persistence.ts';
+import {
+  buildNewGameOptions,
+  CASH_GOAL_PRESETS,
+  clampAiCount,
+  DEFAULT_LOBBY_DRAFT,
+  formatVictoryModeBadge,
+  getSelectedAiProfileDefs,
+  normalizeHumanName,
+  PRESSURE_MODE_OPTIONS,
+  resolveLobbyResumeCard,
+  VICTORY_MODE_OPTIONS,
+} from '../../src/ui/lobby/lobbyModel.ts';
+
+const TEST_CONFIG: GameConfig = {
+  map: ARCHIPELAGO_V2_MAP,
+  balance: DEFAULT_BALANCE_CONFIG,
+};
+
+class InMemoryStorage implements StorageLike {
+  readonly map = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.map.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.map.set(key, value);
+  }
+  removeItem(key: string): void {
+    this.map.delete(key);
+  }
+}
+
+describe('Story 4.2 — S01 开局航海日志大厅数据模型与续玩卡决策', () => {
+  it('默认新局表单严格预填：领主、4 位 AI、标准双轨 15,000、标准硬核档', () => {
+    expect(DEFAULT_LOBBY_DRAFT).toEqual({
+      humanName: '领主',
+      aiCount: 4,
+      victoryMode: 'dual',
+      cashGoal: 15000,
+      pressureMode: 'standard',
+    });
+    expect(CASH_GOAL_PRESETS).toEqual([10000, 15000, 25000]);
+    expect(VICTORY_MODE_OPTIONS.map((o) => o.id)).toEqual(['dual', 'elimination', 'sandbox']);
+    expect(PRESSURE_MODE_OPTIONS.map((o) => o.id)).toEqual(['standard', 'relaxed']);
+  });
+
+  it('昵称归一化与 AI 人数 1–5 边界钳制正确生效', () => {
+    expect(normalizeHumanName('   ')).toBe('领主');
+    expect(normalizeHumanName('  云海   船长  ')).toBe('云海 船长');
+    expect(normalizeHumanName('这是一个非常非常长的浮空领主称号测试')).toHaveLength(12);
+
+    expect(clampAiCount(0)).toBe(1);
+    expect(clampAiCount(-3)).toBe(1);
+    expect(clampAiCount(3)).toBe(3);
+    expect(clampAiCount(9)).toBe(5);
+    expect(clampAiCount(Number.NaN)).toBe(4);
+
+    expect(getSelectedAiProfileDefs(1)).toHaveLength(1);
+    expect(getSelectedAiProfileDefs(5)).toHaveLength(5);
+  });
+
+  it('buildNewGameOptions 正确生成全项自定义配置并与引擎开局无缝衔接', () => {
+    const dualOpts = buildNewGameOptions(
+      {
+        humanName: '林舟',
+        aiCount: 5,
+        victoryMode: 'dual',
+        cashGoal: 25000,
+        pressureMode: 'relaxed',
+      },
+      'seed-dual',
+    );
+    const dualState = createInitialGameState(dualOpts, TEST_CONFIG);
+    expect(dualState.players.human?.name).toBe('林舟');
+    expect(dualState.playerOrder).toHaveLength(6); // 1 人类 + 5 AI
+    expect(dualState.options.victoryMode).toBe('dual');
+    expect(dualState.options.cashGoal).toBe(25000);
+    expect(dualState.options.pressureMode).toBe('relaxed');
+    expect(dualState.options.endlessMode).toBe(false);
+
+    const sandboxOpts = buildNewGameOptions(
+      {
+        humanName: '',
+        aiCount: 2,
+        victoryMode: 'sandbox',
+        cashGoal: 10000,
+        pressureMode: 'standard',
+      },
+      'seed-sandbox',
+    );
+    const sandboxState = createInitialGameState(sandboxOpts, TEST_CONFIG);
+    expect(sandboxState.players.human?.name).toBe('领主');
+    expect(sandboxState.playerOrder).toHaveLength(3);
+    expect(sandboxState.options.victoryMode).toBe('sandbox');
+    expect(sandboxState.options.endlessMode).toBe(true);
+  });
+
+  it('resolveLobbyResumeCard 按无存档/有效存档/坏档准确控制续玩卡显隐与摘要直显', () => {
+    const storage = new InMemoryStorage();
+    const notices: string[] = [];
+    const persistence = createPersistenceManager({
+      storage,
+      onNotice: (n) => notices.push(n.message),
+    });
+
+    // 1. 冷启动无存档：隐藏续玩卡
+    expect(resolveLobbyResumeCard(persistence)).toEqual({
+      hasResume: false,
+      summary: null,
+      corruptedDetected: false,
+    });
+
+    // 2. 存在有效存档：置顶展示回合数、净现金、印章数与存活 AI 数
+    const base = createInitialGameState(buildNewGameOptions(DEFAULT_LOBBY_DRAFT, 's1'), TEST_CONFIG);
+    const saved = {
+      ...base,
+      turn: 14,
+      players: {
+        ...base.players,
+        human: {
+          ...base.players.human!,
+          name: '苏晚',
+          cash: 2340,
+          stamps: ['glacier', 'lava', 'peak'] as const,
+        },
+        [base.playerOrder[1]!]: {
+          ...base.players[base.playerOrder[1]!]!,
+          bankrupt: true,
+        },
+      },
+    };
+    persistence.saveActiveRun(saved);
+
+    const resume = resolveLobbyResumeCard(persistence);
+    expect(resume.hasResume).toBe(true);
+    expect(resume.corruptedDetected).toBe(false);
+    expect(resume.summary?.turn).toBe(14);
+    expect(resume.summary?.humanName).toBe('苏晚');
+    expect(resume.summary?.humanCash).toBe(2340);
+    expect(resume.summary?.stampsCount).toBe(3);
+    expect(resume.summary?.aliveAiCount).toBe(3);
+    expect(resume.summary?.totalAiCount).toBe(4);
+    expect(formatVictoryModeBadge(resume.summary!)).toBe('标准双轨 · 15,000 金');
+
+    // 3. 存档损坏：清理主键并隐藏续玩卡回退新局表单
+    storage.map.set(STORAGE_KEYS.ACTIVE_RUN, '{broken_json');
+    const corrupted = resolveLobbyResumeCard(persistence);
+    expect(corrupted).toEqual({
+      hasResume: false,
+      summary: null,
+      corruptedDetected: true,
+    });
+    expect(storage.map.has(STORAGE_KEYS.ACTIVE_RUN)).toBe(false);
+    expect(notices.length).toBeGreaterThanOrEqual(1);
+  });
+});

@@ -7,6 +7,7 @@ import type { BridgeId, ItemId, NodeId } from '../types/ids.ts';
 export type DrawerId = 'items' | 'market' | 'estates' | 'talents';
 export type PopoverId = 'rivals' | 'ticker';
 export type BoardTheme = 'astral' | 'parchment';
+export type AppScreen = 'lobby' | 'game';
 
 export interface TargetingState {
   readonly itemId: ItemId;
@@ -39,10 +40,11 @@ const DEFAULT_CAMERA_UI: CameraUiState = {
   zoom: 0.72,
   canZoomIn: true,
   canZoomOut: true,
-  autoFollow: true,
+  autoFollow: false,
 };
 
 interface UiStoreState {
+  readonly activeScreen: AppScreen;
   readonly activeDrawer: DrawerId | null;
   readonly activePopover: PopoverId | null;
   readonly targetingState: TargetingState | null;
@@ -52,6 +54,8 @@ interface UiStoreState {
   readonly cameraUi: CameraUiState;
   readonly reducedMotionOverride: boolean | null;
   readonly boardTheme: BoardTheme;
+  readonly enterGame: () => void;
+  readonly returnToLobby: () => void;
   readonly openDrawer: (drawer: DrawerId) => void;
   readonly closeDrawer: () => void;
   readonly toggleDrawer: (drawer: DrawerId) => void;
@@ -76,6 +80,7 @@ interface UiStoreState {
  */
 export const useUiStore = create<UiStoreState>()(
   subscribeWithSelector((set) => ({
+    activeScreen: 'lobby',
     activeDrawer: null,
     activePopover: null,
     targetingState: null,
@@ -85,6 +90,26 @@ export const useUiStore = create<UiStoreState>()(
     cameraUi: DEFAULT_CAMERA_UI,
     reducedMotionOverride: null,
     boardTheme: 'astral',
+    enterGame: () =>
+      set({
+        activeScreen: 'game',
+        activeDrawer: null,
+        activePopover: null,
+        targetingState: null,
+        hoveredNode: null,
+        bridgePreview: null,
+        hoveredJunctionOptionIndex: null,
+      }),
+    returnToLobby: () =>
+      set({
+        activeScreen: 'lobby',
+        activeDrawer: null,
+        activePopover: null,
+        targetingState: null,
+        hoveredNode: null,
+        bridgePreview: null,
+        hoveredJunctionOptionIndex: null,
+      }),
     openDrawer: (drawer) => {
       runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
       set({ activeDrawer: drawer, activePopover: null, targetingState: null, bridgePreview: null });

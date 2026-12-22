@@ -148,14 +148,17 @@ describe('Story 2.5 EventPlaybackController (D3 fixed cadence, no speed/fast-for
       'turn:ended:0',
     ]);
 
-    // Reduced motion compresses every timed event to 120ms while zero-duration events stay 0
+    // Reduced motion preserves unified cadence across PC & mobile (no artificial speedup) while zero-duration events stay 0
     reduced = true;
     expect(
       resolveEventPlaybackDurationMs(events[0]!, (p) => p === 'human', true),
-    ).toBe(FIXED_PLAYBACK_MS.REDUCED_MOTION);
+    ).toBe(FIXED_PLAYBACK_MS.DICE_ROLL);
+    expect(
+      resolveEventPlaybackDurationMs(events[2]!, (p) => p === 'human', true),
+    ).toBe(FIXED_PLAYBACK_MS.AI_STEP);
     expect(
       resolveEventPlaybackDurationMs(events[4]!, (p) => p === 'human', true),
-    ).toBe(FIXED_PLAYBACK_MS.REDUCED_MOTION);
+    ).toBe(FIXED_PLAYBACK_MS.BRIDGE_TOGGLE);
     expect(
       resolveEventPlaybackDurationMs(events[5]!, (p) => p === 'human', true),
     ).toBe(0);

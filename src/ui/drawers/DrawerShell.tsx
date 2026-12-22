@@ -30,19 +30,23 @@ export function DrawerShell({
   const [dragStartY, setDragStartY] = useState<number | null>(null);
 
   const heightClass = tall
-    ? 'h-[min(74vh,640px)]'
+    ? 'max-h-[72dvh] md:h-[min(74vh,640px)]'
     : compact
-      ? 'h-auto max-h-[min(56vh,420px)]'
-      : 'atlas-drawer-height';
+      ? 'h-auto max-h-[min(64dvh,460px)] md:max-h-[min(56vh,420px)]'
+      : 'max-h-[68dvh] md:atlas-drawer-height';
 
   return (
     <aside
       role="dialog"
       aria-label={ariaLabel}
-      className={`safe-pad-bottom fixed inset-x-0 bottom-20 z-30 mx-auto flex w-[calc(100%-1.5rem)] max-w-4xl flex-col overflow-hidden rounded-2xl border border-border-bronze/90 bg-surface-parchment/96 backdrop-blur-md shadow-(--shadow-drawer) isolate [backface-visibility:hidden] [transform:translateZ(0)] ${heightClass}`}
+      className={`safe-pad-bottom fixed inset-x-0 bottom-0 z-30 mx-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border-t border-border-bronze/90 bg-surface-parchment/96 backdrop-blur-md shadow-(--shadow-drawer) isolate [backface-visibility:hidden] [transform:translateZ(0)] md:bottom-20 md:w-[calc(100%-1.5rem)] md:rounded-2xl md:border ${heightClass}`}
     >
+      {/* 移动端底部滑出抓手条 */}
+      <div aria-hidden="true" className="flex justify-center pt-2 pb-0.5 md:hidden">
+        <span className="h-1 w-10 rounded-full bg-border-bronze/60" />
+      </div>
       <div
-        className="flex shrink-0 touch-none items-center justify-between gap-3 border-b border-border-hairline/80 bg-surface-parchment/95 px-5 py-3"
+        className="flex shrink-0 touch-none items-center justify-between gap-3 border-b border-border-hairline/80 bg-surface-parchment/95 px-4 py-2.5 md:px-5 md:py-3"
         onPointerDown={(event) => {
           if (event.pointerType !== 'mouse') {
             event.currentTarget.setPointerCapture(event.pointerId);

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { AudioManager, type HtmlAudioLike } from '../../src/audio/audioManager.ts';
+import { AudioManager, type HtmlAudioEventType, type HtmlAudioLike } from '../../src/audio/audioManager.ts';
 import { BGM_PLAYLIST } from '../../src/config/bgmPlaylist.ts';
 import {
   computeParticleBudget,
@@ -9,11 +9,15 @@ import {
   MOBILE_PARTICLE_BUDGET,
 } from '../../src/renderer/layers/VfxLayer.ts';
 
-function createMockAudio(options?: { blockPlay?: boolean }) {
+function createMockAudio(options?: { blockPlay?: boolean; trackPausedProp?: boolean }) {
   let blocked = options?.blockPlay ?? false;
-  const listeners: Record<'ended' | 'error', Set<() => void>> = {
+  let pausedState = true;
+  const listeners: Record<HtmlAudioEventType, Set<() => void>> = {
     ended: new Set(),
     error: new Set(),
+    playing: new Set(),
+    pause: new Set(),
+    waiting: new Set(),
   };
   const el: HtmlAudioLike = {
     src: '',
@@ -25,8 +29,11 @@ function createMockAudio(options?: { blockPlay?: boolean }) {
       if (blocked) {
         throw new Error('NotAllowedError');
       }
+      pausedState = false;
     }),
-    pause: vi.fn(),
+    pause: vi.fn(() => {
+      pausedState = true;
+    }),
     addEventListener: (type, fn) => {
       listeners[type].add(fn);
     },
@@ -34,6 +41,16 @@ function createMockAudio(options?: { blockPlay?: boolean }) {
       listeners[type].delete(fn);
     },
   };
+  if (options?.trackPausedProp) {
+    Object.defineProperty(el, 'paused', {
+      configurable: true,
+      get: () => pausedState,
+    });
+    Object.defineProperty(el, 'readyState', {
+      configurable: true,
+      get: () => 4,
+    });
+  }
   return {
     el,
     setBlocked: (v: boolean) => {
@@ -41,6 +58,14 @@ function createMockAudio(options?: { blockPlay?: boolean }) {
     },
     triggerEnded: () => {
       for (const fn of listeners.ended) fn();
+    },
+    triggerPause: () => {
+      pausedState = true;
+      for (const fn of listeners.pause) fn();
+    },
+    triggerPlaying: () => {
+      pausedState = false;
+      for (const fn of listeners.playing) fn();
     },
   };
 }
@@ -205,6 +230,31 @@ describe('Story 3.4 dual-channel AudioManager & VFX particle budget', () => {
     expect(mgr.getSnapshot().bgmPaused).toBe(false);
     expect(mgr.getSnapshot().isBgmPlaying).toBe(true);
 
+    mgr.dispose();
+  });
+
+  it('syncs isBgmPlaying & isBgmLoading truthfully with native HTMLAudio pause/playing events', async () => {
+    const mock = createMockAudio({ trackPausedProp: true });
+    const mgr = new AudioManager({
+      playlist: BGM_PLAYLIST,
+      createAudioElement: () => mock.el,
+    });
+
+    // 初始未播时绝不虚报播放中
+    expect(mgr.getSnapshot().isBgmPlaying).toBe(false);
+    expect(mgr.getSnapshot().isBgmLoading).toBe(false);
+
+    await mgr.playCurrentBgm();
+    expect(mgr.getSnapshot().isBgmPlaying).toBe(true);
+    expect(mgr.getSnapshot().isBgmLoading).toBe(false);
+
+    // 外部（如系统媒体键/蓝牙断开）触发 <audio> pause 事件时立即同步为非播放态
+    mock.triggerPause();
+    expect(mgr.getSnapshot().isBgmPlaying).toBe(false);
+
+    // 外部恢复 playing 事件时同步回到播放中
+    mock.triggerPlaying();
+    expect(mgr.getSnapshot().isBgmPlaying).toBe(true);
     mgr.dispose();
   });
 

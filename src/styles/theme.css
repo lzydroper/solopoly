@@ -136,15 +136,6 @@
     --shadow-modal: 0 22px 54px rgba(2, 6, 18, 0.78);
   }
 
-  /* 暗色主题下鎏金底按钮/徽章一律保持深棕墨字以确保 WCAG AA+ 清晰度 */
-  :root[data-theme="astral"] .bg-primary {
-    color: #1C1308;
-  }
-
-  :root[data-theme="astral"] .bg-danger {
-    color: #FFFDF7;
-  }
-
   html,
   body,
   #root {
@@ -310,4 +301,17 @@
       padding-bottom: 0.25rem;
     }
   }
+}
+
+/* 暗色星海主题下：亮底色按钮/徽章位于 @layer 之外，确保优先级高于 @layer utilities 的 text-ink-*，守住 WCAG AA+ 对比度（排除 disabled 态） */
+:root[data-theme="astral"] :is(.bg-primary, .bg-primary-deep, .bg-warning, .bg-success):not(:disabled) {
+  color: #1C1308;
+}
+
+:root[data-theme="astral"] .hover\:bg-primary:not(:disabled):hover {
+  color: #1C1308;
+}
+
+:root[data-theme="astral"] .bg-danger:not(:disabled) {
+  color: #FFFDF7;
 }

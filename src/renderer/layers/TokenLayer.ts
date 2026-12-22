@@ -146,24 +146,14 @@ export class TokenLayer {
       if (anim.hopProgress >= 1) {
         continue;
       }
-      if (reducedMotion) {
-        anim.hopProgress = 1;
-        anim.x = anim.targetX;
-        anim.y = anim.targetY;
-        anim.nodeContainer.position.set(anim.x, anim.y);
-        anim.bodyContainer.position.set(0, 0);
-        anim.bodyContainer.scale.set(1);
-        continue;
-      }
-
       anim.hopProgress = Math.min(1, anim.hopProgress + dt * hopSpeed);
       const t = anim.hopProgress;
-      // 平滑 ease-out 水平位移 + 正弦弧线起跳与轻弹缩放
-      const ease = 1 - (1 - t) * (1 - t);
+      // 减少动态模式下关闭抛物线弹跳与缩放，保持与桌面一致的平滑平移节奏（不瞬移）
+      const ease = reducedMotion ? t : 1 - (1 - t) * (1 - t);
       anim.x = anim.startX + (anim.targetX - anim.startX) * ease;
       anim.y = anim.startY + (anim.targetY - anim.startY) * ease;
-      const arcLift = Math.sin(t * Math.PI) * 18;
-      const bounceScale = 1 + Math.sin(t * Math.PI) * 0.16;
+      const arcLift = reducedMotion ? 0 : Math.sin(t * Math.PI) * 18;
+      const bounceScale = reducedMotion ? 1 : 1 + Math.sin(t * Math.PI) * 0.16;
 
       anim.nodeContainer.position.set(anim.x, anim.y);
       anim.bodyContainer.position.set(0, -arcLift);

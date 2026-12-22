@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getStampIconId, getWeatherIconId } from '../assets/svg/index.ts';
 import { sharedAudioManager, type AudioSnapshot } from '../audio/audioManager.ts';
+import { gamePersistence } from '../storage/persistence.ts';
 import {
   APP_COPY,
   ERROR_MESSAGE_TEMPLATES,
@@ -62,12 +63,13 @@ export function PlayableBoardView() {
   const dispatch = useGameStore((s) => s.dispatchCommand);
   const selectNode = useGameStore((s) => s.selectNode);
   const startNewGame = useGameStore((s) => s.startNewGame);
+  const cancelRuntime = useGameStore((s) => s.cancelRuntime);
   const clearError = useGameStore((s) => s.clearError);
+  const returnToLobby = useUiStore((s) => s.returnToLobby);
   const activeDrawer = useUiStore((s) => s.activeDrawer);
   const activePopover = useUiStore((s) => s.activePopover);
   const targetingState = useUiStore((s) => s.targetingState);
   const bridgePreview = useUiStore((s) => s.bridgePreview);
-  const openPopover = useUiStore((s) => s.openPopover);
   const togglePopover = useUiStore((s) => s.togglePopover);
   const closePopover = useUiStore((s) => s.closePopover);
   const exitTargeting = useUiStore((s) => s.exitTargeting);
@@ -89,10 +91,6 @@ export function PlayableBoardView() {
   const setReducedMotionOverride = useUiStore((s) => s.setReducedMotionOverride);
   const boardTheme = useUiStore((s) => s.boardTheme);
   const toggleBoardTheme = useUiStore((s) => s.toggleBoardTheme);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = boardTheme;
-  }, [boardTheme]);
 
   const activePlayer = gameState.players[gameState.activePlayerId];
   const human = gameState.players.human;
@@ -128,18 +126,30 @@ export function PlayableBoardView() {
     clearTransientUi();
     startNewGame();
   };
+  const handleReturnToLobby = () => {
+    setSettingsOpen(false);
+    setCompendiumNotice(false);
+    gamePersistence.flushPendingActiveRunSave();
+    cancelRuntime();
+    clearTransientUi();
+    runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
+    returnToLobby();
+  };
 
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
+
     const renderer = new BoardRenderer();
     rendererRef.current = renderer;
     void renderer.mount(el);
-    sharedAudioManager.attachBrowserListeners();
+
+    // 若刷新或续玩恢复的存档正处于 AI 回合，挂载后立即续跑 AI 自动步进
+    useGameStore.getState().resumeActiveTurn();
+
+    setAudioSnap(sharedAudioManager.getSnapshot());
     const unsubAudio = sharedAudioManager.subscribe(setAudioSnap);
-    const unsubSfx = runtimeBus.on('audio:playSfx', ({ sfxId, pitchShift }) => {
-      sharedAudioManager.playSfx(sfxId, pitchShift);
-    });
+
     let flashTimer: ReturnType<typeof setTimeout> | null = null;
     const unsubFlash = runtimeBus.on('vfx:dangerFlash', ({ active }) => {
       if (!active) return;
@@ -158,9 +168,7 @@ export function PlayableBoardView() {
     return () => {
       if (flashTimer !== null) clearTimeout(flashTimer);
       unsubAudio();
-      unsubSfx();
       unsubFlash();
-      sharedAudioManager.detachBrowserListeners();
       renderer.dispose();
       rendererRef.current = null;
     };
@@ -447,14 +455,111 @@ export function PlayableBoardView() {
         />
       )}
 
-      {/* 顶部一体化 HUD 栏（轻盈羊皮纸磨砂质感，不再常驻居中战报条遮挡地图中央） */}
-      <div className="safe-pad-top safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col items-center px-3 pt-2">
-        <header className="hud-top-landscape-compact pointer-events-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-bronze/80 bg-surface-parchment/92 px-3.5 py-1.5 backdrop-blur-md shadow-(--shadow-hud)">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-heading tracking-wide text-ink-primary">{APP_COPY.gameTitle}</span>
-            <span aria-hidden="true" className="hidden h-5 w-px bg-border-hairline/80 sm:inline-block" />
+      {/* 顶部一体化 HUD 栏：移动端独立精雕双行零折行（总高 ~74px）；桌面端宽屏单行展开 */}
+      <div className="safe-pad-top safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col items-center px-2 pt-1.5 md:px-3 md:pt-2">
+        {/* 移动端专用紧凑双行顶栏（严禁第 3 行孤儿换行） */}
+        <header className="pointer-events-auto flex w-full flex-col gap-1.5 rounded-2xl border border-border-bronze/80 bg-surface-parchment/94 px-2.5 py-1.5 backdrop-blur-md shadow-(--shadow-hud) md:hidden">
+          {/* 第 1 行：核心资源 + 紧凑设置键 */}
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <AtlasIcon id="badge_gold" size={15} />
+                <span className="font-numeric-hud text-[15px] text-primary-deep">
+                  {human?.cash.toLocaleString('en-US') ?? 0}
+                </span>
+              </span>
+              <span className="font-numeric-badge inline-flex shrink-0 items-center gap-0.5 rounded-full border border-border-hairline/75 bg-surface-cloud/85 px-1.5 py-0.5 text-[11px] text-ink-primary">
+                <AtlasIcon id="badge_timber" size={12} />
+                {human?.timber ?? 0}
+              </span>
+              <span className="font-numeric-badge inline-flex shrink-0 items-center gap-0.5 rounded-full border border-border-hairline/75 bg-surface-cloud/85 px-1.5 py-0.5 text-[11px] text-ink-primary">
+                <AtlasIcon id="badge_crystal" size={12} />
+                {human?.crystal ?? 0}
+              </span>
+              <span className="font-numeric-badge inline-flex shrink-0 items-center gap-0.5 rounded-full border border-border-hairline/75 bg-surface-cloud/85 px-1.5 py-0.5 text-[11px] text-ink-primary">
+                <AtlasIcon id="stamp_glacier" size={12} />
+                {human?.stamps.length ?? 0}/5
+              </span>
+            </div>
+            <button
+              type="button"
+              data-audio-ignore-unlock="true"
+              disabled={showHumanPending}
+              aria-expanded={settingsOpen}
+              onClick={toggleSettings}
+              className="atlas-focus-ring h-8 shrink-0 cursor-pointer rounded-lg border border-border-bronze/80 bg-surface-cloud/95 px-2.5 text-[12px] font-medium text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              设置
+            </button>
+          </div>
+
+          {/* 第 2 行：回合 + 天气 + 单行局势 + 战况 */}
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
+              <span className="font-numeric-badge rounded-full border border-border-hairline/80 bg-surface-cloud/85 px-2 py-0.5 text-[11px] text-ink-primary">
+                R{gameState.turn}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-crystal/30 bg-crystal-soft/55 px-2 py-0.5 text-[11px] font-medium text-crystal">
+                <AtlasIcon id={getWeatherIconId(gameState.weather)} size={12} />
+                {WEATHER_NAMES[gameState.weather]}
+              </span>
+            </div>
+
+            <div className="flex min-w-0 items-center gap-1.5">
+              {leaderSummary && (
+                <button
+                  type="button"
+                  data-popover-root="true"
+                  aria-expanded={activePopover === 'rivals'}
+                  onClick={() => togglePopover('rivals')}
+                  className={`atlas-focus-ring flex h-8 min-w-0 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors ${
+                    leaderSummary.anyWarning
+                      ? 'border-warning bg-warning-soft text-warning'
+                      : activePopover === 'rivals'
+                        ? 'border-primary-deep bg-primary/25 text-ink-primary'
+                        : 'border-border-bronze/80 bg-surface-cloud/95 text-ink-primary'
+                  }`}
+                >
+                  <PlayerCrestIcon playerId={leaderSummary.leader.id} size={14} />
+                  <span className="truncate font-semibold">
+                    {leaderSummary.aliveCount === 0
+                      ? '局势'
+                      : leaderSummary.leader.name.slice(0, 4)}
+                  </span>
+                  <span className="font-numeric-badge shrink-0 text-primary-deep">
+                    {leaderSummary.leader.cash.toLocaleString('en-US')}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                data-popover-root="true"
+                aria-expanded={activePopover === 'ticker'}
+                onClick={() => togglePopover('ticker')}
+                className={`atlas-focus-ring inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors ${
+                  activePopover === 'ticker'
+                    ? 'border-primary-deep bg-primary/25 text-ink-primary'
+                    : 'border-border-bronze/80 bg-surface-cloud/95 text-ink-primary'
+                }`}
+              >
+                <span>战况</span>
+                <span className="font-numeric-badge rounded-full bg-surface-parchment px-1.5 py-0.5 text-[10px] text-primary-deep">
+                  {battleLogs.length}
+                </span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* 桌面端完整一体化顶栏 */}
+        <header className="hud-top-landscape-compact pointer-events-auto hidden w-full max-w-[1440px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-bronze/80 bg-surface-parchment/92 px-3.5 py-1.5 backdrop-blur-md shadow-(--shadow-hud) md:flex">
+          <div className="flex flex-wrap items-center gap-1.5 md:gap-2.5">
+            <span className="hidden text-heading tracking-wide text-ink-primary md:inline">
+              {APP_COPY.gameTitle}
+            </span>
+            <span aria-hidden="true" className="hidden h-5 w-px bg-border-hairline/80 md:inline-block" />
             <div className="flex flex-col">
-              <span className="text-[11px] leading-tight text-ink-secondary">
+              <span className="hidden text-[11px] leading-tight text-ink-secondary sm:inline">
                 {gameState.options.endlessMode
                   ? '无尽囤积模式'
                   : gameState.options.victoryMode === 'elimination'
@@ -462,12 +567,12 @@ export function PlayableBoardView() {
                     : `目标 ${gameState.options.cashGoal.toLocaleString('en-US')}`}
               </span>
               <div className="flex items-center gap-1.5">
-                <AtlasIcon id="badge_gold" size={17} />
+                <AtlasIcon id="badge_gold" size={16} />
                 <span className="font-numeric-hud text-primary-deep">
                   {human?.cash.toLocaleString('en-US') ?? 0}
                 </span>
                 {!gameState.options.endlessMode && gameState.options.victoryMode === 'dual' && (
-                  <div className="h-1.5 w-20 overflow-hidden rounded-full bg-surface-parchment-deep/90">
+                  <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-surface-parchment-deep/90 sm:block md:w-20">
                     <div
                       className="h-full rounded-full bg-success transition-all"
                       style={{ width: `${goalProgress}%` }}
@@ -476,43 +581,48 @@ export function PlayableBoardView() {
                 )}
               </div>
             </div>
-            <div className="font-numeric-badge flex flex-wrap items-center gap-1.5 text-ink-secondary">
+            <div className="font-numeric-badge flex items-center gap-1 text-ink-secondary md:gap-1.5">
               <span
-                className="inline-flex items-center gap-1 rounded-full border border-border-hairline/75 bg-surface-cloud/85 px-2 py-1"
+                className="inline-flex items-center gap-1 rounded-full border border-border-hairline/75 bg-surface-cloud/85 px-1.5 py-0.5 md:px-2 md:py-1"
                 title="建材"
               >
-                <AtlasIcon id="badge_timber" size={14} />
+                <AtlasIcon id="badge_timber" size={13} />
                 <span className="text-ink-primary">{human?.timber ?? 0}</span>
               </span>
               <span
-                className="inline-flex items-center gap-1 rounded-full border border-border-hairline/75 bg-surface-cloud/85 px-2 py-1"
+                className="inline-flex items-center gap-1 rounded-full border border-border-hairline/75 bg-surface-cloud/85 px-1.5 py-0.5 md:px-2 md:py-1"
                 title="秘晶"
               >
-                <AtlasIcon id="badge_crystal" size={14} />
+                <AtlasIcon id="badge_crystal" size={13} />
                 <span className="text-ink-primary">{human?.crystal ?? 0}</span>
               </span>
               <span
-                className="inline-flex items-center gap-0.5 rounded-full border border-border-hairline/75 bg-surface-cloud/85 px-2 py-0.5"
+                className="inline-flex items-center gap-0.5 rounded-full border border-border-hairline/75 bg-surface-cloud/85 px-1.5 py-0.5 md:px-2"
                 title={`区域印章 ${human?.stamps.length ?? 0}/5`}
               >
-                {OUTER_ISLAND_IDS.map((islandId) => {
-                  const lit = human?.stamps.includes(islandId) ?? false;
-                  return (
-                    <span
-                      key={islandId}
-                      className={`inline-flex rounded-full p-0.5 transition-opacity ${
-                        lit
-                          ? 'bg-danger-soft ring-1 ring-danger'
-                          : 'bg-surface-parchment-deep/65 opacity-45 grayscale'
-                      }`}
-                    >
-                      <AtlasIcon id={getStampIconId(islandId)} size={13} />
-                    </span>
-                  );
-                })}
-                <span className="ml-1 text-ink-primary">{human?.stamps.length ?? 0}/5</span>
+                <span className="hidden items-center gap-0.5 sm:inline-flex">
+                  {OUTER_ISLAND_IDS.map((islandId) => {
+                    const lit = human?.stamps.includes(islandId) ?? false;
+                    return (
+                      <span
+                        key={islandId}
+                        className={`inline-flex rounded-full p-0.5 transition-opacity ${
+                          lit
+                            ? 'bg-danger-soft ring-1 ring-danger'
+                            : 'bg-surface-parchment-deep/65 opacity-45 grayscale'
+                        }`}
+                      >
+                        <AtlasIcon id={getStampIconId(islandId)} size={13} />
+                      </span>
+                    );
+                  })}
+                </span>
+                <span className="inline-flex sm:hidden">
+                  <AtlasIcon id="stamp_glacier" size={13} />
+                </span>
+                <span className="ml-0.5 text-ink-primary sm:ml-1">{human?.stamps.length ?? 0}/5</span>
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-border-bronze/70 bg-surface-cloud/90 px-2 py-1 text-caption text-primary-deep">
+              <span className="hidden items-center gap-1 rounded-full border border-border-bronze/70 bg-surface-cloud/90 px-2 py-1 text-caption text-primary-deep md:inline-flex">
                 <AtlasIcon id="badge_vault" size={14} />
                 {formatTemplate(APP_COPY.vaultBadge, {
                   level: human?.vaultLevel ?? 1,
@@ -523,7 +633,7 @@ export function PlayableBoardView() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-numeric-badge rounded-full border border-border-hairline/80 bg-surface-cloud/85 px-2.5 py-1 text-ink-primary">
+            <span className="font-numeric-badge rounded-full border border-border-hairline/80 bg-surface-cloud/85 px-2 py-0.5 text-ink-primary md:px-2.5 md:py-1">
               R{gameState.turn}
             </span>
             <span
@@ -531,9 +641,9 @@ export function PlayableBoardView() {
                 name: WEATHER_NAMES[gameState.weather],
                 ...WEATHER_MULTIPLIERS[gameState.weather],
               })}
-              className="inline-flex items-center gap-1 rounded-full border border-crystal/30 bg-crystal-soft/55 px-2.5 py-1 text-caption font-medium text-crystal"
+              className="inline-flex items-center gap-1 rounded-full border border-crystal/30 bg-crystal-soft/55 px-2 py-0.5 text-caption font-medium text-crystal md:px-2.5 md:py-1"
             >
-              <AtlasIcon id={getWeatherIconId(gameState.weather)} size={15} />
+              <AtlasIcon id={getWeatherIconId(gameState.weather)} size={14} />
               <span>{WEATHER_NAMES[gameState.weather]}</span>
             </span>
             <span className="hidden items-center gap-1 rounded-full border border-border-hairline/75 bg-surface-cloud/80 px-2.5 py-1 text-caption text-ink-secondary xl:inline-flex">
@@ -605,7 +715,7 @@ export function PlayableBoardView() {
                   ? '切换为「奇幻古卷云海」亮色主题'
                   : '切换为「星海星象仪」暗色主题'
               }
-              className="atlas-focus-ring min-h-[44px] min-w-[44px] cursor-pointer rounded-lg border border-border-bronze/80 bg-surface-cloud/95 px-2.5 text-caption font-medium text-primary-deep transition-colors hover:bg-surface-parchment-alt"
+              className="atlas-focus-ring hidden min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-border-bronze/80 bg-surface-cloud/95 px-2.5 text-caption font-medium text-primary-deep transition-colors hover:bg-surface-parchment-alt md:inline-flex"
             >
               {boardTheme === 'astral' ? '星海' : '云海'}
             </button>
@@ -614,7 +724,7 @@ export function PlayableBoardView() {
               onClick={() => sharedAudioManager.toggleMute()}
               aria-pressed={audioSnap.muted}
               title={audioSnap.muted ? '取消静音' : '一键静音'}
-              className={`atlas-focus-ring min-h-[44px] min-w-[44px] cursor-pointer rounded-lg border px-2.5 text-caption transition-colors ${
+              className={`atlas-focus-ring hidden min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border px-2.5 text-caption transition-colors md:inline-flex ${
                 audioSnap.muted
                   ? 'border-danger bg-danger-soft text-danger'
                   : 'border-border-bronze/80 bg-surface-cloud/95 text-ink-primary hover:bg-surface-parchment-alt'
@@ -624,6 +734,7 @@ export function PlayableBoardView() {
             </button>
             <button
               type="button"
+              data-audio-ignore-unlock="true"
               disabled={showHumanPending}
               aria-expanded={settingsOpen}
               onClick={toggleSettings}
@@ -640,10 +751,10 @@ export function PlayableBoardView() {
           {targetingState && humanCanUseMarket && (
             <div
               role="status"
-              className="pointer-events-auto z-30 flex w-full max-w-2xl items-center justify-between gap-3 rounded-full border border-border-bronze bg-ink-primary px-4 py-2 text-caption text-ink-inverse shadow-(--shadow-modal)"
+              className="pointer-events-auto z-30 flex w-full max-w-2xl items-center justify-between gap-3 rounded-full border border-border-bronze bg-surface-parchment/95 px-4 py-2 text-caption text-ink-primary shadow-(--shadow-modal) backdrop-blur-sm"
             >
               <div className="min-w-0">
-                <span className="font-semibold text-primary">
+                <span className="font-semibold text-primary-deep">
                   {ITEM_DEFINITIONS[targetingState.itemId].name}
                 </span>
                 <span className="ml-2">
@@ -740,7 +851,6 @@ export function PlayableBoardView() {
           onFocusPlayer={(playerId) =>
             rendererRef.current?.focusPlayer(playerId, playerId === gameState.activePlayerId)
           }
-          onOpenBattleLog={() => openPopover('ticker')}
         />
       )}
       {activePopover === 'ticker' && (
@@ -758,24 +868,25 @@ export function PlayableBoardView() {
           <SelectedNodeCard elevated={showHumanPending && pending?.kind === 'JUNCTION_CHOICE'} />
         )}
 
-      {/* 底部行动栏（S11 岔路抉择期间自动让位隐藏，轻盈羊皮纸磨砂胶囊 + 精致快捷键角标） */}
+      {/* 底部行动栏：移动端紧凑整齐双行（4 枚等宽功能键 + 饱满主行动键）；桌面端单行居中胶囊 */}
       {!shouldHideBottomDockForPending(showHumanPending ? (pending?.kind ?? null) : null) && (
-      <footer className="safe-pad-bottom hud-dock-landscape-compact pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-3 pb-3">
-        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border-bronze/85 bg-surface-parchment/92 px-3 py-1.5 backdrop-blur-md shadow-(--shadow-hud)">
+      <footer className="safe-pad-bottom hud-dock-landscape-compact pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-2 pb-2 md:px-3 md:pb-3">
+        <div className="pointer-events-auto flex w-full max-w-md flex-col gap-1.5 rounded-2xl border border-border-bronze/85 bg-surface-parchment/94 px-2.5 py-2 backdrop-blur-md shadow-(--shadow-hud) sm:w-auto sm:max-w-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-2 sm:px-3 sm:py-1.5">
+          <div className="grid grid-cols-4 gap-1.5 sm:flex sm:items-center sm:gap-2">
           <button
             type="button"
             disabled={!humanCanUseMarket}
             aria-pressed={activeDrawer === 'items'}
             title={humanCanUseMarket ? '打开道具与遗物（快捷键 1）' : APP_COPY.itemsUnavailable}
             onClick={() => useUiStore.getState().toggleDrawer('items')}
-            className={`atlas-focus-ring inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-label transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/80 disabled:text-ink-muted ${
+            className={`atlas-focus-ring inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-xl border px-2 text-caption font-semibold transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/80 disabled:text-ink-muted sm:min-h-[44px] sm:gap-1.5 sm:px-3 sm:text-label ${
               activeDrawer === 'items'
                 ? 'border-primary-deep bg-primary text-ink-primary shadow-(--shadow-tile)'
                 : 'border-border-bronze/75 bg-surface-cloud/95 text-ink-primary enabled:hover:bg-surface-parchment-alt'
             }`}
           >
             <span>道具</span>
-            <span className="font-numeric-badge rounded-full bg-surface-parchment px-1.5 py-0.5 text-[11px] text-primary-deep">
+            <span className="font-numeric-badge rounded-full bg-surface-parchment px-1 py-0.5 text-[10px] text-primary-deep sm:px-1.5 sm:text-[11px]">
               {human?.items.length ?? 0}/{MAX_INVENTORY_SIZE}
             </span>
             <kbd className="font-numeric-badge hidden rounded border border-border-hairline bg-surface-parchment/80 px-1 py-0.5 text-[10px] text-ink-muted sm:inline">
@@ -788,7 +899,7 @@ export function PlayableBoardView() {
             aria-pressed={activeDrawer === 'market'}
             title={humanCanUseMarket ? '打开浮空黑市（快捷键 2）' : '当前不是你的可交易阶段'}
             onClick={() => useUiStore.getState().toggleDrawer('market')}
-            className={`atlas-focus-ring inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-label transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/80 disabled:text-ink-muted ${
+            className={`atlas-focus-ring inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-xl border px-2 text-caption font-semibold transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/80 disabled:text-ink-muted sm:min-h-[44px] sm:gap-1.5 sm:px-3 sm:text-label ${
               activeDrawer === 'market'
                 ? 'border-primary-deep bg-primary text-ink-primary shadow-(--shadow-tile)'
                 : 'border-border-bronze/75 bg-surface-cloud/95 text-ink-primary enabled:hover:bg-surface-parchment-alt'
@@ -805,7 +916,7 @@ export function PlayableBoardView() {
             aria-pressed={activeDrawer === 'estates'}
             title={humanCanUseMarket ? '打开领地与抵押（快捷键 3）' : '当前不是你的可操作阶段'}
             onClick={() => useUiStore.getState().toggleDrawer('estates')}
-            className={`atlas-focus-ring inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-label transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/80 disabled:text-ink-muted ${
+            className={`atlas-focus-ring inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-xl border px-2 text-caption font-semibold transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/80 disabled:text-ink-muted sm:min-h-[44px] sm:gap-1.5 sm:px-3 sm:text-label ${
               activeDrawer === 'estates'
                 ? 'border-primary-deep bg-primary text-ink-primary shadow-(--shadow-tile)'
                 : 'border-border-bronze/75 bg-surface-cloud/95 text-ink-primary enabled:hover:bg-surface-parchment-alt'
@@ -822,7 +933,7 @@ export function PlayableBoardView() {
             aria-pressed={activeDrawer === 'talents'}
             title={humanCanUseMarket ? '打开天赋与悬赏（快捷键 4）' : '当前不是你的可操作阶段'}
             onClick={() => useUiStore.getState().toggleDrawer('talents')}
-            className={`atlas-focus-ring inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-label transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/80 disabled:text-ink-muted ${
+            className={`atlas-focus-ring inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-xl border px-2 text-caption font-semibold transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/80 disabled:text-ink-muted sm:min-h-[44px] sm:gap-1.5 sm:px-3 sm:text-label ${
               activeDrawer === 'talents'
                 ? 'border-primary-deep bg-primary text-ink-primary shadow-(--shadow-tile)'
                 : 'border-border-bronze/75 bg-surface-cloud/95 text-ink-primary enabled:hover:bg-surface-parchment-alt'
@@ -833,6 +944,7 @@ export function PlayableBoardView() {
               4
             </kbd>
           </button>
+          </div>
           <span aria-hidden="true" className="hidden h-6 w-px bg-border-hairline/80 sm:inline-block" />
           {isHumanTurn && !isPlaybackBusy && gameState.phase === 'PRE_ROLL_ACTION' && !pending && (
             <AtlasButton
@@ -841,7 +953,7 @@ export function PlayableBoardView() {
                 clearTransientUi();
                 dispatch({ type: 'ROLL_DICE', actorId: gameState.activePlayerId });
               }}
-              className="rounded-xl px-5 shadow-(--shadow-tile)"
+              className="w-full rounded-xl px-5 shadow-(--shadow-tile) sm:w-auto"
             >
               <span>掷骰行动</span>
               <kbd className="font-numeric-badge hidden rounded border border-ink-primary/25 bg-surface-cloud/45 px-1.5 py-0.5 text-[10px] text-ink-primary sm:inline">
@@ -856,7 +968,7 @@ export function PlayableBoardView() {
                 clearTransientUi();
                 dispatch({ type: 'END_TURN', actorId: gameState.activePlayerId });
               }}
-              className="rounded-xl px-5 shadow-(--shadow-tile)"
+              className="w-full rounded-xl px-5 shadow-(--shadow-tile) sm:w-auto"
             >
               <span>结束回合</span>
               <kbd className="font-numeric-badge hidden rounded border border-ink-primary/25 bg-surface-cloud/45 px-1.5 py-0.5 text-[10px] text-ink-primary sm:inline">
@@ -881,13 +993,22 @@ export function PlayableBoardView() {
             <span className="text-label text-primary-deep">请在弹出卡片中完成决策…</span>
           )}
           {gameState.phase === 'GAME_OVER' && (
-            <button
-              type="button"
-              onClick={restartGame}
-              className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-6 text-label text-ink-primary"
-            >
-              再来一局
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={restartGame}
+                className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-6 text-label text-ink-primary"
+              >
+                再来一局
+              </button>
+              <button
+                type="button"
+                onClick={handleReturnToLobby}
+                className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud px-4 text-label text-ink-primary hover:bg-surface-parchment-alt"
+              >
+                返回大厅
+              </button>
+            </div>
           )}
         </div>
       </footer>
@@ -903,12 +1024,12 @@ export function PlayableBoardView() {
       {/* S11 岔路抉择：极简底部提示胶囊 + 地图绿色方向箭头直点 + 键盘可达快捷分支按钮 */}
       {showHumanPending && pending?.kind === 'JUNCTION_CHOICE' && (
         <div className="safe-pad-bottom pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-3">
-          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border-bronze bg-ink-primary/92 px-4 py-2 text-caption text-ink-inverse shadow-(--shadow-modal)">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border-bronze bg-surface-parchment/95 px-4 py-2 text-caption text-ink-primary shadow-(--shadow-modal) backdrop-blur-sm">
             <AtlasIcon id="relic_junction_compass" size={16} />
             <span className="font-semibold">
-              选择方向（剩余 <span className="tabular-nums text-primary">{pending.remainingSteps}</span> 步）
+              选择方向（剩余 <span className="tabular-nums text-primary-deep">{pending.remainingSteps}</span> 步）
             </span>
-            <span className="opacity-85">点击地图绿色箭头或按数字键</span>
+            <span className="text-ink-secondary">点击地图绿色箭头或按数字键</span>
             <div className="flex flex-wrap items-center gap-1.5">
               {pending.options.map((nextNodeId, idx) => {
                 const nodeName =
@@ -1630,9 +1751,11 @@ export function PlayableBoardView() {
                         className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
                           audioSnap.muted
                             ? 'bg-danger-soft text-danger'
-                            : audioSnap.bgmPaused || !audioSnap.isBgmPlaying
-                              ? 'bg-surface-parchment-alt text-ink-secondary'
-                              : 'bg-success-soft text-success'
+                            : audioSnap.isBgmPlaying
+                              ? 'bg-success-soft text-success'
+                              : audioSnap.isBgmLoading
+                                ? 'bg-warning-soft text-warning'
+                                : 'bg-surface-parchment-alt text-ink-secondary'
                         }`}
                       >
                         {audioSnap.muted
@@ -1641,7 +1764,9 @@ export function PlayableBoardView() {
                             ? '已暂停'
                             : audioSnap.isBgmPlaying
                               ? '播放中'
-                              : '待播放'}
+                              : audioSnap.isBgmLoading
+                                ? '加载中'
+                                : '待播放'}
                       </span>
                     </div>
                     <p className="mt-0.5 truncate text-label text-ink-primary">
@@ -1665,11 +1790,17 @@ export function PlayableBoardView() {
                     上一首
                   </AtlasButton>
                   <AtlasButton
-                    variant={audioSnap.bgmPaused || !audioSnap.isBgmPlaying ? 'primary' : 'secondary'}
+                    variant={
+                      audioSnap.bgmPaused || (!audioSnap.isBgmPlaying && !audioSnap.isBgmLoading)
+                        ? 'primary'
+                        : 'secondary'
+                    }
                     className="px-2"
                     onClick={() => sharedAudioManager.toggleBgmPause()}
                   >
-                    {audioSnap.bgmPaused || !audioSnap.isBgmPlaying ? '播放' : '暂停'}
+                    {audioSnap.bgmPaused || (!audioSnap.isBgmPlaying && !audioSnap.isBgmLoading)
+                      ? '播放'
+                      : '暂停'}
                   </AtlasButton>
                   <AtlasButton
                     variant="secondary"
@@ -1765,6 +1896,13 @@ export function PlayableBoardView() {
                 快捷键：Space 投骰/结束回合 · 1–4 切换抽屉 · F 聚焦 · M 全图 · +/- 缩放 · Esc 三级退场
               </p>
               <AtlasButton
+                variant="secondary"
+                className="w-full"
+                onClick={handleReturnToLobby}
+              >
+                返回大厅（已自动存盘）
+              </AtlasButton>
+              <AtlasButton
                 variant="danger"
                 holdToConfirmMs={IRREVERSIBLE_HOLD_MS}
                 holdHint="长按 0.8 秒确认重新开启对局"
@@ -1824,6 +1962,13 @@ export function PlayableBoardView() {
                   无缝转入无尽囤积模式
                 </button>
               )}
+              <button
+                type="button"
+                onClick={handleReturnToLobby}
+                className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment-alt text-label text-ink-primary hover:bg-surface-cloud"
+              >
+                返回大厅
+              </button>
             </div>
           </div>
         </div>
