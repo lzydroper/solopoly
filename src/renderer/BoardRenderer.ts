@@ -1,74 +1,63 @@
-import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
-import { getPlayerColorHex } from '../config/aiProfiles.ts';
+import { Application, Container, type Ticker } from 'pixi.js';
+import { ISLAND_DEFINITIONS } from '../config/entities.ts';
 import type { MapNode } from '../config/mapArchipelagoV2.ts';
 import type { GameState } from '../engine/state.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { useUiStore, type TargetingState } from '../state/uiStore.ts';
-import type { IslandId, NodeId, PlayerId } from '../types/ids.ts';
+import type { NodeId, PlayerId } from '../types/ids.ts';
+import { buildJunctionHighlightMap } from './boardVisualModel.ts';
 import { CameraController } from './CameraController.ts';
+import { FogSecretLayer } from './layers/FogSecretLayer.ts';
+import { IslandTerrainLayer } from './layers/IslandTerrainLayer.ts';
+import { NodeTileLayer } from './layers/NodeTileLayer.ts';
+import { SkyCloudLayer } from './layers/SkyCloudLayer.ts';
+import { TokenLayer } from './layers/TokenLayer.ts';
+import { TopologyOverlayLayer, type BridgeClickInfo } from './layers/TopologyOverlayLayer.ts';
+import { VfxLayer } from './layers/VfxLayer.ts';
+import { TextureAtlasCache, type TextureAtlasCacheStats } from './TextureAtlasCache.ts';
 
-const ISLAND_COLORS: Readonly<Record<IslandId, number>> = {
-  harbor: 0xe8dfc8,
-  glacier: 0xcbe3ee,
-  peninsula: 0xf3dfb2,
-  lava: 0xefc9ba,
-  reef: 0xcbe0ce,
-  peak: 0xded2e8,
-};
-
-const INK_PRIMARY = 0x3a2b1f;
-const GOLD_PRIMARY = 0xd4942a;
-const TIMBER_COLOR = 0x7a4f2b;
-const DANGER_COLOR = 0xb52b24;
-const SUCCESS_COLOR = 0x1d7a52;
-const RELIC_COLOR = 0x6b3fa0;
 const SKY_COLOR = 0xdceef8;
-
-function clearAndDestroy(container: Container): void {
-  const removed = container.removeChildren();
-  for (const child of removed) {
-    child.destroy({ children: true });
-  }
-}
+const DESKTOP_HOVER_DELAY_MS = 120;
 
 /**
- * 命令式 PixiJS v8 地图渲染器（WebGPU 优先 / WebGL2 自动回退，严禁 @pixi/react）。
- * 在 React 外部通过相等比较订阅 useGameStore，重绘时彻底销毁旧图元防 GPU/Text 泄漏。
+ * 命令式 PixiJS v8 7 层手绘羊皮纸云海地图渲染器（WebGPU 优先 / WebGL2 自动回退，严禁 @pixi/react）。
+ * 场景图 Z 序：SkyCloudLayer → IslandTerrainLayer → TopologyOverlayLayer → NodeTileLayer → FogSecretLayer → TokenLayer → VfxLayer。
  */
 export class BoardRenderer {
   private app: Application | null = null;
   private camera: CameraController | null = null;
-  private world = new Container();
-  private edgesLayer = new Container();
-  private nodesLayer = new Container();
-  private tokensLayer = new Container();
-  private readonly labelStyle = new TextStyle({
-    fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif',
-    fontSize: 11,
-    fill: INK_PRIMARY,
-    fontWeight: '600',
-  });
-  private readonly badgeStyle = new TextStyle({
-    fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif',
-    fontSize: 9,
-    fill: 0xfffdf7,
-    fontWeight: '700',
-  });
-  private readonly numericBadgeStyle = new TextStyle({
-    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-    fontSize: 9,
-    fill: 0xfffdf7,
-    fontWeight: '700',
-  });
+  private readonly textureCache = new TextureAtlasCache({ baseSize: 64 });
+  private readonly world = new Container();
+
+  private readonly skyCloudLayer = new SkyCloudLayer();
+  private readonly islandTerrainLayer = new IslandTerrainLayer();
+  private readonly topologyOverlayLayer = new TopologyOverlayLayer();
+  private readonly nodeTileLayer = new NodeTileLayer();
+  private readonly fogSecretLayer = new FogSecretLayer();
+  private readonly tokenLayer = new TokenLayer();
+  private readonly vfxLayer = new VfxLayer();
+
   private unsubscribe: (() => void) | null = null;
   private unsubscribeUi: (() => void) | null = null;
   private unsubscribeBusFocus: (() => void) | null = null;
   private unsubscribeBusFitAll: (() => void) | null = null;
+  private reducedMotionQuery: MediaQueryList | null = null;
+  private reducedMotion = false;
+  private hoverTimer: ReturnType<typeof setTimeout> | null = null;
+  private hoverPendingNodeId: NodeId | null = null;
   private autoFollowPaused = false;
   private lastTrackedActivePlayerId: PlayerId | null = null;
   private destroyed = false;
   private renderScheduled = false;
+
+  private readonly onReducedMotionChange = (ev: MediaQueryListEvent): void => {
+    this.reducedMotion = ev.matches;
+  };
+
+  private readonly onTickerUpdate = (ticker: Ticker): void => {
+    this.skyCloudLayer.update(ticker.deltaMS / 1000, this.reducedMotion);
+  };
 
   private scheduleRender(): void {
     if (this.destroyed || this.renderScheduled) {
@@ -81,13 +70,32 @@ export class BoardRenderer {
         return;
       }
       const game = useGameStore.getState();
+      const ui = useUiStore.getState();
       this.renderFromState(
         game.gameState,
         game.selectedNodeId,
-        useUiStore.getState().targetingState,
+        ui.targetingState,
         game.visualTokenOverrides,
+        ui.hoveredJunctionOptionIndex,
       );
     });
+  }
+
+  private syncCameraUi(): void {
+    const snap = this.camera?.getSnapshot();
+    if (!snap) return;
+    useUiStore.getState().setCameraUi({
+      ...snap,
+      autoFollow: !this.autoFollowPaused,
+    });
+  }
+
+  private clearHoverTimer(): void {
+    if (this.hoverTimer !== null) {
+      clearTimeout(this.hoverTimer);
+      this.hoverTimer = null;
+    }
+    this.hoverPendingNodeId = null;
   }
 
   async mount(container: HTMLElement): Promise<void> {
@@ -102,22 +110,61 @@ export class BoardRenderer {
     });
 
     if (this.destroyed) {
-      app.destroy(true);
+      app.destroy(true, { children: true, texture: false, textureSource: false });
       return;
     }
 
     this.app = app;
     app.canvas.classList.add('board-canvas-surface');
     app.canvas.style.touchAction = 'none';
+    app.canvas.style.overscrollBehavior = 'none';
     container.appendChild(app.canvas);
 
-    this.world.addChild(this.edgesLayer, this.nodesLayer, this.tokensLayer);
-    app.stage.addChild(this.world);
+    this.world.addChild(
+      this.skyCloudLayer.container,
+      this.islandTerrainLayer.container,
+      this.topologyOverlayLayer.container,
+      this.nodeTileLayer.container,
+      this.fogSecretLayer.container,
+      this.tokenLayer.container,
+      this.vfxLayer.container,
+    );
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      this.reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      this.reducedMotion = this.reducedMotionQuery.matches;
+      this.reducedMotionQuery.addEventListener('change', this.onReducedMotionChange);
+    }
 
-    this.camera = new CameraController(this.world, app.canvas, () => {
-      this.autoFollowPaused = true;
-    });
+    app.stage.addChild(this.world);
+    app.ticker.add(this.onTickerUpdate);
+
+    this.camera = new CameraController(
+      this.world,
+      app.canvas,
+      () => {
+        this.autoFollowPaused = true;
+        this.clearHoverTimer();
+        if (useUiStore.getState().hoveredNode !== null) {
+          useUiStore.getState().setHoveredNode(null);
+        }
+        this.syncCameraUi();
+      },
+      () => {
+        this.clearHoverTimer();
+        if (useUiStore.getState().hoveredNode !== null) {
+          useUiStore.getState().setHoveredNode(null);
+        }
+        this.syncCameraUi();
+      },
+    );
+
     this.fitAll(false);
+    void this.textureCache.preloadBoardEssentials().then(() => {
+      if (!this.destroyed) {
+        this.scheduleRender();
+      }
+    });
+
     const initialStore = useGameStore.getState();
     this.lastTrackedActivePlayerId = initialStore.gameState.activePlayerId;
     this.renderFromState(
@@ -125,6 +172,7 @@ export class BoardRenderer {
       initialStore.selectedNodeId,
       useUiStore.getState().targetingState,
       initialStore.visualTokenOverrides,
+      useUiStore.getState().hoveredJunctionOptionIndex,
     );
 
     this.unsubscribe = useGameStore.subscribe(
@@ -132,11 +180,13 @@ export class BoardRenderer {
         gameState: s.gameState,
         selectedNodeId: s.selectedNodeId,
         visualTokenOverrides: s.visualTokenOverrides,
+        isPlaybackBusy: s.isPlaybackBusy,
       }),
       (next) => {
         if (next.gameState.activePlayerId !== this.lastTrackedActivePlayerId) {
           this.lastTrackedActivePlayerId = next.gameState.activePlayerId;
           this.autoFollowPaused = false;
+          this.syncCameraUi();
         }
         this.scheduleRender();
       },
@@ -144,19 +194,30 @@ export class BoardRenderer {
         equalityFn: (a, b) =>
           a.gameState === b.gameState &&
           a.selectedNodeId === b.selectedNodeId &&
-          a.visualTokenOverrides === b.visualTokenOverrides,
+          a.visualTokenOverrides === b.visualTokenOverrides &&
+          a.isPlaybackBusy === b.isPlaybackBusy,
       },
     );
 
     this.unsubscribeUi = useUiStore.subscribe(
-      (s) => s.targetingState,
-      (targetingState) => {
-        if (targetingState?.itemId === 'quantum_teleport') {
-          this.fitAll(true);
-        } else if (targetingState?.itemId === 'bridge_decree') {
-          this.focusPlayer(useGameStore.getState().gameState.activePlayerId);
+      (s) => ({
+        targetingState: s.targetingState,
+        hoveredJunctionOptionIndex: s.hoveredJunctionOptionIndex,
+      }),
+      (next, prev) => {
+        if (next.targetingState !== prev.targetingState) {
+          if (next.targetingState?.itemId === 'quantum_teleport') {
+            this.fitAll(true);
+          } else if (next.targetingState?.itemId === 'bridge_decree') {
+            this.focusPlayer(useGameStore.getState().gameState.activePlayerId);
+          }
         }
         this.scheduleRender();
+      },
+      {
+        equalityFn: (a, b) =>
+          a.targetingState === b.targetingState &&
+          a.hoveredJunctionOptionIndex === b.hoveredJunctionOptionIndex,
       },
     );
 
@@ -184,6 +245,7 @@ export class BoardRenderer {
       if (n.y > maxY) maxY = n.y;
     }
     this.camera?.fitAll({ minX, maxX, minY, maxY });
+    this.syncCameraUi();
   }
 
   focusNode(nodeId: NodeId, zoom?: number, source: 'auto' | 'manual' = 'manual'): void {
@@ -196,6 +258,7 @@ export class BoardRenderer {
     const node = useGameStore.getState().config.map.nodes.find((n) => n.id === nodeId);
     if (node) {
       this.camera?.focusPoint(node.x, node.y, zoom);
+      this.syncCameraUi();
     }
   }
 
@@ -208,16 +271,29 @@ export class BoardRenderer {
       const node = useGameStore.getState().config.map.nodes.find((n) => n.id === targetNodeId);
       if (node) {
         this.camera?.focusPoint(node.x, node.y, 1.0);
+        this.syncCameraUi();
       }
     }
   }
 
   zoomBy(factor: number): void {
     this.camera?.zoomBy(factor);
+    this.syncCameraUi();
+  }
+
+  getTextureCacheStats(): TextureAtlasCacheStats {
+    return this.textureCache.getStats();
   }
 
   dispose(): void {
     this.destroyed = true;
+    this.clearHoverTimer();
+    if (this.reducedMotionQuery) {
+      this.reducedMotionQuery.removeEventListener('change', this.onReducedMotionChange);
+      this.reducedMotionQuery = null;
+    }
+    useUiStore.getState().setHoveredNode(null);
+    useUiStore.getState().setBridgePreview(null);
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.unsubscribeUi?.();
@@ -229,197 +305,135 @@ export class BoardRenderer {
     this.camera?.dispose();
     this.camera = null;
     if (this.app) {
-      this.app.destroy(true, { children: true });
+      this.app.ticker.remove(this.onTickerUpdate);
+      this.app.destroy(true, { children: true, texture: false, textureSource: false });
       this.app = null;
     }
+    this.textureCache.dispose();
   }
+
+  private readonly handleNodeTap = (nodeId: NodeId): void => {
+    this.clearHoverTimer();
+    useUiStore.getState().setHoveredNode(null);
+    useUiStore.getState().setBridgePreview(null);
+
+    const activeTarget = useUiStore.getState().targetingState;
+    const game = useGameStore.getState();
+
+    if (activeTarget) {
+      const evalInfo = activeTarget.preview[nodeId];
+      if (evalInfo?.valid && game.gameState.activePlayerId === 'human') {
+        const { itemId } = activeTarget;
+        useUiStore.getState().exitTargeting();
+        game.dispatchCommand({
+          type: 'USE_ITEM',
+          actorId: 'human',
+          itemId,
+          targetNodeId: nodeId,
+          bridgeId: evalInfo.bridgeId,
+        });
+      }
+      return;
+    }
+
+    // S11 多岔路直点地图高亮分支行进
+    if (!game.isPlaybackBusy) {
+      const junctionMap = buildJunctionHighlightMap(game.gameState);
+      const chosenNextNodeId = junctionMap?.clickableNodeToOption[nodeId];
+      if (chosenNextNodeId) {
+        useUiStore.getState().setHoveredJunctionOptionIndex(null);
+        game.dispatchCommand({
+          type: 'CHOOSE_JUNCTION',
+          actorId: 'human',
+          nextNodeId: chosenNextNodeId,
+        });
+        return;
+      }
+    }
+
+    game.selectNode(nodeId);
+  };
+
+  private readonly handleNodeHoverStart = (
+    nodeId: NodeId,
+    clientX: number,
+    clientY: number,
+  ): void => {
+    if (this.camera?.wasDragGesture()) return;
+    this.clearHoverTimer();
+    this.hoverPendingNodeId = nodeId;
+    this.hoverTimer = setTimeout(() => {
+      if (this.destroyed || this.hoverPendingNodeId !== nodeId) return;
+      useUiStore.getState().setHoveredNode({ nodeId, clientX, clientY });
+    }, DESKTOP_HOVER_DELAY_MS);
+  };
+
+  private readonly handleNodeHoverEnd = (nodeId: NodeId): void => {
+    if (this.hoverPendingNodeId === nodeId) {
+      this.clearHoverTimer();
+    }
+    if (useUiStore.getState().hoveredNode?.nodeId === nodeId) {
+      useUiStore.getState().setHoveredNode(null);
+    }
+  };
+
+  private readonly handleBridgeTap = (info: BridgeClickInfo): void => {
+    useUiStore.getState().setBridgePreview({
+      bridgeId: info.bridge.id,
+      name: info.bridge.name,
+      fromIslandName: ISLAND_DEFINITIONS[info.fromNode.islandId].name,
+      toIslandName: ISLAND_DEFINITIONS[info.toNode.islandId].name,
+      isOpen: info.isOpen,
+    });
+  };
 
   private renderFromState(
     state: GameState,
     selectedNodeId: NodeId | null,
     targetingState: TargetingState | null,
     visualTokenOverrides: Readonly<Record<PlayerId, NodeId>>,
+    hoveredJunctionOptionIndex: number | null,
   ): void {
-    const map = useGameStore.getState().config.map;
+    const config = useGameStore.getState().config;
+    const map = config.map;
     const nodeLookup = new Map<NodeId, MapNode>();
     for (const n of map.nodes) {
       nodeLookup.set(n.id, n);
     }
 
-    clearAndDestroy(this.edgesLayer);
-    const edgeGfx = new Graphics();
+    const junctionMap = useGameStore.getState().isPlaybackBusy
+      ? null
+      : buildJunctionHighlightMap(state);
 
-    for (const edge of map.edges) {
-      const a = nodeLookup.get(edge.from);
-      const b = nodeLookup.get(edge.to);
-      if (!a || !b) continue;
-      const stateA = state.nodes[a.id];
-      const stateB = state.nodes[b.id];
-      const isSynergy =
-        stateA?.ownerId !== null &&
-        stateA?.ownerId === stateB?.ownerId &&
-        !stateA?.mortgaged &&
-        !stateB?.mortgaged;
-
-      edgeGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
-      edgeGfx.stroke({
-        color: isSynergy ? GOLD_PRIMARY : 0x9e8c72,
-        width: isSynergy ? 6 : 3,
-        alpha: isSynergy ? 0.9 : 0.65,
-      });
-    }
-
-    for (const bridge of map.bridges) {
-      const a = nodeLookup.get(bridge.from);
-      const b = nodeLookup.get(bridge.to);
-      if (!a || !b) continue;
-      const isOpen = state.bridges[bridge.id] ?? bridge.defaultOpen;
-      edgeGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
-      edgeGfx.stroke({
-        color: isOpen ? TIMBER_COLOR : DANGER_COLOR,
-        width: isOpen ? 7 : 3,
-        alpha: isOpen ? 0.95 : 0.45,
-      });
-    }
-    this.edgesLayer.addChild(edgeGfx);
-
-    clearAndDestroy(this.nodesLayer);
-    for (const node of map.nodes) {
-      const runtime = state.nodes[node.id];
-      const container = new Container();
-      container.position.set(node.x, node.y);
-      const targetEval = targetingState ? targetingState.preview[node.id] : undefined;
-      const isValidTarget = targetEval?.valid === true;
-
-      container.eventMode = 'static';
-      container.cursor = targetingState ? (isValidTarget ? 'pointer' : 'not-allowed') : 'pointer';
-      if (targetingState && !isValidTarget) {
-        container.alpha = 0.35;
-      }
-      container.on('pointertap', (event) => {
-        if (event.pointerType === 'mouse' && event.button !== 0) {
-          return;
-        }
-        if (this.camera?.wasDragGesture()) {
-          return;
-        }
-        const activeTarget = useUiStore.getState().targetingState;
-        if (activeTarget) {
-          const evalInfo = activeTarget.preview[node.id];
-          const game = useGameStore.getState();
-          if (evalInfo?.valid && game.gameState.activePlayerId === 'human') {
-            const { itemId } = activeTarget;
-            useUiStore.getState().exitTargeting();
-            game.dispatchCommand({
-              type: 'USE_ITEM',
-              actorId: 'human',
-              itemId,
-              targetNodeId: node.id,
-              bridgeId: evalInfo.bridgeId,
-            });
-          }
-          return;
-        }
-        useGameStore.getState().selectNode(node.id);
-      });
-
-      const circle = new Graphics();
-      const fillColor =
-        runtime?.ownerId !== null && runtime?.ownerId !== undefined
-          ? getPlayerColorHex(runtime.ownerId)
-          : ISLAND_COLORS[node.islandId];
-      const radius = node.terrain === 'start' ? 28 : node.terrain === 'checkpoint' ? 24 : 20;
-
-      circle.circle(0, 0, radius);
-      circle.fill({ color: runtime?.mortgaged ? 0xd9c5a0 : fillColor, alpha: 0.96 });
-      circle.stroke({
-        color: isValidTarget
-          ? SUCCESS_COLOR
-          : selectedNodeId === node.id
-            ? GOLD_PRIMARY
-            : node.isChokepoint
-              ? DANGER_COLOR
-              : INK_PRIMARY,
-        width: isValidTarget ? 5 : selectedNodeId === node.id ? 4 : node.isChokepoint ? 3 : 2,
-      });
-
-      if (isValidTarget) {
-        circle.circle(0, 0, radius + 6);
-        circle.stroke({ color: SUCCESS_COLOR, width: 2.5, alpha: 0.75 });
-      }
-
-      if (node.isSecret && runtime && !runtime.secretDiscovered) {
-        circle.circle(radius * 0.58, -radius * 0.58, 7);
-        circle.fill({ color: RELIC_COLOR });
-        circle.stroke({ color: 0xfffdf7, width: 1.5 });
-      }
-
-      if (runtime && runtime.barricadeOwnerId !== null) {
-        const barColor = getPlayerColorHex(runtime.barricadeOwnerId);
-        circle.roundRect(-radius - 4, -radius - 4, 16, 14, 3);
-        circle.fill({ color: barColor });
-        circle.stroke({ color: 0xfffdf7, width: 1.5 });
-        const barLabel = new Text({ text: '障', style: this.badgeStyle });
-        barLabel.anchor.set(0.5);
-        barLabel.position.set(-radius + 4, -radius + 3);
-        container.addChild(barLabel);
-      }
-
-      if (runtime && runtime.rpsRobotPool !== null) {
-        const poolLabel = `机${runtime.rpsRobotPool}`;
-        const badgeWidth = Math.max(24, poolLabel.length * 8 + 8);
-        circle.roundRect(radius - 10, -radius - 6, badgeWidth, 16, 4);
-        circle.fill({ color: DANGER_COLOR });
-        circle.stroke({ color: GOLD_PRIMARY, width: 1.5 });
-        const robotText = new Text({ text: poolLabel, style: this.numericBadgeStyle });
-        robotText.anchor.set(0.5);
-        robotText.position.set(radius - 10 + badgeWidth / 2, -radius + 2);
-        container.addChild(robotText);
-      }
-
-      container.addChildAt(circle, 0);
-
-      const text = new Text({
-        text: runtime && runtime.level > 0 ? `${node.name}\nLv.${runtime.level}` : node.name,
-        style: this.labelStyle,
-      });
-      text.anchor.set(0.5, 0);
-      text.position.set(0, radius + 3);
-      container.addChild(text);
-
-      this.nodesLayer.addChild(container);
-    }
-
-    clearAndDestroy(this.tokensLayer);
-    const byNode = new Map<NodeId, PlayerId[]>();
-    for (const playerId of state.playerOrder) {
-      const p = state.players[playerId];
-      if (!p || (p.bankrupt && !Object.hasOwn(visualTokenOverrides, playerId))) continue;
-      const visualNodeId = visualTokenOverrides[playerId] ?? p.position;
-      const list = byNode.get(visualNodeId) ?? [];
-      list.push(playerId);
-      byNode.set(visualNodeId, list);
-    }
-
-    for (const [nodeId, occupants] of byNode) {
-      const node = nodeLookup.get(nodeId);
-      if (!node) continue;
-      occupants.forEach((playerId, idx) => {
-        const angle = (Math.PI * 2 * idx) / Math.max(1, occupants.length);
-        const offset = occupants.length > 1 ? 14 : 0;
-        const token = new Graphics();
-        token.circle(
-          node.x + Math.cos(angle) * offset,
-          node.y + Math.sin(angle) * offset,
-          playerId === state.activePlayerId ? 11 : 9,
-        );
-        token.fill({ color: getPlayerColorHex(playerId) });
-        token.stroke({
-          color: playerId === state.activePlayerId ? GOLD_PRIMARY : 0xfffdf7,
-          width: playerId === state.activePlayerId ? 3 : 2,
-        });
-        this.tokensLayer.addChild(token);
-      });
-    }
+    this.islandTerrainLayer.render(map);
+    this.topologyOverlayLayer.render(
+      map,
+      nodeLookup,
+      state,
+      this.handleBridgeTap,
+      () => this.camera?.wasDragGesture() ?? false,
+    );
+    this.nodeTileLayer.render(
+      config,
+      state,
+      selectedNodeId,
+      targetingState,
+      this.textureCache,
+      {
+        onNodeTap: this.handleNodeTap,
+        onNodeHoverStart: this.handleNodeHoverStart,
+        onNodeHoverEnd: this.handleNodeHoverEnd,
+        wasDragGesture: () => this.camera?.wasDragGesture() ?? false,
+      },
+    );
+    this.fogSecretLayer.render(map, state, this.textureCache);
+    this.tokenLayer.render(nodeLookup, state, visualTokenOverrides, this.textureCache);
+    this.vfxLayer.renderHighlights(
+      map,
+      nodeLookup,
+      targetingState,
+      junctionMap,
+      hoveredJunctionOptionIndex,
+    );
   }
 }

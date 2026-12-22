@@ -333,6 +333,46 @@ export function calculateNodeToll(
   };
 }
 
+export interface DangerTollEvaluation {
+  readonly isDanger: boolean;
+  readonly tollAmount: number;
+  readonly reason: 'fortress' | 'cash_ratio' | 'none';
+}
+
+/**
+ * 判定敌方未抵押地块是否触发高危朱红双环与常驻过路费标价牌（画布与只读浮卡共享 SSOT）：
+ * 满足「实时过路费 >= 人类当前净现金 * config.balance.dangerTollCashRatio (30%)」
+ * 或为「Lv.4 虹吸收税要塞（evolution === 'fortress'）」。
+ */
+export function evaluateDangerToll(
+  state: GameState,
+  nodeId: NodeId,
+  config: GameConfig,
+): DangerTollEvaluation {
+  const runtime = state.nodes[nodeId];
+  if (!runtime || runtime.ownerId === null || runtime.ownerId === 'human' || runtime.mortgaged) {
+    return { isDanger: false, tollAmount: 0, reason: 'none' };
+  }
+
+  const tollInfo = calculateNodeToll(state, nodeId, 'human', config);
+  const tollAmount = tollInfo.total;
+  if (tollAmount <= 0) {
+    return { isDanger: false, tollAmount: 0, reason: 'none' };
+  }
+
+  if (runtime.level >= 4 && runtime.evolution === 'fortress') {
+    return { isDanger: true, tollAmount, reason: 'fortress' };
+  }
+
+  const humanCash = state.players.human?.cash ?? 0;
+  const threshold = humanCash * config.balance.dangerTollCashRatio;
+  if (humanCash <= 0 || tollAmount >= threshold) {
+    return { isDanger: true, tollAmount, reason: 'cash_ratio' };
+  }
+
+  return { isDanger: false, tollAmount, reason: 'none' };
+}
+
 /**
  * 回合初野外远征税：停留在己方领地或起锚港完全免除为 0。
  */

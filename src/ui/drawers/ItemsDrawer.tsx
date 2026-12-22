@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getItemIconId, getRelicIconId } from '../../assets/svg/index.ts';
 import {
   APP_COPY,
   ERROR_MESSAGE_TEMPLATES,
@@ -14,6 +15,7 @@ import { computeTargetPreview, evaluateItemUsability } from '../../engine/items.
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { ItemId } from '../../types/ids.ts';
+import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 import { DrawerShell } from './DrawerShell.tsx';
 
 const DICE_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
@@ -82,7 +84,8 @@ export function ItemsDrawer() {
               limit: MAX_INVENTORY_SIZE,
             })}
           </span>
-          <span className="font-numeric-badge rounded-full border border-border-hairline bg-surface-cloud px-2.5 py-0.5 text-caption text-ink-secondary">
+          <span className="font-numeric-badge inline-flex items-center gap-1 rounded-full border border-border-hairline bg-surface-cloud px-2.5 py-0.5 text-caption text-ink-secondary">
+            <AtlasIcon id="badge_shield" size={14} />
             护盾 {human.shieldStacks}/{MAX_SHIELD_STACKS}
           </span>
         </>
@@ -116,7 +119,10 @@ export function ItemsDrawer() {
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-title text-ink-primary">{def.name}</span>
+                      <span className="inline-flex items-center gap-2 text-title text-ink-primary">
+                        <AtlasIcon id={getItemIconId(itemId)} size={22} />
+                        {def.name}
+                      </span>
                       <span className="font-numeric-badge rounded bg-surface-parchment-alt px-2 py-0.5 text-caption text-primary-deep">
                         ×{count}
                       </span>
@@ -188,8 +194,9 @@ export function ItemsDrawer() {
                 <span
                   key={relicId}
                   title={relic.description}
-                  className="rounded-full border border-border-bronze bg-surface-cloud px-2.5 py-1 text-caption text-relic"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-bronze bg-surface-cloud px-2.5 py-1 text-caption text-relic"
                 >
+                  <AtlasIcon id={getRelicIconId(relicId)} size={16} />
                   {relic.name}
                 </span>
               );

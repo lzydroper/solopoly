@@ -225,7 +225,7 @@ export const TERRAIN_DEFINITIONS: Readonly<Record<TerrainId, TerrainDefinition>>
   },
 } as const;
 
-export const OUTER_ISLAND_IDS: readonly IslandId[] = [
+export const OUTER_ISLAND_IDS: readonly Exclude<IslandId, 'harbor'>[] = [
   'glacier',
   'peninsula',
   'lava',

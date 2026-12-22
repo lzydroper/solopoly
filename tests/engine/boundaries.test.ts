@@ -110,7 +110,7 @@ describe('src/config, src/ui, and src/renderer unidirectional dependency boundar
     }
   });
 
-  it('prevents src/ui from directly calling executeCommand/decideAiCommand and bans native Emoji in src/ui/hud', () => {
+  it('prevents src/ui from directly calling executeCommand/decideAiCommand and bans native Emoji in src/ui and src/renderer', () => {
     const uiDir = resolve(process.cwd(), 'src/ui');
     const files = collectSourceFiles(uiDir);
     expect(files.length).toBeGreaterThan(0);
@@ -120,20 +120,37 @@ describe('src/config, src/ui, and src/renderer unidirectional dependency boundar
       /\bdecideAiCommand\s*\(/,
       /from\s+['"](?:\.\.\/)+ai(?:\/[^'"]*)?['"]/,
     ];
+    const emojiPattern = /\p{Extended_Pictographic}/u;
     for (const file of files) {
       const code = stripComments(readFileSync(file, 'utf8'));
       for (const pattern of uiForbidden) {
         expect(pattern.test(code), `${file} matched forbidden pattern ${pattern}`).toBe(false);
       }
+      expect(emojiPattern.test(code), `${file} contains forbidden native system Emoji`).toBe(false);
     }
 
-    const hudDir = resolve(process.cwd(), 'src/ui/hud');
-    const hudFiles = collectSourceFiles(hudDir);
-    expect(hudFiles.length).toBeGreaterThan(0);
-    const emojiPattern = /\p{Extended_Pictographic}/u;
-    for (const file of hudFiles) {
+    const rendererDir = resolve(process.cwd(), 'src/renderer');
+    const rendererFiles = collectSourceFiles(rendererDir);
+    for (const file of rendererFiles) {
       const code = stripComments(readFileSync(file, 'utf8'));
       expect(emojiPattern.test(code), `${file} contains forbidden native system Emoji`).toBe(false);
+    }
+  });
+
+  it('keeps src/assets strictly isolated from upper layers', () => {
+    const assetsDir = resolve(process.cwd(), 'src/assets');
+    const files = collectSourceFiles(assetsDir);
+    expect(files.length).toBeGreaterThan(0);
+
+    const assetsForbidden: readonly RegExp[] = [
+      /from\s+['"](?:\.\.\/)+(?:ai|engine|runtime|state|renderer|ui|storage|audio)(?:\/[^'"]*)?['"]/,
+      /from\s+['"](?:react|react-dom|pixi\.js|zustand)(?:\/[^'"]*)?['"]/,
+    ];
+    for (const file of files) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      for (const pattern of assetsForbidden) {
+        expect(pattern.test(code), `${file} matched forbidden pattern ${pattern}`).toBe(false);
+      }
     }
   });
 

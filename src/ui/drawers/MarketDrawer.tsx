@@ -1,7 +1,9 @@
+import { getWeatherIconId, type AtlasIconId } from '../../assets/svg/index.ts';
 import {
   APP_COPY,
   ERROR_MESSAGE_TEMPLATES,
   formatTemplate,
+  WEATHER_NAMES,
 } from '../../config/copyTemplates.ts';
 import { ITEM_DEFINITIONS } from '../../config/entities.ts';
 import {
@@ -12,11 +14,16 @@ import {
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { MarketResource } from '../../types/ids.ts';
+import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 import { DrawerShell } from './DrawerShell.tsx';
 
-const MARKET_ROWS: readonly { readonly resource: MarketResource; readonly label: string }[] = [
-  { resource: 'timber', label: '建材' },
-  { resource: 'crystal', label: '秘晶' },
+const MARKET_ROWS: readonly {
+  readonly resource: MarketResource;
+  readonly label: string;
+  readonly iconId: AtlasIconId;
+}[] = [
+  { resource: 'timber', label: '建材', iconId: 'badge_timber' },
+  { resource: 'crystal', label: '秘晶', iconId: 'badge_crystal' },
 ];
 
 export function MarketDrawer() {
@@ -52,6 +59,12 @@ export function MarketDrawer() {
     <DrawerShell
       ariaLabel="浮空黑市"
       title="浮空黑市"
+      badges={
+        <span className="inline-flex items-center gap-1 rounded-full border border-border-bronze bg-surface-cloud px-2.5 py-0.5 text-caption text-crystal">
+          <AtlasIcon id={getWeatherIconId(gameState.weather)} size={14} />
+          <span>{WEATHER_NAMES[gameState.weather]}</span>
+        </span>
+      }
       subtitle="全员共享实时行情；操盘书期间仅建材与秘晶市价大幅上涨。"
       onClose={closeDrawer}
     >
@@ -65,7 +78,9 @@ export function MarketDrawer() {
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-hairline bg-surface-cloud px-3 py-2">
-        <div>
+        <div className="flex items-start gap-2">
+          <AtlasIcon id="item_market_manipulator" size={20} className="mt-0.5" />
+          <div>
           <p className="text-caption text-ink-secondary">
             {manipulatorName} · 生效期间市价{' '}
             <span className="font-numeric-badge">+{surgePercent}%</span>，持续{' '}
@@ -79,6 +94,7 @@ export function MarketDrawer() {
               {manipulatorDisabledReason}
             </p>
           )}
+          </div>
         </div>
         <button
           type="button"
@@ -96,7 +112,7 @@ export function MarketDrawer() {
       </div>
 
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {MARKET_ROWS.map(({ resource, label }) => {
+        {MARKET_ROWS.map(({ resource, label, iconId }) => {
           const quote = getMarketQuote(gameState, resource, config);
           const sold = gameState.marketSoldThisRoundByPlayer.human?.[resource] ?? 0;
           const limit = getMarketSellLimit(resource, config);
@@ -130,7 +146,10 @@ export function MarketDrawer() {
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-title text-ink-primary">{label}</h3>
+                  <h3 className="inline-flex items-center gap-1.5 text-title text-ink-primary">
+                    <AtlasIcon id={iconId} size={18} />
+                    <span>{label}</span>
+                  </h3>
                   <p className="font-numeric-badge mt-1 text-caption text-ink-secondary">
                     {formatTemplate(APP_COPY.marketSellQuota, { sold, limit })}
                   </p>

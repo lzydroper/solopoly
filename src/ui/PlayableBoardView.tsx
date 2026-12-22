@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  getBuildingIconId,
+  getStampIconId,
+  getTerrainIconId,
+  getWeatherIconId,
+} from '../assets/svg/index.ts';
+import {
   APP_COPY,
   ERROR_MESSAGE_TEMPLATES,
   formatTemplate,
@@ -13,6 +19,7 @@ import {
 import {
   ITEM_DEFINITIONS,
   MYSTERY_EVENTS,
+  OUTER_ISLAND_IDS,
   TERRAIN_DEFINITIONS,
   VAULT_LEVEL_NAMES,
 } from '../config/entities.ts';
@@ -38,8 +45,11 @@ import { ItemsDrawer } from './drawers/ItemsDrawer.tsx';
 import { MarketDrawer } from './drawers/MarketDrawer.tsx';
 import { TalentsDrawer } from './drawers/TalentsDrawer.tsx';
 import { BattleTickerBar } from './hud/BattleTickerBar.tsx';
+import { CameraControlRail } from './hud/CameraControlRail.tsx';
+import { NodeHoverTooltip } from './hud/NodeHoverTooltip.tsx';
 import { PlayerCrestIcon } from './hud/PlayerCrestIcon.tsx';
 import { RivalGlancePopover } from './hud/RivalGlancePopover.tsx';
+import { AtlasIcon } from './primitives/AtlasIcon.tsx';
 
 export function PlayableBoardView() {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -57,15 +67,19 @@ export function PlayableBoardView() {
   const activeDrawer = useUiStore((s) => s.activeDrawer);
   const activePopover = useUiStore((s) => s.activePopover);
   const targetingState = useUiStore((s) => s.targetingState);
+  const bridgePreview = useUiStore((s) => s.bridgePreview);
   const togglePopover = useUiStore((s) => s.togglePopover);
   const closePopover = useUiStore((s) => s.closePopover);
   const exitTargeting = useUiStore((s) => s.exitTargeting);
+  const setBridgePreview = useUiStore((s) => s.setBridgePreview);
+  const setHoveredJunctionOptionIndex = useUiStore((s) => s.setHoveredJunctionOptionIndex);
   const clearTransientUi = useUiStore((s) => s.clearTransientUi);
 
   const [sellTimber, setSellTimber] = useState(0);
   const [sellCrystal, setSellCrystal] = useState(0);
   const [mortgageIds, setMortgageIds] = useState<string[]>([]);
   const [peeking, setPeeking] = useState(false);
+  const [compendiumNotice, setCompendiumNotice] = useState(false);
 
   const activePlayer = gameState.players[gameState.activePlayerId];
   const human = gameState.players.human;
@@ -82,6 +96,7 @@ export function PlayableBoardView() {
     (pending.kind === 'VICTORY_PROMPT' ||
       gameState.players[pending.playerId]?.isHuman === true);
   const restartGame = () => {
+    setCompendiumNotice(false);
     clearTransientUi();
     startNewGame();
   };
@@ -116,6 +131,10 @@ export function PlayableBoardView() {
         rendererRef.current?.focusPlayer(gameState.activePlayerId, true);
       } else if (ev.key === 'm' || ev.key === 'M') {
         rendererRef.current?.fitAll(true);
+      } else if (ev.key === '+' || ev.key === '=') {
+        rendererRef.current?.zoomBy(1.25);
+      } else if (ev.key === '-' || ev.key === '_') {
+        rendererRef.current?.zoomBy(0.8);
       } else if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4') {
         const store = useGameStore.getState();
         const current = store.gameState;
@@ -142,6 +161,10 @@ export function PlayableBoardView() {
           ui.closePopover();
         } else if (ui.activeDrawer !== null) {
           ui.closeDrawer();
+        } else if (ui.bridgePreview !== null) {
+          ui.setBridgePreview(null);
+        } else {
+          setCompendiumNotice(false);
         }
       } else if (ev.key === ' ') {
         const ui = useUiStore.getState();
@@ -324,6 +347,7 @@ export function PlayableBoardView() {
                   : `目标 ${gameState.options.cashGoal.toLocaleString('en-US')}`}
             </span>
             <div className="flex items-center gap-2">
+              <AtlasIcon id="badge_gold" size={18} />
               <span className="font-numeric-hud text-primary-deep">
                 {human?.cash.toLocaleString('en-US') ?? 0}
               </span>
@@ -338,10 +362,34 @@ export function PlayableBoardView() {
             </div>
           </div>
           <div className="font-numeric-badge flex flex-wrap items-center gap-2 text-ink-secondary">
-            <span>木 {human?.timber ?? 0}</span>
-            <span>晶 {human?.crystal ?? 0}</span>
-            <span>章 {human?.stamps.length ?? 0}/5</span>
-            <span className="rounded border border-border-bronze bg-surface-cloud px-1.5 py-0.5 text-caption text-primary-deep">
+            <span className="inline-flex items-center gap-1">
+              <AtlasIcon id="badge_timber" size={15} />
+              <span>{human?.timber ?? 0}</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <AtlasIcon id="badge_crystal" size={15} />
+              <span>{human?.crystal ?? 0}</span>
+            </span>
+            <span className="inline-flex items-center gap-0.5" title={`区域印章 ${human?.stamps.length ?? 0}/5`}>
+              {OUTER_ISLAND_IDS.map((islandId) => {
+                const lit = human?.stamps.includes(islandId) ?? false;
+                return (
+                  <span
+                    key={islandId}
+                    className={`inline-flex rounded-full p-0.5 transition-opacity ${
+                      lit
+                        ? 'bg-danger-soft ring-1 ring-danger'
+                        : 'bg-surface-parchment-deep/70 opacity-45 grayscale'
+                    }`}
+                  >
+                    <AtlasIcon id={getStampIconId(islandId)} size={14} />
+                  </span>
+                );
+              })}
+              <span className="ml-1">{human?.stamps.length ?? 0}/5</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded border border-border-bronze bg-surface-cloud px-1.5 py-0.5 text-caption text-primary-deep">
+              <AtlasIcon id="badge_vault" size={14} />
               {formatTemplate(APP_COPY.vaultBadge, {
                 level: human?.vaultLevel ?? 1,
                 name: VAULT_LEVEL_NAMES[human?.vaultLevel ?? 1] ?? '行囊',
@@ -352,7 +400,8 @@ export function PlayableBoardView() {
 
         <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-border-bronze bg-surface-parchment px-3 py-2 shadow-(--shadow-hud)">
           <span className="font-numeric-badge text-ink-primary">R{gameState.turn}</span>
-          <span className="text-caption text-crystal">
+          <span className="inline-flex items-center gap-1 text-caption text-crystal">
+            <AtlasIcon id={getWeatherIconId(gameState.weather)} size={16} />
             {formatTemplate(APP_COPY.weatherEffect, {
               name: WEATHER_NAMES[gameState.weather],
               ...WEATHER_MULTIPLIERS[gameState.weather],
@@ -454,6 +503,49 @@ export function PlayableBoardView() {
             </div>
           )}
 
+          {/* 浮桥双岛连通预览条 */}
+          {bridgePreview && (
+            <div
+              role="status"
+              className="pointer-events-auto z-30 flex items-center gap-3 rounded-full border border-border-bronze bg-surface-cloud/98 px-4 py-2 text-caption text-ink-primary shadow-(--shadow-hud)"
+            >
+              <AtlasIcon id="item_bridge_decree" size={16} />
+              <span>
+                <strong>{bridgePreview.name}</strong>：{bridgePreview.fromIslandName} ⇄{' '}
+                {bridgePreview.toIslandName}（
+                <span className={bridgePreview.isOpen ? 'text-success font-semibold' : 'text-danger font-semibold'}>
+                  {bridgePreview.isOpen ? '通行开启' : '已断开'}
+                </span>
+                ）
+              </span>
+              <button
+                type="button"
+                onClick={() => setBridgePreview(null)}
+                className="atlas-focus-ring min-h-[44px] min-w-[44px] cursor-pointer rounded px-2 font-semibold text-ink-secondary hover:text-ink-primary"
+              >
+                关闭
+              </button>
+            </div>
+          )}
+
+          {/* 快捷图鉴预告轻提示（待 Epic 4 S15 完整图鉴接入） */}
+          {compendiumNotice && (
+            <div
+              role="status"
+              className="pointer-events-auto z-30 flex items-center gap-3 rounded-full border border-primary bg-surface-cloud/98 px-4 py-2 text-caption text-ink-primary shadow-(--shadow-hud)"
+            >
+              <AtlasIcon id="relic_junction_compass" size={16} />
+              <span>航海收藏图鉴与生涯战绩将在下一阶段（S15）开放浏览。</span>
+              <button
+                type="button"
+                onClick={() => setCompendiumNotice(false)}
+                className="atlas-focus-ring min-h-[44px] min-w-[44px] cursor-pointer rounded px-2 font-semibold text-primary-deep"
+              >
+                知道了
+              </button>
+            </div>
+          )}
+
           {/* 错误提示 Toast */}
           {lastError && (
             <div
@@ -470,59 +562,85 @@ export function PlayableBoardView() {
       </div>
 
       {/* 右侧镜头控制条 S06 */}
-      <aside className="safe-pad-right fixed right-3 top-[calc(var(--safe-top,0px)+8.5rem)] z-20 flex flex-col gap-2">
-        {[
-          {
-            label: 'F',
-            title: '聚焦当前棋子',
-            onClick: () => rendererRef.current?.focusPlayer(gameState.activePlayerId, true),
-          },
-          { label: 'M', title: '全图总览', onClick: () => rendererRef.current?.fitAll(true) },
-          { label: '+', title: '放大', onClick: () => rendererRef.current?.zoomBy(1.25) },
-          { label: '-', title: '缩小', onClick: () => rendererRef.current?.zoomBy(0.8) },
-        ].map((btn) => (
-          <button
-            key={btn.label}
-            type="button"
-            title={btn.title}
-            aria-label={btn.title}
-            onClick={btn.onClick}
-            className="atlas-focus-ring min-h-[44px] min-w-[44px] cursor-pointer rounded-lg border border-border-bronze bg-surface-cloud text-label text-ink-primary shadow-(--shadow-hud) hover:bg-surface-parchment-alt"
-          >
-            {btn.label}
-          </button>
-        ))}
-      </aside>
+      <CameraControlRail
+        onFocusActive={() => rendererRef.current?.focusPlayer(gameState.activePlayerId, true)}
+        onFitAll={() => rendererRef.current?.fitAll(true)}
+        onZoomIn={() => rendererRef.current?.zoomBy(1.25)}
+        onZoomOut={() => rendererRef.current?.zoomBy(0.8)}
+        onOpenCompendium={() => setCompendiumNotice(true)}
+      />
 
-      {/* 选中节点简卡 */}
-      {selectedNodeInfo && !pending && (
-        <aside className="safe-pad-left fixed bottom-24 left-3 z-20 w-64 rounded-lg border border-border-bronze bg-surface-cloud p-3 shadow-(--shadow-drawer)">
-          <div className="flex items-start justify-between">
-            <div>
-              <h3 className="text-title text-ink-primary">{selectedNodeInfo.meta.name}</h3>
-              <p className="text-caption text-ink-secondary">
-                {selectedNodeInfo.def.name}
-                {selectedNodeInfo.rt.ownerId
-                  ? ` · 归属 ${gameState.players[selectedNodeInfo.rt.ownerId]?.name ?? selectedNodeInfo.rt.ownerId}`
-                  : ''}
-                {selectedNodeInfo.rt.level > 0 ? ` · Lv.${selectedNodeInfo.rt.level}` : ''}
-              </p>
+      {/* 桌面端悬停 120ms 只读节点浮卡 */}
+      <NodeHoverTooltip />
+
+      {/* 选中节点简卡（未勘探秘境保持云雾遮蔽不泄密，已揭开节点展示手绘图标与归属纹章） */}
+      {selectedNodeInfo && !pending && (() => {
+        const isFoggedSecret =
+          selectedNodeInfo.meta.isSecret && !selectedNodeInfo.rt.secretDiscovered;
+        const cardIconId = isFoggedSecret
+          ? 'badge_secret_fog'
+          : (getBuildingIconId(selectedNodeInfo.rt.level, selectedNodeInfo.rt.evolution) ??
+              getTerrainIconId(selectedNodeInfo.rt.terrain));
+        return (
+          <aside className="safe-pad-left fixed bottom-24 left-3 z-20 w-68 rounded-lg border border-border-bronze bg-surface-cloud p-3 shadow-(--shadow-drawer)">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="inline-flex items-center gap-1.5 text-title text-ink-primary">
+                  <AtlasIcon id={cardIconId} size={18} />
+                  <span className="truncate">
+                    {isFoggedSecret ? '未勘探秘境' : selectedNodeInfo.meta.name}
+                  </span>
+                </h3>
+                {isFoggedSecret ? (
+                  <p className="mt-1 text-caption text-ink-secondary">
+                    云雾笼罩中 · 首次踏入将揭开真实地貌与首登奇遇
+                  </p>
+                ) : (
+                  <p className="mt-0.5 flex flex-wrap items-center gap-1 text-caption text-ink-secondary">
+                    <span>{selectedNodeInfo.def.name}</span>
+                    {selectedNodeInfo.rt.ownerId && (
+                      <span className="inline-flex items-center gap-1 text-ink-primary">
+                        <span>·</span>
+                        <PlayerCrestIcon playerId={selectedNodeInfo.rt.ownerId} size={13} />
+                        <span>
+                          {gameState.players[selectedNodeInfo.rt.ownerId]?.name ??
+                            selectedNodeInfo.rt.ownerId}
+                        </span>
+                      </span>
+                    )}
+                    {selectedNodeInfo.rt.level > 0 && (
+                      <span className="font-numeric-badge">· Lv.{selectedNodeInfo.rt.level}</span>
+                    )}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => selectNode(null)}
+                className="atlas-focus-ring min-h-[44px] min-w-[44px] shrink-0 cursor-pointer rounded text-caption text-ink-muted hover:text-ink-primary"
+              >
+                关闭
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => selectNode(null)}
-              className="atlas-focus-ring min-h-[44px] min-w-[44px] cursor-pointer rounded text-caption text-ink-muted hover:text-ink-primary"
-            >
-              关闭
-            </button>
-          </div>
-          {selectedNodeInfo.rt.ownerId && selectedNodeInfo.rt.ownerId !== gameState.activePlayerId && !selectedNodeInfo.rt.mortgaged && (
-            <p className="font-numeric-badge mt-2 text-danger">
-              过路费：{calculateNodeToll(gameState, selectedNodeInfo.meta.id, gameState.activePlayerId, config).total}
-            </p>
-          )}
-        </aside>
-      )}
+            {!isFoggedSecret &&
+              selectedNodeInfo.rt.ownerId &&
+              selectedNodeInfo.rt.ownerId !== gameState.activePlayerId &&
+              !selectedNodeInfo.rt.mortgaged && (
+                <p className="font-numeric-badge mt-2 text-danger">
+                  过路费：
+                  {
+                    calculateNodeToll(
+                      gameState,
+                      selectedNodeInfo.meta.id,
+                      gameState.activePlayerId,
+                      config,
+                    ).total
+                  }
+                </p>
+              )}
+          </aside>
+        );
+      })()}
 
       {/* 底部行动栏 */}
       <footer className="safe-pad-bottom fixed inset-x-0 bottom-0 z-20 flex justify-center px-3 pb-3">
@@ -645,29 +763,51 @@ export function PlayableBoardView() {
       )}
       {activeDrawer === 'talents' && humanCanUseMarket && <TalentsDrawer />}
 
-      {/* S11 岔路预判卡 */}
+      {/* S11 岔路预判卡（与地图高亮分支双向联动，支持直点地图高亮分支行进） */}
       {showHumanPending && pending?.kind === 'JUNCTION_CHOICE' && (
-        <div className="safe-pad-bottom fixed inset-x-0 bottom-20 z-30 flex justify-center px-3">
-          <div className="w-full max-w-2xl rounded-xl border border-border-bronze bg-surface-cloud p-4 shadow-(--shadow-modal)">
-            <h2 className="text-heading text-ink-primary">
-              岔路抉择（剩余 {pending.remainingSteps} 步）
-            </h2>
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {pending.options.map((optId) => {
+        <div className="safe-pad-bottom pointer-events-none fixed inset-x-0 bottom-20 z-30 flex justify-center px-3">
+          <div className="pointer-events-auto w-full max-w-2xl rounded-xl border border-border-bronze bg-surface-cloud/96 p-3.5 shadow-(--shadow-modal)">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-heading text-ink-primary">
+                选择行进方向（剩余 <span className="tabular-nums">{pending.remainingSteps}</span> 步）
+              </h2>
+              <span className="text-caption text-primary-deep">
+                也可直接点击地图上的高亮分支节点行进
+              </span>
+            </div>
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {pending.options.map((optId, idx) => {
                 const node = config.map.nodes.find((n) => n.id === optId);
                 const info = pending.lookaheads[optId];
                 return (
                   <button
                     key={optId}
                     type="button"
-                    onClick={() =>
-                      dispatch({ type: 'CHOOSE_JUNCTION', actorId: pending.playerId, nextNodeId: optId })
-                    }
-                    className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border border-border-bronze bg-surface-parchment p-3 text-left hover:bg-surface-parchment-alt"
+                    onMouseEnter={() => setHoveredJunctionOptionIndex(idx)}
+                    onMouseLeave={() => setHoveredJunctionOptionIndex(null)}
+                    onFocus={() => setHoveredJunctionOptionIndex(idx)}
+                    onBlur={() => setHoveredJunctionOptionIndex(null)}
+                    onClick={() => {
+                      setHoveredJunctionOptionIndex(null);
+                      dispatch({ type: 'CHOOSE_JUNCTION', actorId: pending.playerId, nextNodeId: optId });
+                    }}
+                    className="atlas-focus-ring min-h-[56px] cursor-pointer rounded-lg border border-border-bronze bg-surface-parchment p-3 text-left transition-colors hover:bg-surface-parchment-alt"
                   >
                     <div className="text-title text-ink-primary">{node?.name ?? optId}</div>
-                    <div className="mt-1 text-caption text-ink-secondary">
-                      前瞻 6 步：检查点 {info?.checkpoints.length ?? 0} · 秘境 {info?.secrets.length ?? 0} · 可购地 {info?.buyableNodes.length ?? 0}
+                    <div className="mt-1 flex flex-wrap gap-1.5 text-caption">
+                      {(info?.checkpoints.length ?? 0) > 0 && (
+                        <span className="rounded bg-success-soft px-1.5 py-0.5 text-success tabular-nums">
+                          检查点 {info?.checkpoints.length}
+                        </span>
+                      )}
+                      {(info?.secrets.length ?? 0) > 0 && (
+                        <span className="rounded bg-relic-soft px-1.5 py-0.5 text-relic tabular-nums">
+                          未勘探秘境 {info?.secrets.length}
+                        </span>
+                      )}
+                      {(info?.checkpoints.length ?? 0) === 0 && (info?.secrets.length ?? 0) === 0 && (
+                        <span className="text-ink-secondary">前方廊道可继续探索</span>
+                      )}
                     </div>
                   </button>
                 );

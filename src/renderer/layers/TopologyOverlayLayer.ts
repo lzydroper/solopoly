@@ -1,0 +1,165 @@
+import { Container, Graphics } from 'pixi.js';
+import { isBuyableTerrain } from '../../config/entities.ts';
+import type { BridgeDefinition, MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
+import type { GameState } from '../../engine/state.ts';
+import type { NodeId } from '../../types/ids.ts';
+
+const GOLD_PRIMARY = 0xd4942a;
+const TIMBER_COLOR = 0x7a4f2b;
+const INK_PRIMARY = 0x3a2b1f;
+const INK_MUTED = 0x7c6652;
+const PARCHMENT_PLANK = 0xe8d8b9;
+
+export interface BridgeClickInfo {
+  readonly bridge: BridgeDefinition;
+  readonly fromNode: MapNode;
+  readonly toNode: MapNode;
+  readonly isOpen: boolean;
+}
+
+/**
+ * Z-2 拓扑叠加层：常规航海路网、同属相邻未抵押领地鎏金连携光脉、7–8 座木石/符文浮桥开合态。
+ * 支持点击浮桥预览连通双岛名与开合状态。
+ */
+export class TopologyOverlayLayer {
+  readonly container = new Container();
+
+  constructor() {
+    this.container.label = 'TopologyOverlayLayer';
+  }
+
+  render(
+    map: MapDefinition,
+    nodeLookup: ReadonlyMap<NodeId, MapNode>,
+    state: GameState,
+    onBridgeTap: (info: BridgeClickInfo) => void,
+    wasDragGesture: () => boolean,
+  ): void {
+    const removed = this.container.removeChildren();
+    for (const child of removed) {
+      child.destroy({ children: true, texture: false, textureSource: false });
+    }
+
+    const routesGfx = new Graphics();
+
+    for (const edge of map.edges) {
+      const a = nodeLookup.get(edge.from);
+      const b = nodeLookup.get(edge.to);
+      if (!a || !b) continue;
+
+      const isSynergy = isSynergyPair(state, a.id, b.id);
+
+      if (isSynergy) {
+        // 外层暖金柔光 + 内层 3.5px 鎏金实线
+        routesGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
+        routesGfx.stroke({ color: GOLD_PRIMARY, width: 9, alpha: 0.28, cap: 'round' });
+        routesGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
+        routesGfx.stroke({ color: GOLD_PRIMARY, width: 3.8, alpha: 0.96, cap: 'round' });
+      } else {
+        routesGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
+        routesGfx.stroke({ color: 0x8f7a60, width: 2.6, alpha: 0.62, cap: 'round' });
+      }
+    }
+    this.container.addChild(routesGfx);
+
+    // 7–8 座木石/符文浮桥（开启实木桥板 / 关闭断裂虚线与桥墩），可点击预览双岛名
+    for (const bridge of map.bridges) {
+      const a = nodeLookup.get(bridge.from);
+      const b = nodeLookup.get(bridge.to);
+      if (!a || !b) continue;
+      const isOpen = state.bridges[bridge.id] ?? bridge.defaultOpen;
+
+      const bridgeGfx = new Graphics();
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = -dy / dist;
+      const ny = dx / dist;
+
+      if (isOpen) {
+        // 若开启态浮桥两端同属未抵押可购领地，同步叠加鎏金连携光脉（与 countAdjacentSameOwner 一致）
+        if (isSynergyPair(state, a.id, b.id)) {
+          bridgeGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
+          bridgeGfx.stroke({ color: GOLD_PRIMARY, width: 16, alpha: 0.34, cap: 'round' });
+        }
+        // 开启态：双侧原木护栏 + 木板横木
+        bridgeGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
+        bridgeGfx.stroke({ color: TIMBER_COLOR, width: 10, alpha: 0.94, cap: 'round' });
+        bridgeGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
+        bridgeGfx.stroke({ color: PARCHMENT_PLANK, width: 5.5, alpha: 0.95, cap: 'round' });
+
+        const plankCount = Math.max(3, Math.floor(dist / 16));
+        for (let i = 1; i < plankCount; i += 1) {
+          const t = i / plankCount;
+          const px = a.x + dx * t;
+          const py = a.y + dy * t;
+          bridgeGfx
+            .moveTo(px - nx * 4.5, py - ny * 4.5)
+            .lineTo(px + nx * 4.5, py + ny * 4.5);
+          bridgeGfx.stroke({ color: INK_PRIMARY, width: 1.4, alpha: 0.72 });
+        }
+      } else {
+        // 关闭态：两端桥墩 + 断裂虚线
+        const segments = Math.max(4, Math.floor(dist / 14));
+        for (let i = 0; i < segments; i += 2) {
+          const t0 = i / segments;
+          const t1 = Math.min(1, (i + 1) / segments);
+          bridgeGfx
+            .moveTo(a.x + dx * t0, a.y + dy * t0)
+            .lineTo(a.x + dx * t1, a.y + dy * t1);
+          bridgeGfx.stroke({ color: INK_MUTED, width: 3, alpha: 0.65, cap: 'round' });
+        }
+        // 中央断口双叉
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        bridgeGfx.circle(mx, my, 8);
+        bridgeGfx.fill({ color: 0xf7d9d4, alpha: 0.95 });
+        bridgeGfx.stroke({ color: 0xb52b24, width: 1.8 });
+        bridgeGfx.moveTo(mx - 3.5, my - 3.5).lineTo(mx + 3.5, my + 3.5);
+        bridgeGfx.moveTo(mx + 3.5, my - 3.5).lineTo(mx - 3.5, my + 3.5);
+        bridgeGfx.stroke({ color: 0xb52b24, width: 1.8, cap: 'round' });
+      }
+
+      // 两端桥墩锚点
+      for (const endT of [0.16, 0.84]) {
+        const px = a.x + dx * endT;
+        const py = a.y + dy * endT;
+        bridgeGfx.circle(px, py, 4.5);
+        bridgeGfx.fill({ color: isOpen ? GOLD_PRIMARY : INK_MUTED });
+        bridgeGfx.stroke({ color: INK_PRIMARY, width: 1.5 });
+      }
+
+      // 透明宽热区用于点击浮桥预览连通双岛名
+      bridgeGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
+      bridgeGfx.stroke({ color: 0xffffff, width: 20, alpha: 0.001 });
+      bridgeGfx.eventMode = 'static';
+      bridgeGfx.cursor = 'pointer';
+      bridgeGfx.on('pointertap', (ev) => {
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        if (wasDragGesture()) return;
+        onBridgeTap({ bridge, fromNode: a, toNode: b, isOpen });
+      });
+
+      this.container.addChild(bridgeGfx);
+    }
+  }
+
+  dispose(): void {
+    this.container.destroy({ children: true, texture: false, textureSource: false });
+  }
+}
+
+function isSynergyPair(state: GameState, aId: NodeId, bId: NodeId): boolean {
+  const stateA = state.nodes[aId];
+  const stateB = state.nodes[bId];
+  return (
+    stateA !== undefined &&
+    stateB !== undefined &&
+    isBuyableTerrain(stateA.terrain) &&
+    isBuyableTerrain(stateB.terrain) &&
+    stateA.ownerId !== null &&
+    stateA.ownerId === stateB.ownerId &&
+    !stateA.mortgaged &&
+    !stateB.mortgaged
+  );
+}

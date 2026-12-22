@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { getBuildingIconId, getTerrainIconId } from '../../assets/svg/index.ts';
 import { APP_COPY, formatTemplate } from '../../config/copyTemplates.ts';
 import { MAX_REMOTE_UPGRADES_PER_TURN } from '../../config/constants.ts';
 import {
@@ -17,6 +18,7 @@ import {
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { IslandId, NodeId } from '../../types/ids.ts';
+import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 import { DrawerShell } from './DrawerShell.tsx';
 
 interface EstatesDrawerProps {
@@ -211,11 +213,18 @@ export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
                       selectNode(meta.id);
                       onFocusNode(meta.id);
                     }}
-                    className="atlas-focus-ring min-h-[44px] cursor-pointer text-left text-title text-ink-primary underline-offset-2 hover:underline"
+                    className="atlas-focus-ring inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-left text-title text-ink-primary underline-offset-2 hover:underline"
                   >
-                    {meta.name} · Lv.{rt.level}
-                    {evolutionLabel ? `（${evolutionLabel}）` : ''}
-                    {rt.mortgaged ? ' [已抵押]' : ''}
+                    <AtlasIcon
+                      id={getBuildingIconId(rt.level, rt.evolution) ?? getTerrainIconId(rt.terrain)}
+                      size={20}
+                    />
+                    <span>
+                      {meta.name} · Lv.{rt.level}
+                      {evolutionLabel ? `（${evolutionLabel}）` : ''}
+                      {rt.mortgaged ? ' [已抵押]' : ''}
+                    </span>
+                    {rt.mortgaged && <AtlasIcon id="badge_mortgage" size={16} />}
                   </button>
                   <p className="mt-0.5 text-caption text-ink-secondary">
                     {ISLAND_DEFINITIONS[meta.islandId].name} · {def.name} · 连携{' '}

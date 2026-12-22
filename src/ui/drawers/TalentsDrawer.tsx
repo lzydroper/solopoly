@@ -15,6 +15,7 @@ import { evaluateTalentUnlock, getActiveBountyId } from '../../engine/progressio
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { TalentId } from '../../types/ids.ts';
+import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 import { DrawerShell } from './DrawerShell.tsx';
 
 export function TalentsDrawer() {
@@ -42,8 +43,11 @@ export function TalentsDrawer() {
       ariaLabel={APP_COPY.talentsDrawerTitle}
       title={APP_COPY.talentsDrawerTitle}
       badges={
-        <span className="font-numeric-badge rounded-full border border-border-bronze bg-surface-cloud px-2.5 py-0.5 text-caption text-ink-primary">
-          秘晶 {human.crystal} · 遗物 {human.relics.length}/{TOTAL_RELIC_COUNT}
+        <span className="font-numeric-badge inline-flex items-center gap-1.5 rounded-full border border-border-bronze bg-surface-cloud px-2.5 py-0.5 text-caption text-ink-primary">
+          <AtlasIcon id="badge_crystal" size={14} />
+          <span>{human.crystal}</span>
+          <span>·</span>
+          <span>遗物 {human.relics.length}/{TOTAL_RELIC_COUNT}</span>
         </span>
       }
       subtitle={`${tierRuleSummary}（遗物仅校验不消耗）。`}
