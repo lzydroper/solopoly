@@ -5,6 +5,8 @@ interface DrawerShellProps {
   readonly title: string;
   readonly badges?: ReactNode;
   readonly subtitle?: ReactNode;
+  readonly tall?: boolean;
+  readonly compact?: boolean;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }
@@ -20,19 +22,27 @@ export function DrawerShell({
   title,
   badges,
   subtitle,
+  tall = false,
+  compact = false,
   onClose,
   children,
 }: DrawerShellProps) {
   const [dragStartY, setDragStartY] = useState<number | null>(null);
 
+  const heightClass = tall
+    ? 'h-[min(74vh,640px)]'
+    : compact
+      ? 'h-auto max-h-[min(56vh,420px)]'
+      : 'atlas-drawer-height';
+
   return (
     <aside
       role="dialog"
       aria-label={ariaLabel}
-      className="safe-pad-bottom fixed inset-x-0 bottom-20 z-20 mx-auto flex h-[min(56vh,480px)] w-[calc(100%-1.5rem)] max-w-4xl flex-col overflow-hidden rounded-xl border border-border-bronze bg-surface-parchment shadow-(--shadow-drawer) isolate [backface-visibility:hidden] [transform:translateZ(0)]"
+      className={`safe-pad-bottom fixed inset-x-0 bottom-20 z-30 mx-auto flex w-[calc(100%-1.5rem)] max-w-4xl flex-col overflow-hidden rounded-2xl border border-border-bronze/90 bg-surface-parchment/96 backdrop-blur-md shadow-(--shadow-drawer) isolate [backface-visibility:hidden] [transform:translateZ(0)] ${heightClass}`}
     >
       <div
-        className="flex shrink-0 touch-none items-start justify-between gap-3 border-b border-border-hairline bg-surface-parchment px-4 py-3"
+        className="flex shrink-0 touch-none items-center justify-between gap-3 border-b border-border-hairline/80 bg-surface-parchment/95 px-5 py-3"
         onPointerDown={(event) => {
           if (event.pointerType !== 'mouse') {
             event.currentTarget.setPointerCapture(event.pointerId);

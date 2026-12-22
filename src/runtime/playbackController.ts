@@ -79,7 +79,7 @@ export function resolveEventPlaybackDurationMs(
 
 /**
  * 固定节奏有序领域事件播演队列（D3 / N2）。
- * - 严格 FIFO 顺序消费，人类 200ms/步、AI 150ms/步、掷骰 380ms、浮桥 450ms、盖章 220ms；
+ * - 严格 FIFO 顺序消费，人类 260ms/步、AI 220ms/步、掷骰 480ms、浮桥 560ms、盖章 340ms；
  * - prefers-reduced-motion 下统一 120ms；
  * - 严禁任何倍速切换或一键快进 API；
  * - cancel() / dispose() 彻底取消挂起定时器并清空队列，防重开新局旧回调泄露。

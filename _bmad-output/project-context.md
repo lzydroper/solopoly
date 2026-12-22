@@ -34,7 +34,7 @@ _本文件专为后续参与开发的 AI Agent 编写，仅浓缩容易被遗漏
 - **显式 `PendingInteraction` 中断流**：岔路、护盾抵伤、债务赎身（S14，含步进中途机器人决斗败北欠费 `AFTER_ROBOT_DUEL` 恢复反向与余步）、星门、奇遇、地貌选择、机器人比骰、Lv.4 进化与胜负转无尽全部建模为可序列化 `GameState.pendingInteraction`，**严禁使用 `await openModal()` 异步回调阻塞结算管线**，确保任意节点自动存档后刷新可原位恢复。
 - **单层互斥 UI 纪律**：React 19 侧通过 `uiStore` 单一枚举字段严格保证至多同时存在 1 个抽屉或 1 个模态弹窗，**严禁双层弹窗叠加**；S12/S14 弹窗需保留「按住窥视地图（`opacity: 0.12` + `pointer-events: none`）」瞬态。
 - **Tailwind v4 CSS-First 令牌**：在 `src/styles/theme.css` 通过 `@import "tailwindcss";` 与 `@theme` 1:1 映射 `DESIGN.md` 全量色彩/排版/圆角令牌，不使用旧版 `tailwind.config.js`，不引入外部字体 CDN。
-- **固定节奏有序事件播演**：引擎同步返回 `DomainEvent[]`，由 `src/runtime/playbackController.ts` 按固定步进节奏（人类 `200ms/步`、AI `150ms/步`；`prefers-reduced-motion` 下 `120ms` 淡入淡出）顺序播演；**已移除一键快进与 `1x/2x/4x` 倍速，S05 仅保留高优战况摘要条**。
+- **固定节奏有序事件播演**：引擎同步返回 `DomainEvent[]`，由 `src/runtime/playbackController.ts` 按固定步进节奏（人类 `260ms/步`、AI `220ms/步`；`prefers-reduced-motion` 下 `120ms` 淡入淡出）顺序播演；**已移除一键快进与 `1x/2x/4x` 倍速，S05 仅保留高优战况摘要条**。
 
 ### 性能与内存规则（Performance & Memory Rules）
 

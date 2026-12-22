@@ -2,6 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { isBuyableTerrain } from '../../config/entities.ts';
 import type { BridgeDefinition, MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { GameState } from '../../engine/state.ts';
+import type { BoardTheme } from '../../state/uiStore.ts';
 import type { NodeId } from '../../types/ids.ts';
 
 const GOLD_PRIMARY = 0xd4942a;
@@ -34,7 +35,9 @@ export class TopologyOverlayLayer {
     state: GameState,
     onBridgeTap: (info: BridgeClickInfo) => void,
     wasDragGesture: () => boolean,
+    theme: BoardTheme = 'parchment',
   ): void {
+    const isAstral = theme === 'astral';
     const removed = this.container.removeChildren();
     for (const child of removed) {
       child.destroy({ children: true, texture: false, textureSource: false });
@@ -52,12 +55,27 @@ export class TopologyOverlayLayer {
       if (isSynergy) {
         // 外层暖金柔光 + 内层 3.5px 鎏金实线
         routesGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
-        routesGfx.stroke({ color: GOLD_PRIMARY, width: 9, alpha: 0.28, cap: 'round' });
+        routesGfx.stroke({
+          color: isAstral ? 0xf5c45e : GOLD_PRIMARY,
+          width: isAstral ? 11 : 9,
+          alpha: isAstral ? 0.34 : 0.28,
+          cap: 'round',
+        });
         routesGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
-        routesGfx.stroke({ color: GOLD_PRIMARY, width: 3.8, alpha: 0.96, cap: 'round' });
+        routesGfx.stroke({
+          color: isAstral ? 0xf7cf74 : GOLD_PRIMARY,
+          width: 3.8,
+          alpha: 0.96,
+          cap: 'round',
+        });
       } else {
         routesGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
-        routesGfx.stroke({ color: 0x8f7a60, width: 2.6, alpha: 0.62, cap: 'round' });
+        routesGfx.stroke({
+          color: isAstral ? 0x5c7aa8 : 0x8f7a60,
+          width: isAstral ? 2.2 : 2.4,
+          alpha: isAstral ? 0.55 : 0.56,
+          cap: 'round',
+        });
       }
     }
     this.container.addChild(routesGfx);

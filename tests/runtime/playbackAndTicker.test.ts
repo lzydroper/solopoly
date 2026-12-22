@@ -9,8 +9,11 @@ import {
   type GameState,
 } from '../../src/engine/state.ts';
 import {
+  appendBattleLogEntries,
   appendTickerEntries,
+  extractBattleLogEntries,
   extractBattleTickerEntries,
+  MAX_BATTLE_LOG_HISTORY,
   MAX_TICKER_HISTORY,
 } from '../../src/runtime/battleTicker.ts';
 import {
@@ -313,6 +316,40 @@ describe('Story 2.5 BattleTicker high-priority filtering, 10-entry cap & 80% war
     history = appendTickerEntries(history, first.entries);
     expect(history).toHaveLength(MAX_TICKER_HISTORY);
     expect(history[0]?.category).toBe('warning80');
+  });
+
+  it('extracts full real-time battle logs (including routine dice/tax/buy/toll) capped at MAX_BATTLE_LOG_HISTORY', () => {
+    const prev = makeState();
+    const next: GameState = { ...prev, turn: 3 };
+    const events: DomainEvent[] = [
+      { type: 'dice:rolled', playerId: 'human', values: [4], total: 4 },
+      { type: 'tax:collected', playerId: 'human', turn: 3, amount: 40 },
+      { type: 'property:bought', playerId: 'crimson', nodeId: 'harbor_02', pricePaid: 220 },
+      {
+        type: 'toll:paid',
+        payerId: 'human',
+        ownerId: 'crimson',
+        nodeId: 'harbor_02',
+        amount: 120,
+        shieldUsed: false,
+      },
+      { type: 'bridge:toggled', playerId: 'abyss', bridgeId: 'bridge_01', isOpen: false },
+    ];
+
+    const logs = extractBattleLogEntries(prev, next, events, config);
+    expect(logs).toHaveLength(5);
+    expect(logs[0]?.message).toContain('掷出 4 点');
+    expect(logs[1]?.message).toContain('-40 金');
+    expect(logs[2]?.message).toContain('购入');
+    expect(logs[3]?.tone).toBe('danger');
+    expect(logs[4]?.major).toBe(true);
+
+    let merged = appendBattleLogEntries([], logs);
+    for (let i = 0; i < 25; i += 1) {
+      merged = appendBattleLogEntries(merged, logs);
+    }
+    expect(merged).toHaveLength(MAX_BATTLE_LOG_HISTORY);
+    expect(merged[0]?.major).toBe(true);
   });
 });
 

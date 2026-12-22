@@ -15,25 +15,25 @@ export interface BgmTrack {
 export const BGM_PLAYLIST: readonly BgmTrack[] = [
   {
     id: 'skyward_cartography',
-    title: '云端航海图',
+    title: 'Skyward Cartography',
     src: '/assets/audio/bgm/skyward_cartography.m4a',
     defaultOrder: 1,
   },
   {
     id: 'distant_horizon',
-    title: '远方地平线',
+    title: 'Distant Horizon',
     src: '/assets/audio/bgm/distant_horizon.m4a',
     defaultOrder: 2,
   },
   {
     id: 'catharsis',
-    title: '风息凯歌',
+    title: 'Catharsis',
     src: '/assets/audio/bgm/catharsis.m4a',
     defaultOrder: 3,
   },
   {
     id: 'cloud_gen_shin',
-    title: '云海秘境',
+    title: 'Cloud Gen Shin',
     src: '/assets/audio/bgm/cloud_gen_shin.m4a',
     defaultOrder: 4,
   },

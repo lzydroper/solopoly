@@ -5,7 +5,9 @@ import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
 import { createInitialGameState, type GameConfig, type GameState } from '../../src/engine/state.ts';
 import {
   buildJunctionHighlightMap,
+  computeFloatingIslets,
   computeIslandHullPolygon,
+  computeSmoothIslandCurve,
   evaluateDangerToll,
 } from '../../src/renderer/boardVisualModel.ts';
 import { buildCameraZoomSnapshot, clampCameraZoom } from '../../src/renderer/CameraController.ts';
@@ -104,12 +106,17 @@ describe('Story 3.2 boardVisualModel & CameraController zoom limits', () => {
     expect(fortressEval.reason).toBe('fortress');
   });
 
-  it('builds closed expanded hull polygons for all 6 islands in Archipelago v2.0', () => {
+  it('builds closed expanded hull polygons, smooth organic curves, and floating islets for all 6 islands', () => {
     const islands: IslandId[] = ['harbor', 'glacier', 'peninsula', 'lava', 'reef', 'peak'];
-    for (const islandId of islands) {
+    for (let i = 0; i < islands.length; i += 1) {
+      const islandId = islands[i]!;
       const nodes = ARCHIPELAGO_V2_MAP.nodes.filter((n) => n.islandId === islandId);
       const poly = computeIslandHullPolygon(nodes, 64);
       expect(poly.length).toBeGreaterThanOrEqual(3);
+      const smooth = computeSmoothIslandCurve(poly, 8);
+      expect(smooth.length).toBeGreaterThanOrEqual(poly.length * 8);
+      const islets = computeFloatingIslets(poly, i + 1);
+      expect(islets.length).toBeGreaterThanOrEqual(3);
     }
   });
 

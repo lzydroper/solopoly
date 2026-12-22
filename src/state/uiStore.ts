@@ -1,10 +1,12 @@
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import type { BridgeTargetOption, TargetNodeEvaluation } from '../engine/items.ts';
+import { runtimeBus } from '../runtime/eventBus.ts';
 import type { BridgeId, ItemId, NodeId } from '../types/ids.ts';
 
 export type DrawerId = 'items' | 'market' | 'estates' | 'talents';
 export type PopoverId = 'rivals' | 'ticker';
+export type BoardTheme = 'astral' | 'parchment';
 
 export interface TargetingState {
   readonly itemId: ItemId;
@@ -48,6 +50,8 @@ interface UiStoreState {
   readonly bridgePreview: BridgePreviewState | null;
   readonly hoveredJunctionOptionIndex: number | null;
   readonly cameraUi: CameraUiState;
+  readonly reducedMotionOverride: boolean | null;
+  readonly boardTheme: BoardTheme;
   readonly openDrawer: (drawer: DrawerId) => void;
   readonly closeDrawer: () => void;
   readonly toggleDrawer: (drawer: DrawerId) => void;
@@ -60,6 +64,9 @@ interface UiStoreState {
   readonly setBridgePreview: (preview: BridgePreviewState | null) => void;
   readonly setHoveredJunctionOptionIndex: (index: number | null) => void;
   readonly setCameraUi: (next: CameraUiState) => void;
+  readonly setReducedMotionOverride: (value: boolean | null) => void;
+  readonly setBoardTheme: (theme: BoardTheme) => void;
+  readonly toggleBoardTheme: () => void;
   readonly clearTransientUi: () => void;
 }
 
@@ -76,25 +83,43 @@ export const useUiStore = create<UiStoreState>()(
     bridgePreview: null,
     hoveredJunctionOptionIndex: null,
     cameraUi: DEFAULT_CAMERA_UI,
-    openDrawer: (drawer) =>
-      set({ activeDrawer: drawer, activePopover: null, targetingState: null, bridgePreview: null }),
+    reducedMotionOverride: null,
+    boardTheme: 'astral',
+    openDrawer: (drawer) => {
+      runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
+      set({ activeDrawer: drawer, activePopover: null, targetingState: null, bridgePreview: null });
+    },
     closeDrawer: () => set({ activeDrawer: null }),
     toggleDrawer: (drawer) =>
-      set((state) => ({
-        activeDrawer: state.activeDrawer === drawer ? null : drawer,
-        activePopover: null,
-        targetingState: null,
-        bridgePreview: null,
-      })),
-    openPopover: (popover) =>
-      set({ activePopover: popover, activeDrawer: null, targetingState: null }),
+      set((state) => {
+        const nextDrawer = state.activeDrawer === drawer ? null : drawer;
+        if (nextDrawer !== null) {
+          runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
+        }
+        return {
+          activeDrawer: nextDrawer,
+          activePopover: null,
+          targetingState: null,
+          bridgePreview: null,
+        };
+      }),
+    openPopover: (popover) => {
+      runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
+      set({ activePopover: popover, activeDrawer: null, targetingState: null });
+    },
     closePopover: () => set({ activePopover: null }),
     togglePopover: (popover) =>
-      set((state) => ({
-        activePopover: state.activePopover === popover ? null : popover,
-        activeDrawer: null,
-        targetingState: null,
-      })),
+      set((state) => {
+        const nextPopover = state.activePopover === popover ? null : popover;
+        if (nextPopover !== null) {
+          runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
+        }
+        return {
+          activePopover: nextPopover,
+          activeDrawer: null,
+          targetingState: null,
+        };
+      }),
     enterTargeting: (targeting) =>
       set({ activeDrawer: null, activePopover: null, targetingState: targeting, bridgePreview: null }),
     exitTargeting: () => set({ targetingState: null }),
@@ -103,6 +128,12 @@ export const useUiStore = create<UiStoreState>()(
     setHoveredJunctionOptionIndex: (hoveredJunctionOptionIndex) =>
       set({ hoveredJunctionOptionIndex }),
     setCameraUi: (cameraUi) => set({ cameraUi }),
+    setReducedMotionOverride: (reducedMotionOverride) => set({ reducedMotionOverride }),
+    setBoardTheme: (boardTheme) => set({ boardTheme }),
+    toggleBoardTheme: () =>
+      set((state) => ({
+        boardTheme: state.boardTheme === 'astral' ? 'parchment' : 'astral',
+      })),
     clearTransientUi: () =>
       set({
         activeDrawer: null,

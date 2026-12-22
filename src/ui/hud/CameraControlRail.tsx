@@ -25,8 +25,8 @@ export function CameraControlRail({
   return (
     <aside
       aria-label="地图镜头控制"
-      style={{ top: 'calc(var(--safe-top, 0px) + 5.5rem)' }}
-      className="safe-pad-right pointer-events-auto fixed right-3 z-20 flex flex-col gap-2 rounded-lg border border-border-bronze bg-surface-cloud/95 p-1.5 shadow-(--shadow-hud)"
+      style={{ top: 'calc(var(--safe-top, 0px) + 5rem)' }}
+      className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] z-20 flex flex-col gap-1.5 rounded-xl border border-border-bronze/85 bg-surface-cloud/90 p-1.5 backdrop-blur-md shadow-(--shadow-hud)"
     >
       <button
         type="button"

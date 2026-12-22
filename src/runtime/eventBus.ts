@@ -8,6 +8,18 @@ export type RuntimeSignals = {
   };
   'camera:fitAll': { readonly animated: boolean };
   'audio:playSfx': { readonly sfxId: SfxId; readonly pitchShift?: number };
+  'vfx:burst': {
+    readonly nodeId: NodeId;
+    readonly colorHex?: number;
+    readonly count?: number;
+  };
+  'vfx:floatingText': {
+    readonly nodeId: NodeId;
+    readonly text: string;
+    readonly tone: 'gold' | 'danger' | 'success' | 'info';
+  };
+  'vfx:dangerFlash': { readonly active: boolean };
+  'board:reset': Record<string, never>;
   'ui:showToast': {
     readonly message: string;
     readonly tone: 'info' | 'warning' | 'danger' | 'success';

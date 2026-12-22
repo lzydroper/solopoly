@@ -4,7 +4,7 @@ import type { MapNode } from '../config/mapArchipelagoV2.ts';
 import type { GameState } from '../engine/state.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { useGameStore } from '../state/gameStore.ts';
-import { useUiStore, type TargetingState } from '../state/uiStore.ts';
+import { useUiStore, type BoardTheme, type TargetingState } from '../state/uiStore.ts';
 import type { NodeId, PlayerId } from '../types/ids.ts';
 import { buildJunctionHighlightMap } from './boardVisualModel.ts';
 import { CameraController } from './CameraController.ts';
@@ -17,7 +17,8 @@ import { TopologyOverlayLayer, type BridgeClickInfo } from './layers/TopologyOve
 import { VfxLayer } from './layers/VfxLayer.ts';
 import { TextureAtlasCache, type TextureAtlasCacheStats } from './TextureAtlasCache.ts';
 
-const SKY_COLOR = 0xdceef8;
+const SKY_COLOR_PARCHMENT = 0xdceef8;
+const SKY_COLOR_ASTRAL = 0x070c1b;
 const DESKTOP_HOVER_DELAY_MS = 120;
 
 /**
@@ -42,6 +43,9 @@ export class BoardRenderer {
   private unsubscribeUi: (() => void) | null = null;
   private unsubscribeBusFocus: (() => void) | null = null;
   private unsubscribeBusFitAll: (() => void) | null = null;
+  private unsubscribeBusBurst: (() => void) | null = null;
+  private unsubscribeBusFloatText: (() => void) | null = null;
+  private unsubscribeBusReset: (() => void) | null = null;
   private reducedMotionQuery: MediaQueryList | null = null;
   private reducedMotion = false;
   private hoverTimer: ReturnType<typeof setTimeout> | null = null;
@@ -56,7 +60,20 @@ export class BoardRenderer {
   };
 
   private readonly onTickerUpdate = (ticker: Ticker): void => {
-    this.skyCloudLayer.update(ticker.deltaMS / 1000, this.reducedMotion);
+    const dtSec = ticker.deltaMS / 1000;
+    const effectiveReduced = useUiStore.getState().reducedMotionOverride ?? this.reducedMotion;
+    this.camera?.update(dtSec, effectiveReduced);
+    this.skyCloudLayer.update(
+      dtSec,
+      effectiveReduced,
+      this.world.position.x,
+      this.world.position.y,
+      this.app?.screen.width ?? 1280,
+      this.app?.screen.height ?? 720,
+    );
+    this.islandTerrainLayer.update(dtSec, effectiveReduced);
+    this.tokenLayer.update(dtSec, effectiveReduced);
+    this.vfxLayer.update(dtSec, effectiveReduced);
   };
 
   private scheduleRender(): void {
@@ -77,6 +94,7 @@ export class BoardRenderer {
         ui.targetingState,
         game.visualTokenOverrides,
         ui.hoveredJunctionOptionIndex,
+        ui.boardTheme,
       );
     });
   }
@@ -99,12 +117,13 @@ export class BoardRenderer {
   }
 
   async mount(container: HTMLElement): Promise<void> {
+    const initialTheme = useUiStore.getState().boardTheme;
     const app = new Application();
     await app.init({
       resizeTo: container,
       preference: 'webgpu',
       antialias: true,
-      background: SKY_COLOR,
+      background: initialTheme === 'astral' ? SKY_COLOR_ASTRAL : SKY_COLOR_PARCHMENT,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
       autoDensity: true,
     });
@@ -120,8 +139,10 @@ export class BoardRenderer {
     app.canvas.style.overscrollBehavior = 'none';
     container.appendChild(app.canvas);
 
+    // Z-0 视差天穹层独立挂于 stage 最底层（不受世界缩放挤压），Z-1~Z-6 挂于 world
+    this.skyCloudLayer.setTheme(initialTheme);
+    this.skyCloudLayer.resize(app.screen.width, app.screen.height);
     this.world.addChild(
-      this.skyCloudLayer.container,
       this.islandTerrainLayer.container,
       this.topologyOverlayLayer.container,
       this.nodeTileLayer.container,
@@ -135,7 +156,19 @@ export class BoardRenderer {
       this.reducedMotionQuery.addEventListener('change', this.onReducedMotionChange);
     }
 
-    app.stage.addChild(this.world);
+    app.stage.addChild(this.skyCloudLayer.container, this.world);
+    app.stage.eventMode = 'static';
+    app.stage.hitArea = app.screen;
+    app.stage.on('pointertap', (ev) => {
+      if (ev.target !== app.stage) return;
+      if (this.camera?.wasDragGesture()) return;
+      if (useGameStore.getState().selectedNodeId !== null) {
+        useGameStore.getState().selectNode(null);
+      }
+      if (useUiStore.getState().bridgePreview !== null) {
+        useUiStore.getState().setBridgePreview(null);
+      }
+    });
     app.ticker.add(this.onTickerUpdate);
 
     this.camera = new CameraController(
@@ -173,6 +206,7 @@ export class BoardRenderer {
       useUiStore.getState().targetingState,
       initialStore.visualTokenOverrides,
       useUiStore.getState().hoveredJunctionOptionIndex,
+      useUiStore.getState().boardTheme,
     );
 
     this.unsubscribe = useGameStore.subscribe(
@@ -203,6 +237,7 @@ export class BoardRenderer {
       (s) => ({
         targetingState: s.targetingState,
         hoveredJunctionOptionIndex: s.hoveredJunctionOptionIndex,
+        boardTheme: s.boardTheme,
       }),
       (next, prev) => {
         if (next.targetingState !== prev.targetingState) {
@@ -212,12 +247,18 @@ export class BoardRenderer {
             this.focusPlayer(useGameStore.getState().gameState.activePlayerId);
           }
         }
+        if (next.boardTheme !== prev.boardTheme && this.app) {
+          this.app.renderer.background.color =
+            next.boardTheme === 'astral' ? SKY_COLOR_ASTRAL : SKY_COLOR_PARCHMENT;
+          this.skyCloudLayer.setTheme(next.boardTheme);
+        }
         this.scheduleRender();
       },
       {
         equalityFn: (a, b) =>
           a.targetingState === b.targetingState &&
-          a.hoveredJunctionOptionIndex === b.hoveredJunctionOptionIndex,
+          a.hoveredJunctionOptionIndex === b.hoveredJunctionOptionIndex &&
+          a.boardTheme === b.boardTheme,
       },
     );
 
@@ -226,6 +267,33 @@ export class BoardRenderer {
     });
     this.unsubscribeBusFitAll = runtimeBus.on('camera:fitAll', () => {
       this.fitAll(true);
+    });
+    this.unsubscribeBusBurst = runtimeBus.on('vfx:burst', ({ nodeId, colorHex, count }) => {
+      const node = useGameStore.getState().config.map.nodes.find((n) => n.id === nodeId);
+      if (node) {
+        const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+        const effectiveReduced =
+          useUiStore.getState().reducedMotionOverride ?? this.reducedMotion;
+        this.vfxLayer.spawnBurst(node.x, node.y, colorHex, count, isMobile, effectiveReduced);
+      }
+    });
+    this.unsubscribeBusFloatText = runtimeBus.on(
+      'vfx:floatingText',
+      ({ nodeId, text, tone }) => {
+        const node = useGameStore.getState().config.map.nodes.find((n) => n.id === nodeId);
+        if (node) {
+          const effectiveReduced =
+            useUiStore.getState().reducedMotionOverride ?? this.reducedMotion;
+          this.vfxLayer.spawnFloatingText(node.x, node.y, text, tone, effectiveReduced);
+        }
+      },
+    );
+    this.unsubscribeBusReset = runtimeBus.on('board:reset', () => {
+      this.autoFollowPaused = false;
+      this.tokenLayer.reset();
+      this.vfxLayer.clearActiveEffects();
+      this.fitAll(false);
+      this.scheduleRender();
     });
   }
 
@@ -244,7 +312,7 @@ export class BoardRenderer {
       if (n.y < minY) minY = n.y;
       if (n.y > maxY) maxY = n.y;
     }
-    this.camera?.fitAll({ minX, maxX, minY, maxY });
+    this.camera?.fitAll({ minX, maxX, minY, maxY }, !userInitiated);
     this.syncCameraUi();
   }
 
@@ -302,6 +370,12 @@ export class BoardRenderer {
     this.unsubscribeBusFocus = null;
     this.unsubscribeBusFitAll?.();
     this.unsubscribeBusFitAll = null;
+    this.unsubscribeBusBurst?.();
+    this.unsubscribeBusBurst = null;
+    this.unsubscribeBusFloatText?.();
+    this.unsubscribeBusFloatText = null;
+    this.unsubscribeBusReset?.();
+    this.unsubscribeBusReset = null;
     this.camera?.dispose();
     this.camera = null;
     if (this.app) {
@@ -336,10 +410,12 @@ export class BoardRenderer {
       return;
     }
 
-    // S11 多岔路直点地图高亮分支行进
+    // S11 多岔路仅直点高亮首步方向节点行进（其余远格点击保持查看地价，防止误提交）
     if (!game.isPlaybackBusy) {
       const junctionMap = buildJunctionHighlightMap(game.gameState);
-      const chosenNextNodeId = junctionMap?.clickableNodeToOption[nodeId];
+      const chosenNextNodeId = junctionMap?.branches.find(
+        (b) => b.firstStepNodeId === nodeId,
+      )?.firstStepNodeId;
       if (chosenNextNodeId) {
         useUiStore.getState().setHoveredJunctionOptionIndex(null);
         game.dispatchCommand({
@@ -393,6 +469,7 @@ export class BoardRenderer {
     targetingState: TargetingState | null,
     visualTokenOverrides: Readonly<Record<PlayerId, NodeId>>,
     hoveredJunctionOptionIndex: number | null,
+    theme: BoardTheme,
   ): void {
     const config = useGameStore.getState().config;
     const map = config.map;
@@ -405,13 +482,16 @@ export class BoardRenderer {
       ? null
       : buildJunctionHighlightMap(state);
 
-    this.islandTerrainLayer.render(map);
+    this.skyCloudLayer.setTheme(theme);
+    this.skyCloudLayer.setWeather(state.weather);
+    this.islandTerrainLayer.render(map, theme);
     this.topologyOverlayLayer.render(
       map,
       nodeLookup,
       state,
       this.handleBridgeTap,
       () => this.camera?.wasDragGesture() ?? false,
+      theme,
     );
     this.nodeTileLayer.render(
       config,
@@ -425,8 +505,9 @@ export class BoardRenderer {
         onNodeHoverEnd: this.handleNodeHoverEnd,
         wasDragGesture: () => this.camera?.wasDragGesture() ?? false,
       },
+      theme,
     );
-    this.fogSecretLayer.render(map, state, this.textureCache);
+    this.fogSecretLayer.render(map, state, this.textureCache, theme);
     this.tokenLayer.render(nodeLookup, state, visualTokenOverrides, this.textureCache);
     this.vfxLayer.renderHighlights(
       map,

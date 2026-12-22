@@ -42,6 +42,7 @@ export function TalentsDrawer() {
     <DrawerShell
       ariaLabel={APP_COPY.talentsDrawerTitle}
       title={APP_COPY.talentsDrawerTitle}
+      tall
       badges={
         <span className="font-numeric-badge inline-flex items-center gap-1.5 rounded-full border border-border-bronze bg-surface-cloud px-2.5 py-0.5 text-caption text-ink-primary">
           <AtlasIcon id="badge_crystal" size={14} />
@@ -68,8 +69,10 @@ export function TalentsDrawer() {
                 key={branchId}
                 className="flex flex-col gap-2 rounded-lg border border-border-hairline bg-surface-cloud p-2.5"
               >
-                <div className="text-title text-primary-deep">{TALENT_BRANCH_NAMES[branchId]}</div>
-                {branchTalents.map((talent) => {
+                <div className="mb-1 text-center text-title font-bold text-primary-deep">
+                  {TALENT_BRANCH_NAMES[branchId]}
+                </div>
+                {branchTalents.map((talent, tierIdx) => {
                   const unlocked = human.talents.includes(talent.id);
                   const check = evaluateTalentUnlock(gameState, 'human', talent.id);
                   const disabledReason =
@@ -81,36 +84,49 @@ export function TalentsDrawer() {
                       : '';
 
                   return (
-                    <div
-                      key={talent.id}
-                      className={`rounded-md border p-2.5 ${
-                        unlocked
-                          ? 'border-border-bronze bg-surface-parchment'
-                          : 'border-border-hairline bg-surface-parchment-alt/60'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-label text-ink-primary">
-                          T{talent.tier} · {talent.name}
-                        </span>
-                        <span className="font-numeric-badge text-caption text-ink-secondary">
-                          {talent.crystalCost} 晶
-                          {talent.requiredRelics > 0 ? ` / ≥${talent.requiredRelics} 遗物` : ''}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-caption text-ink-secondary">{talent.description}</p>
-                      {unlocked ? (
-                        <span className="mt-2 inline-block rounded bg-primary/25 px-2 py-0.5 text-caption font-semibold text-primary-deep">
-                          已解锁
-                        </span>
-                      ) : (
-                        <div className="mt-2">
-                          {disabledReason && (
-                            <p className="mb-1 text-caption text-danger">{disabledReason}</p>
-                          )}
+                    <div key={talent.id} className="flex flex-col">
+                      {tierIdx > 0 && (
+                        <div aria-hidden="true" className="my-0.5 flex flex-col items-center">
+                          <span
+                            className={`h-2 w-0.5 ${
+                              unlocked ? 'bg-primary-deep' : 'bg-border-bronze/70'
+                            }`}
+                          />
+                          <span
+                            className={`h-0 w-0 border-x-[4px] border-t-[5px] border-x-transparent ${
+                              unlocked ? 'border-t-primary-deep' : 'border-t-border-bronze/70'
+                            }`}
+                          />
+                        </div>
+                      )}
+                      <div
+                        className={`flex min-h-[132px] flex-col justify-between gap-1.5 rounded-md border px-2.5 py-2 ${
+                          unlocked
+                            ? 'border-border-bronze bg-surface-parchment'
+                            : 'border-border-hairline bg-surface-parchment-alt/60'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-label text-ink-primary">
+                            T{talent.tier} · {talent.name}
+                          </span>
+                          <span className="font-numeric-badge shrink-0 text-[11px] text-ink-secondary">
+                            {talent.crystalCost}晶
+                            {talent.requiredRelics > 0 ? `/${talent.requiredRelics}遗物` : ''}
+                          </span>
+                        </div>
+                        <p className="line-clamp-2 text-[11px] leading-snug text-ink-secondary">
+                          {talent.description}
+                        </p>
+                        {unlocked ? (
+                          <span className="inline-flex w-fit rounded bg-primary/25 px-2 py-0.5 text-[11px] font-semibold text-primary-deep">
+                            已解锁
+                          </span>
+                        ) : (
                           <button
                             type="button"
                             disabled={!check.canUnlock}
+                            title={disabledReason || undefined}
                             onClick={() =>
                               dispatch({
                                 type: 'UNLOCK_TALENT',
@@ -118,12 +134,14 @@ export function TalentsDrawer() {
                                 talentId: talent.id,
                               })
                             }
-                            className="atlas-focus-ring min-h-[44px] w-full cursor-pointer rounded-md border border-border-bronze bg-primary px-3 text-caption text-ink-primary enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted"
+                            className="atlas-focus-ring min-h-[44px] w-full cursor-pointer rounded border border-border-bronze bg-primary px-2 text-caption font-semibold text-ink-primary enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted"
                           >
-                            消耗 {talent.crystalCost} 秘晶解锁
+                            {check.canUnlock
+                              ? `消耗 ${talent.crystalCost} 秘晶解锁`
+                              : disabledReason || `需 ${talent.crystalCost} 秘晶`}
                           </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   );
                 })}

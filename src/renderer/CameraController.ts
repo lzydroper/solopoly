@@ -52,6 +52,9 @@ export class CameraController {
   private originY = 0;
   private lastPinchDistance: number | null = null;
   private zoom = 0.72;
+  private targetX: number | null = null;
+  private targetY: number | null = null;
+  private targetZoom: number | null = null;
 
   constructor(
     world: Container,
@@ -80,31 +83,96 @@ export class CameraController {
     return buildCameraZoomSnapshot(this.zoom);
   }
 
-  fitAll(bounds: { minX: number; maxX: number; minY: number; maxY: number }): void {
+  /**
+   * 平滑镜头插值更新（由 Pixi Ticker 驱动，热路径零分配）：
+   * 仅当存在目标坐标时执行指数缓动；拖拽/缩放时自动清空目标绝不与用户争抢镜头。
+   */
+  update(deltaSeconds: number, reducedMotion: boolean): void {
+    if (this.targetX === null || this.targetY === null) {
+      return;
+    }
+    const goalZoom = this.targetZoom ?? this.zoom;
+    if (reducedMotion) {
+      this.zoom = goalZoom;
+      this.world.scale.set(this.zoom);
+      this.world.position.set(this.targetX, this.targetY);
+      this.clearTarget();
+      this.emitZoomChange();
+      return;
+    }
+    const dt = deltaSeconds > 0.08 ? 0.08 : Math.max(0, deltaSeconds);
+    const factor = 1 - Math.exp(-9.5 * dt);
+    const nextZoom = this.zoom + (goalZoom - this.zoom) * factor;
+    const nextX = this.world.position.x + (this.targetX - this.world.position.x) * factor;
+    const nextY = this.world.position.y + (this.targetY - this.world.position.y) * factor;
+
+    const donePos = Math.abs(this.targetX - nextX) < 0.6 && Math.abs(this.targetY - nextY) < 0.6;
+    const doneZoom = Math.abs(goalZoom - nextZoom) < 0.002;
+    if (donePos && doneZoom) {
+      this.zoom = goalZoom;
+      this.world.scale.set(this.zoom);
+      this.world.position.set(this.targetX, this.targetY);
+      this.clearTarget();
+      this.emitZoomChange();
+    } else {
+      this.zoom = nextZoom;
+      this.world.scale.set(this.zoom);
+      this.world.position.set(nextX, nextY);
+    }
+  }
+
+  private clearTarget(): void {
+    this.targetX = null;
+    this.targetY = null;
+    this.targetZoom = null;
+  }
+
+  fitAll(
+    bounds: { minX: number; maxX: number; minY: number; maxY: number },
+    immediate = true,
+  ): void {
     const rect = this.element.getBoundingClientRect();
     const viewW = Math.max(320, rect.width || 1280);
     const viewH = Math.max(240, rect.height || 720);
     const mapW = Math.max(200, bounds.maxX - bounds.minX + 280);
     const mapH = Math.max(200, bounds.maxY - bounds.minY + 280);
-    const fitScale = Math.min(viewW / mapW, viewH / mapH);
-    this.zoom = clampCameraZoom(fitScale);
-    this.world.scale.set(this.zoom);
-
+    const fitScale = clampCameraZoom(Math.min(viewW / mapW, viewH / mapH));
     const cx = (bounds.minX + bounds.maxX) / 2;
     const cy = (bounds.minY + bounds.maxY) / 2;
-    this.world.position.set(viewW / 2 - cx * this.zoom, viewH / 2 - cy * this.zoom);
+    const goalX = viewW / 2 - cx * fitScale;
+    const goalY = viewH / 2 - cy * fitScale;
+
+    if (immediate) {
+      this.zoom = fitScale;
+      this.world.scale.set(this.zoom);
+      this.world.position.set(goalX, goalY);
+      this.clearTarget();
+    } else {
+      this.targetZoom = fitScale;
+      this.targetX = goalX;
+      this.targetY = goalY;
+    }
     this.emitZoomChange();
   }
 
-  focusPoint(worldX: number, worldY: number, targetZoom?: number): void {
+  focusPoint(worldX: number, worldY: number, targetZoom?: number, immediate = false): void {
     const rect = this.element.getBoundingClientRect();
     const viewW = Math.max(320, rect.width || 1280);
     const viewH = Math.max(240, rect.height || 720);
-    if (targetZoom !== undefined) {
-      this.zoom = clampCameraZoom(targetZoom);
+    const goalZoom = targetZoom !== undefined ? clampCameraZoom(targetZoom) : this.zoom;
+    const goalX = viewW / 2 - worldX * goalZoom;
+    const goalY = viewH * 0.48 - worldY * goalZoom;
+
+    if (immediate) {
+      this.zoom = goalZoom;
       this.world.scale.set(this.zoom);
+      this.world.position.set(goalX, goalY);
+      this.clearTarget();
+    } else {
+      this.targetZoom = goalZoom;
+      this.targetX = goalX;
+      this.targetY = goalY;
     }
-    this.world.position.set(viewW / 2 - worldX * this.zoom, viewH / 2 - worldY * this.zoom);
     this.emitZoomChange();
   }
 
@@ -206,6 +274,7 @@ export class CameraController {
     const dy = ev.clientY - this.startY;
     if (!this.hasExceededThreshold && Math.hypot(dx, dy) > CAMERA_DRAG_THRESHOLD_PX) {
       this.hasExceededThreshold = true;
+      this.clearTarget();
       this.onManualControl?.();
     }
     if (this.hasExceededThreshold) {
@@ -265,6 +334,7 @@ export class CameraController {
   }
 
   private zoomAt(screenX: number, screenY: number, nextZoomRaw: number): void {
+    this.clearTarget();
     const nextZoom = clampCameraZoom(nextZoomRaw);
     const worldX = (screenX - this.world.position.x) / this.zoom;
     const worldY = (screenY - this.world.position.y) / this.zoom;

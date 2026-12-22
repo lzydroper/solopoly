@@ -10,11 +10,25 @@ const INK_PRIMARY = 0x3a2b1f;
 const GOLD_PRIMARY = 0xd4942a;
 const SURFACE_CLOUD = 0xfffdf7;
 
+interface TokenAnimState {
+  readonly nodeContainer: Container;
+  readonly bodyContainer: Container;
+  x: number;
+  y: number;
+  startX: number;
+  startY: number;
+  targetX: number;
+  targetY: number;
+  hopProgress: number;
+}
+
 /**
- * Z-2 棋子层（1–6 枚玩家棋子，带暖褐椭圆接触影、专属纹章 Sprite 与同格环形均布防重叠）。
+ * Z-2 棋子层（1–6 枚玩家棋子）：
+ * 保留持久化节点容器并在 Ticker 中执行平滑抛物线起跳插值（还原原型棋子跃动桌游手感，热路径零分配）。
  */
 export class TokenLayer {
   readonly container = new Container();
+  private readonly animMap = new Map<PlayerId, TokenAnimState>();
 
   constructor() {
     this.container.label = 'TokenLayer';
@@ -27,19 +41,25 @@ export class TokenLayer {
     visualTokenOverrides: Readonly<Record<PlayerId, NodeId>>,
     textureCache: TextureAtlasCache,
   ): void {
-    const removed = this.container.removeChildren();
-    for (const child of removed) {
-      child.destroy({ children: true, texture: false, textureSource: false });
-    }
-
+    const visiblePlayers = new Set<PlayerId>();
     const byNode = new Map<NodeId, PlayerId[]>();
+
     for (const playerId of state.playerOrder) {
       const p = state.players[playerId];
       if (!p || (p.bankrupt && !Object.hasOwn(visualTokenOverrides, playerId))) continue;
+      visiblePlayers.add(playerId);
       const visualNodeId = visualTokenOverrides[playerId] ?? p.position;
       const list = byNode.get(visualNodeId) ?? [];
       list.push(playerId);
       byNode.set(visualNodeId, list);
+    }
+
+    // 清理已破产退场的棋子
+    for (const [pid, anim] of this.animMap) {
+      if (!visiblePlayers.has(pid)) {
+        anim.nodeContainer.destroy({ children: true, texture: false, textureSource: false });
+        this.animMap.delete(pid);
+      }
     }
 
     for (const [nodeId, occupants] of byNode) {
@@ -54,24 +74,56 @@ export class TokenLayer {
         const isActive = playerId === state.activePlayerId;
         const tokenRadius = isActive ? 13 : 10.5;
 
+        let anim = this.animMap.get(playerId);
+        if (!anim) {
+          const nodeContainer = new Container();
+          const bodyContainer = new Container();
+          nodeContainer.addChild(bodyContainer);
+          nodeContainer.position.set(tx, ty);
+          this.container.addChild(nodeContainer);
+          anim = {
+            nodeContainer,
+            bodyContainer,
+            x: tx,
+            y: ty,
+            startX: tx,
+            startY: ty,
+            targetX: tx,
+            targetY: ty,
+            hopProgress: 1,
+          };
+          this.animMap.set(playerId, anim);
+        } else if (Math.hypot(tx - anim.targetX, ty - anim.targetY) > 1.5) {
+          // 触发平滑弧线跳跃过渡
+          anim.startX = anim.x;
+          anim.startY = anim.y;
+          anim.targetX = tx;
+          anim.targetY = ty;
+          anim.hopProgress = 0;
+        }
+
+        // 重绘棋子视觉（保留 nodeContainer 的平滑位置状态）
+        const removed = anim.bodyContainer.removeChildren();
+        for (const child of removed) {
+          child.destroy({ children: true, texture: false, textureSource: false });
+        }
+
         const tokenGfx = new Graphics();
-        // 棋子底部椭圆接触影（DESIGN.md Z-2）
-        tokenGfx.ellipse(tx, ty + tokenRadius - 1, tokenRadius * 0.9, tokenRadius * 0.42);
+        tokenGfx.ellipse(0, tokenRadius - 1, tokenRadius * 0.9, tokenRadius * 0.42);
         tokenGfx.fill({ color: INK_PRIMARY, alpha: 0.28 });
 
-        // 活跃玩家外圈鎏金光环
         if (isActive) {
-          tokenGfx.circle(tx, ty, tokenRadius + 3.5);
+          tokenGfx.circle(0, 0, tokenRadius + 3.5);
           tokenGfx.stroke({ color: GOLD_PRIMARY, width: 2, alpha: 0.85 });
         }
 
-        tokenGfx.circle(tx, ty, tokenRadius);
+        tokenGfx.circle(0, 0, tokenRadius);
         tokenGfx.fill({ color: getPlayerColorHex(playerId) });
         tokenGfx.stroke({
           color: isActive ? GOLD_PRIMARY : SURFACE_CLOUD,
           width: isActive ? 2.8 : 2,
         });
-        this.container.addChild(tokenGfx);
+        anim.bodyContainer.addChild(tokenGfx);
 
         const tex = textureCache.get(getPlayerCrestIconId(playerId));
         if (tex !== Texture.EMPTY) {
@@ -79,14 +131,56 @@ export class TokenLayer {
           crest.anchor.set(0.5);
           crest.width = tokenRadius * 1.55;
           crest.height = tokenRadius * 1.55;
-          crest.position.set(tx, ty);
-          this.container.addChild(crest);
+          anim.bodyContainer.addChild(crest);
         }
       });
     }
   }
 
+  update(deltaSeconds: number, reducedMotion: boolean): void {
+    if (deltaSeconds <= 0) return;
+    const dt = deltaSeconds > 0.08 ? 0.08 : deltaSeconds;
+    const hopSpeed = 4.6;
+
+    for (const anim of this.animMap.values()) {
+      if (anim.hopProgress >= 1) {
+        continue;
+      }
+      if (reducedMotion) {
+        anim.hopProgress = 1;
+        anim.x = anim.targetX;
+        anim.y = anim.targetY;
+        anim.nodeContainer.position.set(anim.x, anim.y);
+        anim.bodyContainer.position.set(0, 0);
+        anim.bodyContainer.scale.set(1);
+        continue;
+      }
+
+      anim.hopProgress = Math.min(1, anim.hopProgress + dt * hopSpeed);
+      const t = anim.hopProgress;
+      // 平滑 ease-out 水平位移 + 正弦弧线起跳与轻弹缩放
+      const ease = 1 - (1 - t) * (1 - t);
+      anim.x = anim.startX + (anim.targetX - anim.startX) * ease;
+      anim.y = anim.startY + (anim.targetY - anim.startY) * ease;
+      const arcLift = Math.sin(t * Math.PI) * 18;
+      const bounceScale = 1 + Math.sin(t * Math.PI) * 0.16;
+
+      anim.nodeContainer.position.set(anim.x, anim.y);
+      anim.bodyContainer.position.set(0, -arcLift);
+      anim.bodyContainer.scale.set(bounceScale);
+    }
+  }
+
+  reset(): void {
+    const removed = this.container.removeChildren();
+    for (const child of removed) {
+      child.destroy({ children: true, texture: false, textureSource: false });
+    }
+    this.animMap.clear();
+  }
+
   dispose(): void {
     this.container.destroy({ children: true, texture: false, textureSource: false });
+    this.animMap.clear();
   }
 }

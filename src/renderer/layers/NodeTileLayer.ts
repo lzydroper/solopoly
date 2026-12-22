@@ -8,7 +8,7 @@ import {
 import { getPlayerColorHex } from '../../config/aiProfiles.ts';
 import type { MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { GameConfig, GameState } from '../../engine/state.ts';
-import type { TargetingState } from '../../state/uiStore.ts';
+import type { BoardTheme, TargetingState } from '../../state/uiStore.ts';
 import type { IslandId, NodeId } from '../../types/ids.ts';
 import { evaluateDangerToll } from '../../engine/economy.ts';
 import type { TextureAtlasCache } from '../TextureAtlasCache.ts';
@@ -53,6 +53,15 @@ export class NodeTileLayer {
     fontSize: 11,
     fill: INK_PRIMARY,
     fontWeight: '600',
+    stroke: { color: 0xfffdf7, width: 2.5 },
+  });
+
+  private readonly astralLabelStyle = new TextStyle({
+    fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif',
+    fontSize: 11,
+    fill: 0xe6edf8,
+    fontWeight: '600',
+    stroke: { color: 0x070b18, width: 3 },
   });
 
   private readonly numericWhiteStyle = new TextStyle({
@@ -87,6 +96,7 @@ export class NodeTileLayer {
     targetingState: TargetingState | null,
     textureCache: TextureAtlasCache,
     handlers: NodeTileInteractionHandlers,
+    theme: BoardTheme = 'parchment',
   ): void {
     const removed = this.container.removeChildren();
     for (const child of removed) {
@@ -102,6 +112,7 @@ export class NodeTileLayer {
         targetingState,
         textureCache,
         handlers,
+        theme,
       );
     }
   }
@@ -128,7 +139,9 @@ export class NodeTileLayer {
     targetingState: TargetingState | null,
     textureCache: TextureAtlasCache,
     handlers: NodeTileInteractionHandlers,
+    theme: BoardTheme,
   ): void {
+    const isAstral = theme === 'astral';
     const runtime = state.nodes[node.id];
     const nodeContainer = new Container();
     nodeContainer.position.set(node.x, node.y);
@@ -164,43 +177,64 @@ export class NodeTileLayer {
     const danger = evaluateDangerToll(state, node.id, config);
     const gfx = new Graphics();
 
-    // 纸片接触暖影（DESIGN.md Z-2）
-    gfx.circle(2, 3, radius);
-    gfx.fill({ color: INK_PRIMARY, alpha: 0.16 });
+    // 纸片接触暖影 / 星海柔晕
+    if (isAstral) {
+      gfx.circle(0, 2, radius + 3);
+      gfx.fill({ color: 0x040712, alpha: 0.48 });
+    } else {
+      gfx.circle(2, 3, radius);
+      gfx.fill({ color: INK_PRIMARY, alpha: 0.14 });
+    }
 
-    // 节点基底：未抵押取象牙/岛屿浅底，已抵押取凹陷羊皮纸色
+    // 节点基底：星海主题用深蓝玻璃底（高辨识），羊皮纸主题用柔象牙/岛屿浅底
     const baseFill = runtime?.mortgaged
-      ? MORTGAGE_TINT
-      : runtime?.ownerId
-        ? SURFACE_CLOUD
-        : ISLAND_COLORS[node.islandId];
+      ? isAstral
+        ? 0x262e42
+        : MORTGAGE_TINT
+      : isAstral
+        ? runtime?.ownerId
+          ? 0x202d4a
+          : 0x152039
+        : runtime?.ownerId
+          ? SURFACE_CLOUD
+          : ISLAND_COLORS[node.islandId];
     gfx.circle(0, 0, radius);
-    gfx.fill({ color: baseFill, alpha: 0.98 });
+    gfx.fill({ color: baseFill, alpha: isAstral ? 0.94 : 0.98 });
 
     // 抵押斜纹蒙层
     if (runtime?.mortgaged) {
       for (let offset = -12; offset <= 12; offset += 8) {
         gfx.moveTo(offset - 8, -10).lineTo(offset + 8, 10);
       }
-      gfx.stroke({ color: INK_PRIMARY, width: 1.2, alpha: 0.22 });
+      gfx.stroke({ color: isAstral ? 0x8ea0c0 : INK_PRIMARY, width: 1.2, alpha: 0.25 });
     }
 
-    // 主描边：选目标合法 > 选中 > 高危 > 归属玩家色 > 咽喉 > 主墨色
+    // 主描边：选目标合法 > 选中 > 高危 > 归属玩家色 > 咽喉 > 柔和默认边（降噪让领地/棋子跳出来）
     const ownerColor =
       runtime?.ownerId !== null && runtime?.ownerId !== undefined
         ? getPlayerColorHex(runtime.ownerId)
         : null;
     const strokeColor = isValidTarget
-      ? SUCCESS_COLOR
+      ? isAstral
+        ? 0x45c98e
+        : SUCCESS_COLOR
       : selectedNodeId === node.id
-        ? GOLD_PRIMARY
+        ? isAstral
+          ? 0xf7cc66
+          : GOLD_PRIMARY
         : danger.isDanger
-          ? DANGER_COLOR
+          ? isAstral
+            ? 0xf05a54
+            : DANGER_COLOR
           : ownerColor !== null
             ? ownerColor
             : node.isChokepoint
-              ? WARNING_COLOR
-              : INK_PRIMARY;
+              ? isAstral
+                ? 0xe0a238
+                : WARNING_COLOR
+              : isAstral
+                ? 0x5d76a6
+                : 0x6f5a44;
     const strokeWidth = isValidTarget
       ? 4.5
       : selectedNodeId === node.id
@@ -208,11 +242,17 @@ export class NodeTileLayer {
         : danger.isDanger
           ? 3.2
           : ownerColor !== null
-            ? 3
-            : 2;
+            ? 3.2
+            : 1.8;
 
     gfx.circle(0, 0, radius);
-    gfx.stroke({ color: strokeColor, width: strokeWidth });
+    gfx.stroke({ color: strokeColor, width: strokeWidth, alpha: ownerColor || selectedNodeId === node.id || isValidTarget || danger.isDanger ? 0.98 : 0.78 });
+
+    // 选中态外圈柔和光环
+    if (selectedNodeId === node.id) {
+      gfx.circle(0, 0, radius + 5);
+      gfx.stroke({ color: isAstral ? 0xf7cc66 : GOLD_PRIMARY, width: 2, alpha: 0.65 });
+    }
 
     // 高危敌方过路费朱红双环警戒（DESIGN.md: #B52B24）
     if (danger.isDanger) {
@@ -354,7 +394,7 @@ export class NodeTileLayer {
     // 节点名称（未勘探秘境隐藏真实名称，防雾中泄密）
     const label = new Text({
       text: isFoggedSecret ? '未勘探秘境' : node.name,
-      style: this.labelStyle,
+      style: isAstral ? this.astralLabelStyle : this.labelStyle,
     });
     label.anchor.set(0.5, 0);
     label.position.set(0, radius + 5);

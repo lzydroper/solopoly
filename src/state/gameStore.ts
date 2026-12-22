@@ -14,8 +14,11 @@ import {
   type GameState,
 } from '../engine/state.ts';
 import {
+  appendBattleLogEntries,
   appendTickerEntries,
+  extractBattleLogEntries,
   extractBattleTickerEntries,
+  type BattleLogEntry,
   type BattleTickerEntry,
 } from '../runtime/battleTicker.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
@@ -23,6 +26,7 @@ import { EventPlaybackController } from '../runtime/playbackController.ts';
 import { LocalSessionTransport } from '../runtime/transport.ts';
 import type { NodeId, PlayerId } from '../types/ids.ts';
 import { err, ok, type GameError, type Result } from '../types/result.ts';
+import { useUiStore } from './uiStore.ts';
 
 export const DEFAULT_GAME_CONFIG: GameConfig = {
   map: ARCHIPELAGO_V2_MAP,
@@ -58,6 +62,7 @@ export interface GameStoreState {
   readonly isPlaybackBusy: boolean;
   readonly visualTokenOverrides: Readonly<Record<PlayerId, NodeId>>;
   readonly tickerEntries: readonly BattleTickerEntry[];
+  readonly battleLogs: readonly BattleLogEntry[];
   readonly warnedAiIds: readonly PlayerId[];
   readonly dispatchCommand: (command: ClientGameCommand) => Result<void, GameError>;
   readonly selectNode: (nodeId: NodeId | null) => void;
@@ -94,7 +99,18 @@ function computeInitialVisualOverrides(
 }
 
 const transport = new LocalSessionTransport();
-const playbackController = new EventPlaybackController();
+const playbackController = new EventPlaybackController({
+  isReducedMotion: () => {
+    const override = useUiStore.getState().reducedMotionOverride;
+    if (override !== null) {
+      return override;
+    }
+    if (typeof globalThis.matchMedia !== 'function') {
+      return false;
+    }
+    return globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  },
+});
 let lastDispatchError: GameError | null = null;
 let sessionGeneration = 0;
 let aiStepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -195,6 +211,8 @@ export const useGameStore = create<GameStoreState>()(
         current.warnedAiIds,
       );
       const nextTicker = appendTickerEntries(current.tickerEntries, entries);
+      const logIncoming = extractBattleLogEntries(prevState, nextState, events, current.config);
+      const nextLogs = appendBattleLogEntries(current.battleLogs, logIncoming);
       const initialOverrides = computeInitialVisualOverrides(events);
       const gen = sessionGeneration;
 
@@ -209,6 +227,7 @@ export const useGameStore = create<GameStoreState>()(
         isPlaybackBusy: true,
         visualTokenOverrides: initialOverrides,
         tickerEntries: nextTicker,
+        battleLogs: nextLogs,
         warnedAiIds: nextWarnedAiIds,
       }));
 
@@ -231,11 +250,70 @@ export const useGameStore = create<GameStoreState>()(
               },
             }));
             runtimeBus.emit('camera:focusNode', { nodeId: ev.toNodeId, source: 'auto' });
+            runtimeBus.emit('audio:playSfx', { sfxId: 'token_step' });
+          } else if (ev.type === 'dice:rolled') {
+            runtimeBus.emit('audio:playSfx', { sfxId: 'dice_roll' });
+          } else if (ev.type === 'stamp:collected') {
+            runtimeBus.emit('audio:playSfx', { sfxId: 'wax_stamp' });
+            const pos = get().visualTokenOverrides[ev.playerId] ?? nextState.players[ev.playerId]?.position;
+            if (pos) {
+              runtimeBus.emit('vfx:floatingText', { nodeId: pos, text: '盖章!', tone: 'gold' });
+            }
+          } else if (ev.type === 'harbor:settled') {
+            runtimeBus.emit('audio:playSfx', { sfxId: 'coin_cascade' });
+            const pos = get().visualTokenOverrides[ev.playerId] ?? nextState.players[ev.playerId]?.position;
+            if (pos) {
+              runtimeBus.emit('vfx:burst', { nodeId: pos, colorHex: 0xd4942a, count: ev.stamps >= 3 ? 28 : 16 });
+              runtimeBus.emit('vfx:floatingText', {
+                nodeId: pos,
+                text: `+${ev.goldEarned}`,
+                tone: 'gold',
+              });
+            }
+          } else if (ev.type === 'robot:duelResolved') {
+            runtimeBus.emit('audio:playSfx', { sfxId: 'robot_duel' });
+            if (!ev.won && ev.penaltyGold > 0) {
+              runtimeBus.emit('vfx:floatingText', {
+                nodeId: ev.nodeId,
+                text: `-${ev.penaltyGold}`,
+                tone: 'danger',
+              });
+            }
+          } else if (ev.type === 'robot:destroyed') {
+            if (ev.poolWon > 0) {
+              runtimeBus.emit('audio:playSfx', { sfxId: 'coin_cascade' });
+            }
+            runtimeBus.emit('vfx:burst', { nodeId: ev.nodeId, colorHex: 0xe2a63c, count: 24 });
+            if (ev.poolWon > 0) {
+              runtimeBus.emit('vfx:floatingText', {
+                nodeId: ev.nodeId,
+                text: `+${ev.poolWon}`,
+                tone: 'success',
+              });
+            }
+          } else if (ev.type === 'toll:paid') {
+            const payerCash = Math.max(1, prevState.players[ev.payerId]?.cash ?? 1);
+            const payerIsHuman = nextState.players[ev.payerId]?.isHuman === true;
+            if (ev.amount >= payerCash * 0.3) {
+              runtimeBus.emit('audio:playSfx', { sfxId: 'danger_gong' });
+              if (payerIsHuman) {
+                runtimeBus.emit('vfx:dangerFlash', { active: true });
+              }
+            }
+            runtimeBus.emit('vfx:floatingText', {
+              nodeId: ev.nodeId,
+              text: `-${ev.amount}`,
+              tone: 'danger',
+            });
           } else if (ev.type === 'bridge:toggled') {
+            runtimeBus.emit('audio:playSfx', { sfxId: 'bridge_toggle' });
             const bridge = get().config.map.bridges.find((b) => b.id === ev.bridgeId);
             if (bridge) {
               runtimeBus.emit('camera:focusNode', { nodeId: bridge.from, source: 'auto' });
             }
+          } else if (ev.type === 'property:evolved') {
+            runtimeBus.emit('audio:playSfx', { sfxId: 'fortress_horn' });
+            runtimeBus.emit('vfx:burst', { nodeId: ev.nodeId, colorHex: 0x6b3fa0, count: 20 });
           }
         },
         onComplete: () => {
@@ -263,6 +341,7 @@ export const useGameStore = create<GameStoreState>()(
       isPlaybackBusy: false,
       visualTokenOverrides: {},
       tickerEntries: [],
+      battleLogs: [],
       warnedAiIds: [],
 
       dispatchCommand: (partialCommand) => {
@@ -302,8 +381,10 @@ export const useGameStore = create<GameStoreState>()(
           isPlaybackBusy: false,
           visualTokenOverrides: {},
           tickerEntries: [],
+          battleLogs: [],
           warnedAiIds: [],
         });
+        runtimeBus.emit('board:reset', {});
       },
 
       cancelRuntime: () => {

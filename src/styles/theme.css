@@ -98,6 +98,53 @@
     color-scheme: light;
   }
 
+  /* 方案 C 暗色星海星象仪主题（全量语义令牌联动，零组件硬编码） */
+  :root[data-theme="astral"] {
+    color-scheme: dark;
+    --color-surface-sky: #070C1B;
+    --color-surface-cloud: #161F36;
+    --color-surface-parchment: #10172B;
+    --color-surface-parchment-alt: #1C2742;
+    --color-surface-parchment-deep: #253352;
+    --color-ink-primary: #F3ECE0;
+    --color-ink-secondary: #B4C0D8;
+    --color-ink-muted: #7C8CA8;
+    --color-ink-inverse: #FFFDF7;
+    --color-primary: #E0A238;
+    --color-primary-hover: #F0B84C;
+    --color-primary-deep: #F3C262;
+    --color-border-hairline: #2E3D60;
+    --color-border-bronze: #8E6E3B;
+    --color-timber: #D49B64;
+
+    --color-danger: #F06A64;
+    --color-danger-soft: #3D1A22;
+    --color-warning: #F5B749;
+    --color-warning-soft: #3A2B14;
+    --color-success: #45C98E;
+    --color-success-soft: #133529;
+    --color-crystal: #6DBBF5;
+    --color-crystal-soft: #142B47;
+    --color-relic: #B98FF5;
+    --color-relic-soft: #291B45;
+
+    --color-scrim-ink: #040712;
+    --color-fog-cloud: #1B2340;
+    --shadow-tile: 0 4px 12px rgba(2, 6, 18, 0.45);
+    --shadow-hud: 0 8px 24px rgba(2, 6, 18, 0.52);
+    --shadow-drawer: 0 14px 36px rgba(2, 6, 18, 0.65);
+    --shadow-modal: 0 22px 54px rgba(2, 6, 18, 0.78);
+  }
+
+  /* 暗色主题下鎏金底按钮/徽章一律保持深棕墨字以确保 WCAG AA+ 清晰度 */
+  :root[data-theme="astral"] .bg-primary {
+    color: #1C1308;
+  }
+
+  :root[data-theme="astral"] .bg-danger {
+    color: #FFFDF7;
+  }
+
   html,
   body,
   #root {
@@ -235,5 +282,32 @@
 
   .safe-pad-right {
     padding-right: calc(var(--safe-right) + var(--spacing-safe-margin-mobile));
+  }
+
+  /* 三态抽屉高度纪律：竖屏 ≤ 52vh，桌面 ≤ 38vh（max 420px），横屏 ≤ 72vh */
+  .atlas-drawer-height {
+    height: min(52vh, 460px);
+  }
+
+  @media (min-width: 1024px) and (min-height: 521px) {
+    .atlas-drawer-height {
+      height: min(38vh, 420px);
+    }
+  }
+
+  @media (max-height: 520px) and (orientation: landscape) {
+    .atlas-drawer-height {
+      height: min(72vh, 360px);
+    }
+
+    .hud-top-landscape-compact {
+      padding-top: 0.25rem;
+      padding-bottom: 0.25rem;
+    }
+
+    .hud-dock-landscape-compact {
+      padding-top: 0.25rem;
+      padding-bottom: 0.25rem;
+    }
   }
 }

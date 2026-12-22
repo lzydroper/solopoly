@@ -32,11 +32,11 @@ export const HOVER_TOOLTIP_DELAY_MS = 120 as const;
  * 固定节奏有序领域事件播演时长（对齐架构决策 D3：已移除一键快进与倍速切换）
  */
 export const FIXED_PLAYBACK_MS = {
-  HUMAN_STEP: 200,
-  AI_STEP: 150,
-  DICE_ROLL: 380,
-  BRIDGE_TOGGLE: 450,
-  STAMP_BOUNCE: 220,
+  HUMAN_STEP: 260,
+  AI_STEP: 220,
+  DICE_ROLL: 480,
+  BRIDGE_TOGGLE: 560,
+  STAMP_BOUNCE: 340,
   REDUCED_MOTION: 120,
 } as const;
 

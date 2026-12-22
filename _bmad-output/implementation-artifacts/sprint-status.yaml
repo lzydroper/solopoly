@@ -64,11 +64,11 @@ development_status:
   epic-2-retrospective: optional
 
   # Epic 3: 明亮手绘羊皮纸云端美术重塑、双端交互与音画沉浸体验
-  epic-3: in-progress
+  epic-3: done
   3-1-hand-drawn-svg-assets-texture-cache: done  # 统一手绘矢量 SVG 资产体系与 PixiJS 纹理缓存管线
   3-2-seven-layer-canvas-danger-toll-camera: done  # 7 层手绘羊皮纸云海画布、高危过路费直读与双端手势相机（S02 / S06）
-  3-3-eighteen-hud-components-responsive-peek-a11y: backlog  # 18 个标准羊皮纸 HUD 组件精修、三态安全区响应式、窥视地图与键盘无障碍
-  3-4-tabletop-juice-reduced-motion-dual-audio: backlog  # 实体桌游手感动效、减少动态模式与双通道音频引擎（SFX + 4 首可扩展 BGM 歌单）
+  3-3-eighteen-hud-components-responsive-peek-a11y: done  # 18 个标准羊皮纸 HUD 组件精修、三态安全区响应式、窥视地图与键盘无障碍
+  3-4-tabletop-juice-reduced-motion-dual-audio: done  # 实体桌游手感动效、减少动态模式与双通道音频引擎（SFX + 4 首可扩展 BGM 歌单）
   epic-3-retrospective: optional
 
   # Epic 4: 开局自定义航海大厅、零丢档本地续玩与局外收藏图鉴

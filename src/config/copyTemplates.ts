@@ -1,4 +1,4 @@
-import type { WeatherId } from '../types/ids.ts';
+import type { TerrainId, WeatherId } from '../types/ids.ts';
 import type { GameErrorCode } from '../types/result.ts';
 
 /**
@@ -39,6 +39,22 @@ export const WEATHER_NAMES: Readonly<Record<WeatherId, string>> = {
   crystal_tide: '晶潮',
   bountiful: '丰年',
   storm_market: '雷市',
+} as const;
+
+export const TERRAIN_DESCRIPTIONS: Readonly<Record<TerrainId, string>> = {
+  start: '远征起锚点（免远征税）。经过或停留时将身上全部区域印章一次性清算为巨额金币、建材与秘晶，并推进宝库阶位！',
+  checkpoint: '不可购买的区域界碑（阻断跨区连携）。经过即可盖章，带印章回起锚港按倍率结算巨额地租与物资！',
+  gold: '高现金产出的黄金矿脉。可购地升级，与相邻己方领地构成鎏金连携提升过路费与回港收益。',
+  timber: '出产浮空建材的翡翠林海。回港清算时提供稳定建材，是升级高阶建筑与要塞的基石。',
+  crystal: '蕴藏以太秘晶的晶脉高地。高过路费且回港产出稀缺秘晶，驱动 Lv.4 进化、强买与领主天赋。',
+  compound: '稀有的复合高价值矿脉。兼具丰厚金币、秘晶产出与高额过路费，是兵家必争的战略咽喉。',
+  swamp: '被地貌重塑腐蚀的沼泽泥潭。地价与过路费大幅降低，但仍可保有归属并产出少量建材。',
+  supply: '公共补给遗址。停留可免费补给随机战术道具或物资，触发后进入短期冷却。',
+  relic: '远古秘宝圣坛。停留可发掘永久生效的稀世遗物（不占道具栏），触发后进入冷却。',
+  market: '浮空黑市走私摊位。停留可低价选购稀有战术道具或领取盲盒物资，触发后进入冷却。',
+  mystery: '不稳定的时空奇遇裂隙。停留将触发双分支抉择事件，带来高收益机遇或险象博弈。',
+  portal: '星界单向/双向跃迁传送门。停留可选择传送至其他星门并收获额外以太秘晶。',
+  hazard: '危机四伏的深渊险地。停留需支付避险损金（护盾可抵消），同时有机会拾获秘晶。',
 } as const;
 
 export const APP_COPY = {

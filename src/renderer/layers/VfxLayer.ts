@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { TargetingState } from '../../state/uiStore.ts';
 import type { NodeId } from '../../types/ids.ts';
@@ -6,24 +6,223 @@ import type { JunctionHighlightMap } from '../boardVisualModel.ts';
 
 const SUCCESS_COLOR = 0x1f6e4a;
 const GOLD_PRIMARY = 0xd4942a;
+const DANGER_COLOR = 0xb52b24;
+const CRYSTAL_COLOR = 0x286299;
+
+export const DESKTOP_PARTICLE_BUDGET = 64;
+export const MOBILE_PARTICLE_BUDGET = 32;
 
 /**
- * Z-6 表现高亮与瞬时反馈层：
+ * 移动端粒子并发上限自动裁剪为桌面端 50%；减少动态模式下关闭粒子喷射。
+ */
+export function computeParticleBudget(isMobile: boolean, reducedMotion: boolean): number {
+  if (reducedMotion) return 0;
+  return isMobile ? MOBILE_PARTICLE_BUDGET : DESKTOP_PARTICLE_BUDGET;
+}
+
+interface PooledParticle {
+  readonly gfx: Graphics;
+  active: boolean;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+}
+
+interface PooledFloatingText {
+  readonly label: Text;
+  active: boolean;
+  life: number;
+  maxLife: number;
+  vy: number;
+}
+
+const MAX_FLOATING_TEXTS = 16;
+
+/**
+ * Z-6 表现高亮与固定容量对象池动效层（热路径 update() 零分配、零日志）：
  * - S13 选目标合法格翡翠高亮环
- * - S11 多岔路分支前方 3–6 步路径与可达落点高亮（支持悬停强化单分支）
- * - 为 Story 3.4 ParticleContainer 金币瀑布与 FloatingTextPool 预留独立子节点
+ * - S11 多岔路分支前方 3–6 步路径与可达落点高亮
+ * - 固定容量金币瀑布/爆奖粒子池与等宽数字上浮飘字池
  */
 export class VfxLayer {
   readonly container = new Container();
   private readonly overlayContainer = new Container();
-  readonly particleHost = new Container();
+  private readonly particleHost = new Container();
+  private readonly floatingTextHost = new Container();
+  private readonly particles: PooledParticle[] = [];
+  private readonly floatingTexts: PooledFloatingText[] = [];
+  private readonly textStyle = new TextStyle({
+    fontFamily: '"SF Mono", "Cascadia Mono", Consolas, ui-monospace, monospace',
+    fontSize: 15,
+    fontWeight: '700',
+    fill: GOLD_PRIMARY,
+    stroke: { color: 0x3a2b1f, width: 3 },
+  });
+  private poolSeed = 1337;
 
   constructor() {
     this.container.label = 'VfxLayer';
     this.container.eventMode = 'none';
     this.overlayContainer.label = 'VfxHighlightOverlay';
     this.particleHost.label = 'VfxParticleHost';
-    this.container.addChild(this.overlayContainer, this.particleHost);
+    this.floatingTextHost.label = 'VfxFloatingTextHost';
+    this.container.addChild(this.overlayContainer, this.particleHost, this.floatingTextHost);
+    this.initPools();
+  }
+
+  private initPools(): void {
+    for (let i = 0; i < DESKTOP_PARTICLE_BUDGET; i += 1) {
+      const gfx = new Graphics();
+      gfx.circle(0, 0, 4);
+      gfx.fill({ color: 0xffffff });
+      gfx.stroke({ color: 0x3a2b1f, width: 1 });
+      gfx.visible = false;
+      this.particleHost.addChild(gfx);
+      this.particles.push({ gfx, active: false, vx: 0, vy: 0, life: 0, maxLife: 0.7 });
+    }
+
+    for (let i = 0; i < MAX_FLOATING_TEXTS; i += 1) {
+      const label = new Text({ text: '', style: this.textStyle.clone() });
+      label.anchor.set(0.5);
+      label.visible = false;
+      this.floatingTextHost.addChild(label);
+      this.floatingTexts.push({ label, active: false, life: 0, maxLife: 0.9, vy: -42 });
+    }
+  }
+
+  private nextRand(): number {
+    // Lightweight deterministic LCG for visual particle spread only (never touches game RNG)
+    this.poolSeed = (this.poolSeed * 1664525 + 1013904223) >>> 0;
+    return this.poolSeed / 0x100000000;
+  }
+
+  spawnBurst(
+    x: number,
+    y: number,
+    colorHex = GOLD_PRIMARY,
+    requestedCount = 18,
+    isMobile = false,
+    reducedMotion = false,
+  ): void {
+    const budget = computeParticleBudget(isMobile, reducedMotion);
+    if (budget <= 0) return;
+
+    let activeCount = 0;
+    for (let i = 0; i < this.particles.length; i += 1) {
+      if (this.particles[i]!.active) activeCount += 1;
+    }
+    const available = Math.max(0, Math.min(requestedCount, budget - activeCount));
+    let spawned = 0;
+
+    for (let i = 0; i < this.particles.length && spawned < available; i += 1) {
+      const p = this.particles[i]!;
+      if (p.active) continue;
+      const angle = this.nextRand() * Math.PI * 2;
+      const speed = 55 + this.nextRand() * 115;
+      p.active = true;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = Math.sin(angle) * speed - 65;
+      p.life = 0;
+      p.maxLife = 0.55 + this.nextRand() * 0.35;
+      p.gfx.tint = colorHex;
+      p.gfx.position.set(x, y);
+      p.gfx.scale.set(0.85 + this.nextRand() * 0.5);
+      p.gfx.alpha = 1;
+      p.gfx.visible = true;
+      spawned += 1;
+    }
+  }
+
+  spawnFloatingText(
+    x: number,
+    y: number,
+    text: string,
+    tone: 'gold' | 'danger' | 'success' | 'info',
+    reducedMotion = false,
+  ): void {
+    let slot: PooledFloatingText | undefined;
+    let oldestRatio = -1;
+    for (let i = 0; i < this.floatingTexts.length; i += 1) {
+      const item = this.floatingTexts[i]!;
+      if (!item.active) {
+        slot = item;
+        break;
+      }
+      const ratio = item.maxLife > 0 ? item.life / item.maxLife : 1;
+      if (ratio > oldestRatio) {
+        oldestRatio = ratio;
+        slot = item;
+      }
+    }
+    if (!slot) return;
+    slot.active = true;
+    slot.life = 0;
+    slot.maxLife = reducedMotion ? 0.45 : 0.95;
+    slot.vy = reducedMotion ? -14 : -42;
+    slot.label.text = text;
+    slot.label.style.fill =
+      tone === 'danger'
+        ? DANGER_COLOR
+        : tone === 'success'
+          ? SUCCESS_COLOR
+          : tone === 'info'
+            ? CRYSTAL_COLOR
+            : GOLD_PRIMARY;
+    slot.label.position.set(x, y - 22);
+    slot.label.alpha = 1;
+    slot.label.visible = true;
+  }
+
+  clearActiveEffects(): void {
+    for (let i = 0; i < this.particles.length; i += 1) {
+      const p = this.particles[i]!;
+      p.active = false;
+      p.gfx.visible = false;
+    }
+    for (let i = 0; i < this.floatingTexts.length; i += 1) {
+      const f = this.floatingTexts[i]!;
+      f.active = false;
+      f.label.visible = false;
+    }
+  }
+
+  update(deltaSeconds: number, reducedMotion = false): void {
+    if (deltaSeconds <= 0) return;
+    const dt = deltaSeconds > 0.08 ? 0.08 : deltaSeconds;
+
+    for (let i = 0; i < this.particles.length; i += 1) {
+      const p = this.particles[i]!;
+      if (!p.active) continue;
+      if (reducedMotion) {
+        p.active = false;
+        p.gfx.visible = false;
+        continue;
+      }
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        p.active = false;
+        p.gfx.visible = false;
+        continue;
+      }
+      p.vy += 260 * dt;
+      p.gfx.position.x += p.vx * dt;
+      p.gfx.position.y += p.vy * dt;
+      p.gfx.alpha = 1 - p.life / p.maxLife;
+    }
+
+    for (let i = 0; i < this.floatingTexts.length; i += 1) {
+      const f = this.floatingTexts[i]!;
+      if (!f.active) continue;
+      f.life += dt;
+      if (f.life >= f.maxLife) {
+        f.active = false;
+        f.label.visible = false;
+        continue;
+      }
+      f.label.position.y += f.vy * dt;
+      f.label.alpha = 1 - Math.max(0, (f.life - f.maxLife * 0.45) / (f.maxLife * 0.55));
+    }
   }
 
   renderHighlights(
@@ -41,7 +240,6 @@ export class VfxLayer {
     const gfx = new Graphics();
     let hasDraw = false;
 
-    // 1. S13 选目标合法格翡翠高亮外环
     if (targetingState) {
       for (const node of map.nodes) {
         if (targetingState.preview[node.id]?.valid) {
@@ -55,7 +253,7 @@ export class VfxLayer {
       }
     }
 
-    // 2. S11 多岔路分支路径与可达落点高亮
+    // 2. S11 多岔路分支：仅在紧邻首步航线绘制清爽鎏金/翡翠方向箭头与目标脉冲环（去掉杂乱全岛蜘蛛网线）
     if (junctionMap) {
       const originNode = nodeLookup.get(junctionMap.originNodeId);
 
@@ -63,52 +261,54 @@ export class VfxLayer {
         const isFocused =
           hoveredJunctionOptionIndex === null ||
           hoveredJunctionOptionIndex === branch.optionIndex;
-        const alphaScale = isFocused ? 1 : 0.25;
-        const reachSet = new Set<NodeId>(branch.reachableNodeIds);
-        reachSet.add(junctionMap.originNodeId);
-
-        // 高亮分支内相连航线
-        for (const edge of map.edges) {
-          if (reachSet.has(edge.from) && reachSet.has(edge.to)) {
-            const a = nodeLookup.get(edge.from);
-            const b = nodeLookup.get(edge.to);
-            if (!a || !b) continue;
-            hasDraw = true;
-            gfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
-            gfx.stroke({
-              color: branch.colorHex,
-              width: isFocused ? 7 : 4,
-              alpha: 0.45 * alphaScale,
-              cap: 'round',
-            });
-          }
-        }
-
-        // 起点到首步节点强引导线 + 首步节点醒目双环
+        const alphaScale = isFocused ? 1 : 0.35;
         const firstNode = nodeLookup.get(branch.firstStepNodeId);
+
         if (originNode && firstNode) {
           hasDraw = true;
-          gfx.moveTo(originNode.x, originNode.y).lineTo(firstNode.x, firstNode.y);
+          const dx = firstNode.x - originNode.x;
+          const dy = firstNode.y - originNode.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const ux = dx / dist;
+          const uy = dy / dist;
+          const startX = originNode.x + ux * 28;
+          const startY = originNode.y + uy * 28;
+          const endX = firstNode.x - ux * 28;
+          const endY = firstNode.y - uy * 28;
+
+          // 清爽单段引导线
+          gfx.moveTo(startX, startY).lineTo(endX, endY);
           gfx.stroke({
-            color: branch.colorHex,
-            width: isFocused ? 8 : 5,
-            alpha: 0.85 * alphaScale,
+            color: GOLD_PRIMARY,
+            width: isFocused ? 5.5 : 3.5,
+            alpha: 0.92 * alphaScale,
             cap: 'round',
           });
-          gfx.circle(firstNode.x, firstNode.y, 31);
-          gfx.stroke({ color: branch.colorHex, width: 3.6, alpha: 0.95 * alphaScale });
-          gfx.circle(firstNode.x, firstNode.y, 36);
-          gfx.stroke({ color: GOLD_PRIMARY, width: 1.8, alpha: 0.72 * alphaScale });
-        }
 
-        // 其余可达落点柔光环
-        for (const nodeId of branch.reachableNodeIds) {
-          if (nodeId === branch.firstStepNodeId) continue;
-          const n = nodeLookup.get(nodeId);
-          if (!n) continue;
-          hasDraw = true;
-          gfx.circle(n.x, n.y, 27);
-          gfx.stroke({ color: branch.colorHex, width: 2.2, alpha: 0.65 * alphaScale });
+          // 清晰方向箭头三角形（指向首步节点）
+          const arrowLen = 13;
+          const arrowWidth = 8.5;
+          const px = -uy;
+          const py = ux;
+          gfx.poly(
+            [
+              endX,
+              endY,
+              endX - ux * arrowLen + px * arrowWidth,
+              endY - uy * arrowLen + py * arrowWidth,
+              endX - ux * arrowLen - px * arrowWidth,
+              endY - uy * arrowLen - py * arrowWidth,
+            ],
+            true,
+          );
+          gfx.fill({ color: SUCCESS_COLOR, alpha: 0.96 * alphaScale });
+          gfx.stroke({ color: 0x3a2b1f, width: 1.5, alpha: 0.9 * alphaScale });
+
+          // 首步可点击目标节点醒目翡翠金双环
+          gfx.circle(firstNode.x, firstNode.y, 28);
+          gfx.stroke({ color: SUCCESS_COLOR, width: 3.4, alpha: 0.95 * alphaScale });
+          gfx.circle(firstNode.x, firstNode.y, 33);
+          gfx.stroke({ color: GOLD_PRIMARY, width: 1.8, alpha: 0.8 * alphaScale });
         }
       }
     }
@@ -122,5 +322,7 @@ export class VfxLayer {
 
   dispose(): void {
     this.container.destroy({ children: true, texture: false, textureSource: false });
+    this.particles.length = 0;
+    this.floatingTexts.length = 0;
   }
 }
