@@ -2,6 +2,7 @@ import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { MapNode } from '../config/mapArchipelagoV2.ts';
 import type { GameState } from '../engine/state.ts';
 import { useGameStore } from '../state/gameStore.ts';
+import { useUiStore, type TargetingState } from '../state/uiStore.ts';
 import type { IslandId, NodeId, PlayerId } from '../types/ids.ts';
 import { CameraController } from './CameraController.ts';
 
@@ -27,6 +28,7 @@ const INK_PRIMARY = 0x3a2b1f;
 const GOLD_PRIMARY = 0xd4942a;
 const TIMBER_COLOR = 0x7a4f2b;
 const DANGER_COLOR = 0xb52b24;
+const SUCCESS_COLOR = 0x1d7a52;
 const RELIC_COLOR = 0x6b3fa0;
 const SKY_COLOR = 0xdceef8;
 
@@ -54,8 +56,41 @@ export class BoardRenderer {
     fill: INK_PRIMARY,
     fontWeight: '600',
   });
+  private readonly badgeStyle = new TextStyle({
+    fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif',
+    fontSize: 9,
+    fill: 0xfffdf7,
+    fontWeight: '700',
+  });
+  private readonly numericBadgeStyle = new TextStyle({
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize: 9,
+    fill: 0xfffdf7,
+    fontWeight: '700',
+  });
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeUi: (() => void) | null = null;
   private destroyed = false;
+  private renderScheduled = false;
+
+  private scheduleRender(): void {
+    if (this.destroyed || this.renderScheduled) {
+      return;
+    }
+    this.renderScheduled = true;
+    queueMicrotask(() => {
+      this.renderScheduled = false;
+      if (this.destroyed) {
+        return;
+      }
+      const game = useGameStore.getState();
+      this.renderFromState(
+        game.gameState,
+        game.selectedNodeId,
+        useUiStore.getState().targetingState,
+      );
+    });
+  }
 
   async mount(container: HTMLElement): Promise<void> {
     const app = new Application();
@@ -83,16 +118,32 @@ export class BoardRenderer {
 
     this.camera = new CameraController(this.world, app.canvas);
     this.fitAll();
-    this.renderFromState(useGameStore.getState().gameState, useGameStore.getState().selectedNodeId);
+    this.renderFromState(
+      useGameStore.getState().gameState,
+      useGameStore.getState().selectedNodeId,
+      useUiStore.getState().targetingState,
+    );
 
     this.unsubscribe = useGameStore.subscribe(
       (s) => ({ gameState: s.gameState, selectedNodeId: s.selectedNodeId }),
-      ({ gameState, selectedNodeId }) => {
-        this.renderFromState(gameState, selectedNodeId);
+      () => {
+        this.scheduleRender();
       },
       {
         equalityFn: (a, b) =>
           a.gameState === b.gameState && a.selectedNodeId === b.selectedNodeId,
+      },
+    );
+
+    this.unsubscribeUi = useUiStore.subscribe(
+      (s) => s.targetingState,
+      (targetingState) => {
+        if (targetingState?.itemId === 'quantum_teleport') {
+          this.fitAll();
+        } else if (targetingState?.itemId === 'bridge_decree') {
+          this.focusPlayer(useGameStore.getState().gameState.activePlayerId);
+        }
+        this.scheduleRender();
       },
     );
   }
@@ -135,6 +186,8 @@ export class BoardRenderer {
     this.destroyed = true;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeUi?.();
+    this.unsubscribeUi = null;
     this.camera?.dispose();
     this.camera = null;
     if (this.app) {
@@ -143,7 +196,11 @@ export class BoardRenderer {
     }
   }
 
-  private renderFromState(state: GameState, selectedNodeId: NodeId | null): void {
+  private renderFromState(
+    state: GameState,
+    selectedNodeId: NodeId | null,
+    targetingState: TargetingState | null,
+  ): void {
     const map = useGameStore.getState().config.map;
     const nodeLookup = new Map<NodeId, MapNode>();
     for (const n of map.nodes) {
@@ -192,12 +249,39 @@ export class BoardRenderer {
       const runtime = state.nodes[node.id];
       const container = new Container();
       container.position.set(node.x, node.y);
+      const targetEval = targetingState ? targetingState.preview[node.id] : undefined;
+      const isValidTarget = targetEval?.valid === true;
+
       container.eventMode = 'static';
-      container.cursor = 'pointer';
-      container.on('pointertap', () => {
-        if (!this.camera?.wasDragGesture()) {
-          useGameStore.getState().selectNode(node.id);
+      container.cursor = targetingState ? (isValidTarget ? 'pointer' : 'not-allowed') : 'pointer';
+      if (targetingState && !isValidTarget) {
+        container.alpha = 0.35;
+      }
+      container.on('pointertap', (event) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) {
+          return;
         }
+        if (this.camera?.wasDragGesture()) {
+          return;
+        }
+        const activeTarget = useUiStore.getState().targetingState;
+        if (activeTarget) {
+          const evalInfo = activeTarget.preview[node.id];
+          const game = useGameStore.getState();
+          if (evalInfo?.valid && game.gameState.activePlayerId === 'human') {
+            const { itemId } = activeTarget;
+            useUiStore.getState().exitTargeting();
+            game.dispatchCommand({
+              type: 'USE_ITEM',
+              actorId: 'human',
+              itemId,
+              targetNodeId: node.id,
+              bridgeId: evalInfo.bridgeId,
+            });
+          }
+          return;
+        }
+        useGameStore.getState().selectNode(node.id);
       });
 
       const circle = new Graphics();
@@ -210,9 +294,20 @@ export class BoardRenderer {
       circle.circle(0, 0, radius);
       circle.fill({ color: runtime?.mortgaged ? 0xd9c5a0 : fillColor, alpha: 0.96 });
       circle.stroke({
-        color: selectedNodeId === node.id ? GOLD_PRIMARY : node.isChokepoint ? DANGER_COLOR : INK_PRIMARY,
-        width: selectedNodeId === node.id ? 4 : node.isChokepoint ? 3 : 2,
+        color: isValidTarget
+          ? SUCCESS_COLOR
+          : selectedNodeId === node.id
+            ? GOLD_PRIMARY
+            : node.isChokepoint
+              ? DANGER_COLOR
+              : INK_PRIMARY,
+        width: isValidTarget ? 5 : selectedNodeId === node.id ? 4 : node.isChokepoint ? 3 : 2,
       });
+
+      if (isValidTarget) {
+        circle.circle(0, 0, radius + 6);
+        circle.stroke({ color: SUCCESS_COLOR, width: 2.5, alpha: 0.75 });
+      }
 
       if (node.isSecret && runtime && !runtime.secretDiscovered) {
         circle.circle(radius * 0.58, -radius * 0.58, 7);
@@ -220,7 +315,30 @@ export class BoardRenderer {
         circle.stroke({ color: 0xfffdf7, width: 1.5 });
       }
 
-      container.addChild(circle);
+      if (runtime && runtime.barricadeOwnerId !== null) {
+        const barColor = PLAYER_COLORS[runtime.barricadeOwnerId] ?? DANGER_COLOR;
+        circle.roundRect(-radius - 4, -radius - 4, 16, 14, 3);
+        circle.fill({ color: barColor });
+        circle.stroke({ color: 0xfffdf7, width: 1.5 });
+        const barLabel = new Text({ text: '障', style: this.badgeStyle });
+        barLabel.anchor.set(0.5);
+        barLabel.position.set(-radius + 4, -radius + 3);
+        container.addChild(barLabel);
+      }
+
+      if (runtime && runtime.rpsRobotPool !== null) {
+        const poolLabel = `机${runtime.rpsRobotPool}`;
+        const badgeWidth = Math.max(24, poolLabel.length * 8 + 8);
+        circle.roundRect(radius - 10, -radius - 6, badgeWidth, 16, 4);
+        circle.fill({ color: DANGER_COLOR });
+        circle.stroke({ color: GOLD_PRIMARY, width: 1.5 });
+        const robotText = new Text({ text: poolLabel, style: this.numericBadgeStyle });
+        robotText.anchor.set(0.5);
+        robotText.position.set(radius - 10 + badgeWidth / 2, -radius + 2);
+        container.addChild(robotText);
+      }
+
+      container.addChildAt(circle, 0);
 
       const text = new Text({
         text: runtime && runtime.level > 0 ? `${node.name}\nLv.${runtime.level}` : node.name,

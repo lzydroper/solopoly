@@ -1,7 +1,17 @@
-import type { NodeId, PlayerId } from '../types/ids.ts';
+import type {
+  BridgeId,
+  ItemId,
+  MarketResource,
+  MysteryOptionChoice,
+  NodeId,
+  PlayerId,
+  TalentId,
+} from '../types/ids.ts';
+import type { TerraformTargetTerrain } from './items.ts';
+import type { EvolutionBranch } from './state.ts';
 
 export type FirstDiscoveryRewardChoice = 'GOLD' | 'MATERIALS' | 'ITEM';
-export type MysteryOptionChoice = 'SAFE' | 'RISKY';
+export type { MarketResource, MysteryOptionChoice } from '../types/ids.ts';
 
 export type BlackMarketStallAction =
   | { readonly kind: 'BUY_OFFER'; readonly index: number }
@@ -48,4 +58,36 @@ export type GameCommand =
     })
   | (CommandBase & { readonly type: 'RESOLVE_VICTORY_PROMPT'; readonly enterEndless: boolean })
   | (CommandBase & { readonly type: 'SKIP_TILE_ACTION' })
+  | (CommandBase & {
+      readonly type: 'TRADE_MARKET';
+      readonly resource: MarketResource;
+      readonly side: 'BUY' | 'SELL';
+      readonly quantity: number;
+    })
+  | (CommandBase & { readonly type: 'USE_MARKET_MANIPULATOR' })
+  | (CommandBase & {
+      readonly type: 'USE_ITEM';
+      readonly itemId: ItemId;
+      readonly targetNodeId?: NodeId;
+      readonly bridgeId?: BridgeId;
+      readonly diceValue?: number;
+    })
+  | (CommandBase & {
+      readonly type: 'RESOLVE_TERRAFORM_CHOICE';
+      readonly terrain: TerraformTargetTerrain;
+    })
+  | (CommandBase & { readonly type: 'RESOLVE_ROBOT_DUEL' })
+  | (CommandBase & {
+      readonly type: 'RESOLVE_ITEM_OVERFLOW';
+      readonly replaceIndex: number | null;
+    })
+  | (CommandBase & {
+      readonly type: 'UNLOCK_TALENT';
+      readonly talentId: TalentId;
+    })
+  | (CommandBase & {
+      readonly type: 'RESOLVE_LV4_EVOLUTION';
+      readonly branch?: EvolutionBranch;
+      readonly cancel?: boolean;
+    })
   | (CommandBase & { readonly type: 'END_TURN' });

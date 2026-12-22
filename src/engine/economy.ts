@@ -4,8 +4,21 @@ import {
   MAX_TIMBER_OUTPUT_BASE,
 } from '../config/constants.ts';
 import { isBuyableTerrain, TERRAIN_DEFINITIONS } from '../config/entities.ts';
-import type { NodeId, PlayerId, TerrainId, WeatherId } from '../types/ids.ts';
-import type { GameConfig, GameState, PlayerState } from './state.ts';
+import type {
+  MarketResource,
+  NodeId,
+  PlayerId,
+  TerrainId,
+  WeatherId,
+} from '../types/ids.ts';
+import type { DomainEvent } from './events.ts';
+import { nextInt } from './rng.ts';
+import type {
+  GameConfig,
+  GameState,
+  MarketPricePair,
+  PlayerState,
+} from './state.ts';
 import { getNeighbors } from './topology.ts';
 
 export interface WeatherMultipliers {
@@ -23,6 +36,21 @@ export const WEATHER_MULTIPLIERS: Readonly<Record<WeatherId, WeatherMultipliers>
 
 export function getWeatherMultipliers(weather: WeatherId): WeatherMultipliers {
   return WEATHER_MULTIPLIERS[weather];
+}
+
+/**
+ * 全局回合驱动天气轮换：R1–R3 晴空、R4–R6 晶潮、R7–R9 丰年、R10–R12 雷市，循环。
+ * 纯函数、无随机性，保证存读档/模拟/未来联机一致。
+ */
+export function resolveWeatherForTurn(turn: number, config: GameConfig): WeatherId {
+  const order = config.balance.weatherOrder;
+  if (order.length === 0) {
+    return 'clear';
+  }
+  const cycleTurns = Math.max(1, Math.floor(config.balance.weatherCycleTurns));
+  const safeTurn = Number.isFinite(turn) ? Math.max(1, Math.floor(turn)) : 1;
+  const index = Math.floor((safeTurn - 1) / cycleTurns) % order.length;
+  return order[index] ?? 'clear';
 }
 
 export interface NodeYieldBreakdown {
@@ -94,6 +122,9 @@ export function getVaultSettlementBonusRatio(vaultLevel: number, config: GameCon
  * 单格基准产出唯一事实源（SSOT）。
  * 上限顺序严格遵循 GDD：建材(3)/秘晶(2)上限在乘以天气倍率之前生效，金币倍率封顶 4.2x。
  */
+export const FORTRESS_YIELD_MULTIPLIER = 1.15;
+export const WONDER_YIELD_MULTIPLIER = 2.5;
+
 export function calculateNodeYield(
   state: GameState,
   nodeId: NodeId,
@@ -111,7 +142,11 @@ export function calculateNodeYield(
   const level = Math.max(1, node.level);
   const levelMul = 1 + (level - 1) * 0.48;
   const evolutionYieldMul =
-    node.evolution === 'fortress' ? 1.15 : node.evolution === 'wonder' ? 2.5 : 1.0;
+    node.evolution === 'fortress'
+      ? FORTRESS_YIELD_MULTIPLIER
+      : node.evolution === 'wonder'
+        ? WONDER_YIELD_MULTIPLIER
+        : 1.0;
 
   const hasHoardMagnet = owner?.relics.includes('hoard_magnet') ?? false;
   const hasSynergyNetwork = owner?.talents.includes('synergy_network') ?? false;
@@ -236,7 +271,7 @@ export function calculateCrisisMultiplier(
 export function calculateNodeToll(
   state: GameState,
   nodeId: NodeId,
-  payerId: PlayerId,
+  payerId: PlayerId | null,
   config: GameConfig,
 ): TollBreakdown {
   const node = state.nodes[nodeId];
@@ -253,7 +288,7 @@ export function calculateNodeToll(
   }
 
   const owner = state.players[node.ownerId];
-  const payer = state.players[payerId];
+  const payer = payerId ? state.players[payerId] : undefined;
   const baseToll = TERRAIN_DEFINITIONS[node.terrain].baseToll;
   const levelIdx = Math.max(0, Math.min(3, Math.max(1, node.level) - 1));
   const levelMultiplier = config.balance.tollLevelMultipliers[levelIdx] ?? 1;
@@ -374,4 +409,174 @@ export function calculateRedeemCost(
   config: GameConfig,
 ): number {
   return Math.round(calculateMortgageValue(basePrice, level, config) * config.balance.redeemMultiplier);
+}
+
+export interface MarketQuote {
+  readonly resource: MarketResource;
+  readonly sellPrice: number;
+  readonly buyPrice: number;
+}
+
+/**
+ * 黑市买入价唯一事实源：当前有效卖价 × (1 + 加价比例)，单件取整。
+ */
+export function calculateMarketBuyPrice(effectiveSellPrice: number, config: GameConfig): number {
+  return Math.round(effectiveSellPrice * (1 + config.balance.market.buyMarkupRatio));
+}
+
+export function getMarketQuote(
+  state: GameState,
+  resource: MarketResource,
+  config: GameConfig,
+): MarketQuote {
+  const sellPrice = state.marketPrices[resource];
+  return {
+    resource,
+    sellPrice,
+    buyPrice: calculateMarketBuyPrice(sellPrice, config),
+  };
+}
+
+export function getMarketSellLimit(
+  resource: MarketResource,
+  config: GameConfig,
+): number {
+  return resource === 'timber'
+    ? config.balance.market.humanSellLimitTimber
+    : config.balance.market.humanSellLimitCrystal;
+}
+
+/**
+ * solo 下仅人类受常规限售约束；multiplayer-symmetric 下全员同限。
+ */
+export function isMarketSellLimited(state: GameState, playerId: PlayerId): boolean {
+  const player = state.players[playerId];
+  if (!player) {
+    return false;
+  }
+  return player.isHuman || state.options.ruleProfile === 'multiplayer-symmetric';
+}
+
+export function getRemainingMarketSellLimit(
+  state: GameState,
+  playerId: PlayerId,
+  resource: MarketResource,
+  config: GameConfig,
+): number {
+  if (!isMarketSellLimited(state, playerId)) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const limit = getMarketSellLimit(resource, config);
+  const sold = state.marketSoldThisRoundByPlayer[playerId]?.[resource] ?? 0;
+  return Math.max(0, limit - sold);
+}
+
+function surgePrice(basePrice: number, config: GameConfig): number {
+  return Math.round(basePrice * (1 + config.balance.market.manipulatorSurgeRatio));
+}
+
+export function getSurgedMarketPrices(
+  basePrices: MarketPricePair,
+  config: GameConfig,
+): MarketPricePair {
+  return {
+    timber: surgePrice(basePrices.timber, config),
+    crystal: surgePrice(basePrices.crystal, config),
+  };
+}
+
+function clampMarketPrice(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * 全局回合回绕时调用：操盘书生效则递减并到期复位，否则消费两个 PRNG 做自然漂移。
+ * 所有新回合事件的 turn 均使用传入的 nextTurn。
+ */
+export function advanceMarketAtRoundStart(
+  state: GameState,
+  nextTurn: number,
+  config: GameConfig,
+  events: DomainEvent[],
+): GameState {
+  if (state.marketSurgeTurnsRemaining > 0) {
+    const remaining = state.marketSurgeTurnsRemaining - 1;
+    if (remaining <= 0) {
+      events.push({ type: 'market:manipulatorExpired', turn: nextTurn });
+      return {
+        ...state,
+        marketSurgeTurnsRemaining: 0,
+        marketPrices: state.marketBasePrices,
+      };
+    }
+    return {
+      ...state,
+      marketSurgeTurnsRemaining: remaining,
+      marketPrices: getSurgedMarketPrices(state.marketBasePrices, config),
+    };
+  }
+
+  const market = config.balance.market;
+  const timberRoll = nextInt(state.rngState, -market.timberDrift, market.timberDrift);
+  const crystalRoll = nextInt(timberRoll.nextState, -market.crystalDrift, market.crystalDrift);
+  const nextBase: MarketPricePair = {
+    timber: clampMarketPrice(
+      state.marketBasePrices.timber + timberRoll.value,
+      market.timberMin,
+      market.timberMax,
+    ),
+    crystal: clampMarketPrice(
+      state.marketBasePrices.crystal + crystalRoll.value,
+      market.crystalMin,
+      market.crystalMax,
+    ),
+  };
+  events.push({
+    type: 'market:drifted',
+    turn: nextTurn,
+    timber: nextBase.timber,
+    crystal: nextBase.crystal,
+  });
+  return {
+    ...state,
+    rngState: crystalRoll.nextState,
+    marketBasePrices: nextBase,
+    marketPrices: nextBase,
+  };
+}
+
+/**
+ * 消耗一件市场操盘书并激活 3 回合物价溢价；调用方负责全部业务校验。
+ */
+export function activateMarketManipulator(
+  state: GameState,
+  playerId: PlayerId,
+  config: GameConfig,
+  events: DomainEvent[],
+): GameState {
+  const player = state.players[playerId];
+  if (!player) {
+    return state;
+  }
+  const itemIndex = player.items.indexOf('market_manipulator');
+  if (itemIndex < 0) {
+    return state;
+  }
+  const nextItems = [...player.items];
+  nextItems.splice(itemIndex, 1);
+  const duration = config.balance.market.manipulatorDurationTurns;
+  events.push({
+    type: 'market:manipulatorActivated',
+    playerId,
+    turnsRemaining: duration,
+  });
+  return {
+    ...state,
+    players: {
+      ...state.players,
+      [playerId]: { ...player, items: nextItems },
+    },
+    marketSurgeTurnsRemaining: duration,
+    marketPrices: getSurgedMarketPrices(state.marketBasePrices, config),
+  };
 }

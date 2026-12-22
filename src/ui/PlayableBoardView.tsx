@@ -5,17 +5,38 @@ import {
   formatTemplate,
   WEATHER_NAMES,
 } from '../config/copyTemplates.ts';
-import { TERRAIN_DEFINITIONS } from '../config/entities.ts';
+import {
+  MAX_CRYSTAL_OUTPUT_BASE,
+  MAX_INVENTORY_SIZE,
+  MAX_TIMBER_OUTPUT_BASE,
+} from '../config/constants.ts';
+import {
+  ITEM_DEFINITIONS,
+  MYSTERY_EVENTS,
+  TERRAIN_DEFINITIONS,
+  VAULT_LEVEL_NAMES,
+} from '../config/entities.ts';
 import {
   calculateBuyoutCost,
   calculateBuyPrice,
   calculateMortgageValue,
   calculateNodeToll,
   calculateUpgradeCost,
+  FORTRESS_YIELD_MULTIPLIER,
   WEATHER_MULTIPLIERS,
+  WONDER_YIELD_MULTIPLIER,
 } from '../engine/economy.ts';
+import { TERRAFORM_TARGET_TERRAINS } from '../engine/items.ts';
+import { describeMysteryChoice } from '../engine/mystery.ts';
+import { getBlackMarketStallItemPrice } from '../engine/progression.ts';
+import { FULL_INVENTORY_FALLBACK_GOLD } from '../engine/settlement.ts';
 import { BoardRenderer } from '../renderer/BoardRenderer.ts';
 import { useGameStore } from '../state/gameStore.ts';
+import { useUiStore } from '../state/uiStore.ts';
+import { EstatesDrawer } from './drawers/EstatesDrawer.tsx';
+import { ItemsDrawer } from './drawers/ItemsDrawer.tsx';
+import { MarketDrawer } from './drawers/MarketDrawer.tsx';
+import { TalentsDrawer } from './drawers/TalentsDrawer.tsx';
 
 export function PlayableBoardView() {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -29,6 +50,10 @@ export function PlayableBoardView() {
   const selectNode = useGameStore((s) => s.selectNode);
   const startNewGame = useGameStore((s) => s.startNewGame);
   const clearError = useGameStore((s) => s.clearError);
+  const activeDrawer = useUiStore((s) => s.activeDrawer);
+  const targetingState = useUiStore((s) => s.targetingState);
+  const exitTargeting = useUiStore((s) => s.exitTargeting);
+  const clearTransientUi = useUiStore((s) => s.clearTransientUi);
 
   const [sellTimber, setSellTimber] = useState(0);
   const [sellCrystal, setSellCrystal] = useState(0);
@@ -38,6 +63,14 @@ export function PlayableBoardView() {
   const activePlayer = gameState.players[gameState.activePlayerId];
   const human = gameState.players.human;
   const pending = gameState.pendingInteraction;
+  const humanCanUseMarket =
+    activePlayer?.isHuman === true &&
+    pending === null &&
+    (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION');
+  const restartGame = () => {
+    clearTransientUi();
+    startNewGame();
+  };
 
   useEffect(() => {
     const el = hostRef.current;
@@ -58,7 +91,10 @@ export function PlayableBoardView() {
         ev.target instanceof HTMLInputElement ||
         ev.target instanceof HTMLTextAreaElement ||
         ev.target instanceof HTMLSelectElement ||
-        (ev.target instanceof HTMLElement && ev.target.isContentEditable)
+        ev.target instanceof HTMLButtonElement ||
+        (ev.target instanceof HTMLElement &&
+          (ev.target.isContentEditable ||
+            ev.target.closest('button, a, [role="button"]') !== null))
       ) {
         return;
       }
@@ -66,12 +102,43 @@ export function PlayableBoardView() {
         rendererRef.current?.focusPlayer(gameState.activePlayerId);
       } else if (ev.key === 'm' || ev.key === 'M') {
         rendererRef.current?.fitAll();
+      } else if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4') {
+        const current = useGameStore.getState().gameState;
+        const currentPlayer = current.players[current.activePlayerId];
+        const canOpen =
+          current.pendingInteraction === null &&
+          currentPlayer?.isHuman === true &&
+          (current.phase === 'PRE_ROLL_ACTION' || current.phase === 'POST_ROLL_ACTION');
+        if (canOpen) {
+          const drawerMap = {
+            '1': 'items',
+            '2': 'market',
+            '3': 'estates',
+            '4': 'talents',
+          } as const;
+          useUiStore.getState().toggleDrawer(drawerMap[ev.key]);
+        }
+      } else if (ev.key === 'Escape') {
+        const ui = useUiStore.getState();
+        if (ui.targetingState !== null) {
+          ui.exitTargeting();
+        } else if (ui.activeDrawer !== null) {
+          ui.closeDrawer();
+        }
       } else if (ev.key === ' ') {
-        ev.preventDefault();
-        if (!pending && gameState.phase === 'PRE_ROLL_ACTION') {
-          dispatch({ type: 'ROLL_DICE', actorId: gameState.activePlayerId });
-        } else if (!pending && gameState.phase === 'POST_ROLL_ACTION') {
-          dispatch({ type: 'END_TURN', actorId: gameState.activePlayerId });
+        const ui = useUiStore.getState();
+        if (
+          !pending &&
+          ui.activeDrawer === null &&
+          ui.targetingState === null &&
+          (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION')
+        ) {
+          ev.preventDefault();
+          if (gameState.phase === 'PRE_ROLL_ACTION') {
+            dispatch({ type: 'ROLL_DICE', actorId: gameState.activePlayerId });
+          } else {
+            dispatch({ type: 'END_TURN', actorId: gameState.activePlayerId });
+          }
         }
       }
     };
@@ -81,6 +148,18 @@ export function PlayableBoardView() {
 
   const debtKey =
     pending?.kind === 'DEBT_LIQUIDATION' ? `${pending.playerId}:${pending.amountDue}` : '';
+  useEffect(() => {
+    if (!humanCanUseMarket) {
+      useUiStore.getState().clearTransientUi();
+    }
+  }, [humanCanUseMarket]);
+
+  useEffect(() => {
+    return () => {
+      useUiStore.getState().clearTransientUi();
+    };
+  }, []);
+
   useEffect(() => {
     if (debtKey) {
       setSellTimber(0);
@@ -134,7 +213,15 @@ export function PlayableBoardView() {
   return (
     <div className="relative h-full w-full overflow-hidden bg-surface-sky text-ink-primary">
       {/* PixiJS 命令式地图容器 */}
-      <div ref={hostRef} className="absolute inset-0 h-full w-full" />
+      <div
+        ref={hostRef}
+        className="absolute inset-0 h-full w-full"
+        onPointerDownCapture={() => {
+          if (activeDrawer !== null) {
+            useUiStore.getState().closeDrawer();
+          }
+        }}
+      />
 
       {/* 顶栏 S03 */}
       <header className="safe-pad-top safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
@@ -162,10 +249,16 @@ export function PlayableBoardView() {
               )}
             </div>
           </div>
-          <div className="font-numeric-badge flex items-center gap-2 text-ink-secondary">
+          <div className="font-numeric-badge flex flex-wrap items-center gap-2 text-ink-secondary">
             <span>木 {human?.timber ?? 0}</span>
             <span>晶 {human?.crystal ?? 0}</span>
             <span>章 {human?.stamps.length ?? 0}/5</span>
+            <span className="rounded border border-border-bronze bg-surface-cloud px-1.5 py-0.5 text-caption text-primary-deep">
+              {formatTemplate(APP_COPY.vaultBadge, {
+                level: human?.vaultLevel ?? 1,
+                name: VAULT_LEVEL_NAMES[human?.vaultLevel ?? 1] ?? '行囊',
+              })}
+            </span>
           </div>
         </div>
 
@@ -180,9 +273,17 @@ export function PlayableBoardView() {
           <span className="text-caption text-ink-secondary">
             当前：{activePlayer?.name ?? gameState.activePlayerId}
           </span>
+          {gameState.marketSurgeTurnsRemaining > 0 && (
+            <span className="font-numeric-badge rounded-full border border-warning bg-warning-soft px-2 py-1 text-caption text-warning">
+              {formatTemplate(APP_COPY.marketSurgeBadge, {
+                percent: Math.round(config.balance.market.manipulatorSurgeRatio * 100),
+                turns: gameState.marketSurgeTurnsRemaining,
+              })}
+            </span>
+          )}
           <button
             type="button"
-            onClick={() => startNewGame()}
+            onClick={restartGame}
             className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud px-3 text-caption text-ink-primary hover:bg-surface-parchment-alt"
           >
             重开
@@ -241,14 +342,44 @@ export function PlayableBoardView() {
         </aside>
       )}
 
+      {/* S13 全图/桥头选目标取消条 */}
+      {targetingState && humanCanUseMarket && (
+        <div
+          role="status"
+          className="fixed left-1/2 top-[calc(var(--safe-top,0px)+5rem)] z-30 flex w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2 items-center justify-between gap-3 rounded-full border border-border-bronze bg-ink-primary px-4 py-2 text-caption text-ink-inverse shadow-(--shadow-modal)"
+        >
+          <div className="min-w-0">
+            <span className="font-semibold text-primary">
+              {ITEM_DEFINITIONS[targetingState.itemId].name}
+            </span>
+            <span className="ml-2">
+              {targetingState.itemId === 'quantum_teleport'
+                ? APP_COPY.targetingQuantumHint
+                : APP_COPY.targetingBridgeHint}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={exitTargeting}
+            className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-full border border-primary bg-surface-cloud px-4 text-caption text-ink-primary hover:bg-surface-parchment-alt"
+          >
+            取消（Esc）
+          </button>
+        </div>
+      )}
+
       {/* 错误提示 Toast */}
       {lastError && (
         <div
           role="alert"
-          className="fixed left-1/2 top-20 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-danger bg-danger-soft px-4 py-2 text-caption text-danger shadow-(--shadow-hud)"
+          className={`fixed left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-danger bg-danger-soft px-4 py-2 text-caption text-danger shadow-(--shadow-hud) ${
+            targetingState && humanCanUseMarket
+              ? 'top-[calc(var(--safe-top,0px)+8.75rem)]'
+              : 'top-[calc(var(--safe-top,0px)+5rem)]'
+          }`}
         >
           <span>{formatTemplate(ERROR_MESSAGE_TEMPLATES[lastError.code], lastError.params)}</span>
-          <button type="button" onClick={clearError} className="font-bold">
+          <button type="button" onClick={clearError} className="min-h-[44px] px-2 font-bold">
             关闭
           </button>
         </div>
@@ -256,11 +387,73 @@ export function PlayableBoardView() {
 
       {/* 底部行动栏 */}
       <footer className="safe-pad-bottom fixed inset-x-0 bottom-0 z-20 flex justify-center px-3 pb-3">
-        <div className="flex items-center gap-3 rounded-xl border border-border-bronze bg-surface-parchment px-4 py-2 shadow-(--shadow-hud)">
+        <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-border-bronze bg-surface-parchment px-4 py-2 shadow-(--shadow-hud)">
+          <button
+            type="button"
+            disabled={!humanCanUseMarket}
+            aria-pressed={activeDrawer === 'items'}
+            title={humanCanUseMarket ? '打开道具与遗物（1）' : APP_COPY.itemsUnavailable}
+            onClick={() => useUiStore.getState().toggleDrawer('items')}
+            className={`atlas-focus-ring min-h-[44px] min-w-[116px] cursor-pointer rounded-md border px-3 text-label transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted ${
+              activeDrawer === 'items'
+                ? 'border-primary-deep bg-primary text-ink-primary ring-2 ring-primary-deep/35'
+                : 'border-border-bronze bg-surface-cloud text-ink-primary enabled:hover:bg-surface-parchment-alt'
+            }`}
+          >
+            道具（1）{' '}
+            <span className="font-numeric-badge">
+              {human?.items.length ?? 0}/{MAX_INVENTORY_SIZE}
+            </span>
+          </button>
+          <button
+            type="button"
+            disabled={!humanCanUseMarket}
+            aria-pressed={activeDrawer === 'market'}
+            title={humanCanUseMarket ? '打开浮空黑市（2）' : '当前不是你的可交易阶段'}
+            onClick={() => useUiStore.getState().toggleDrawer('market')}
+            className={`atlas-focus-ring min-h-[44px] min-w-[116px] cursor-pointer rounded-md border px-3 text-label transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted ${
+              activeDrawer === 'market'
+                ? 'border-primary-deep bg-primary text-ink-primary ring-2 ring-primary-deep/35'
+                : 'border-border-bronze bg-surface-cloud text-ink-primary enabled:hover:bg-surface-parchment-alt'
+            }`}
+          >
+            浮空黑市（2）
+          </button>
+          <button
+            type="button"
+            disabled={!humanCanUseMarket}
+            aria-pressed={activeDrawer === 'estates'}
+            title={humanCanUseMarket ? '打开领地与抵押（3）' : '当前不是你的可操作阶段'}
+            onClick={() => useUiStore.getState().toggleDrawer('estates')}
+            className={`atlas-focus-ring min-h-[44px] min-w-[116px] cursor-pointer rounded-md border px-3 text-label transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted ${
+              activeDrawer === 'estates'
+                ? 'border-primary-deep bg-primary text-ink-primary ring-2 ring-primary-deep/35'
+                : 'border-border-bronze bg-surface-cloud text-ink-primary enabled:hover:bg-surface-parchment-alt'
+            }`}
+          >
+            领地（3）
+          </button>
+          <button
+            type="button"
+            disabled={!humanCanUseMarket}
+            aria-pressed={activeDrawer === 'talents'}
+            title={humanCanUseMarket ? '打开天赋与悬赏（4）' : '当前不是你的可操作阶段'}
+            onClick={() => useUiStore.getState().toggleDrawer('talents')}
+            className={`atlas-focus-ring min-h-[44px] min-w-[116px] cursor-pointer rounded-md border px-3 text-label transition-colors disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted ${
+              activeDrawer === 'talents'
+                ? 'border-primary-deep bg-primary text-ink-primary ring-2 ring-primary-deep/35'
+                : 'border-border-bronze bg-surface-cloud text-ink-primary enabled:hover:bg-surface-parchment-alt'
+            }`}
+          >
+            天赋（4）
+          </button>
           {gameState.phase === 'PRE_ROLL_ACTION' && !pending && (
             <button
               type="button"
-              onClick={() => dispatch({ type: 'ROLL_DICE', actorId: gameState.activePlayerId })}
+              onClick={() => {
+                clearTransientUi();
+                dispatch({ type: 'ROLL_DICE', actorId: gameState.activePlayerId });
+              }}
               className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-6 text-label text-ink-primary hover:bg-primary-hover"
             >
               掷骰行动（Space）
@@ -269,7 +462,10 @@ export function PlayableBoardView() {
           {gameState.phase === 'POST_ROLL_ACTION' && !pending && (
             <button
               type="button"
-              onClick={() => dispatch({ type: 'END_TURN', actorId: gameState.activePlayerId })}
+              onClick={() => {
+                clearTransientUi();
+                dispatch({ type: 'END_TURN', actorId: gameState.activePlayerId });
+              }}
               className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-6 text-label text-ink-primary hover:bg-primary-hover"
             >
               结束回合（Space）
@@ -281,7 +477,7 @@ export function PlayableBoardView() {
           {gameState.phase === 'GAME_OVER' && (
             <button
               type="button"
-              onClick={() => startNewGame()}
+              onClick={restartGame}
               className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-6 text-label text-ink-primary"
             >
               再来一局
@@ -289,6 +485,13 @@ export function PlayableBoardView() {
           )}
         </div>
       </footer>
+
+      {activeDrawer === 'items' && humanCanUseMarket && <ItemsDrawer />}
+      {activeDrawer === 'market' && humanCanUseMarket && <MarketDrawer />}
+      {activeDrawer === 'estates' && humanCanUseMarket && (
+        <EstatesDrawer onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, 1.15)} />
+      )}
+      {activeDrawer === 'talents' && humanCanUseMarket && <TalentsDrawer />}
 
       {/* S11 岔路预判卡 */}
       {pending?.kind === 'JUNCTION_CHOICE' && (
@@ -462,23 +665,356 @@ export function PlayableBoardView() {
             )}
 
             {pending.kind === 'BLACK_MARKET_STALL' && (
-              <>
-                <h2 className="text-heading">浮空黑市走私摊</h2>
-                <div className="mt-4 flex flex-col gap-2">
-                  <button type="button" onClick={() => dispatch({ type: 'RESOLVE_BLACK_MARKET_STALL', actorId: pending.playerId, action: { kind: 'BLIND_BOX' } })} className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary text-label">抽盲盒（{pending.blindBoxPrice} 金币）</button>
-                  <button type="button" onClick={() => dispatch({ type: 'RESOLVE_BLACK_MARKET_STALL', actorId: pending.playerId, action: { kind: 'SKIP' } })} className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label">离开</button>
-                </div>
-              </>
+              (() => {
+                const actor = gameState.players[pending.playerId];
+                if (!actor) return null;
+                const inventoryFull = actor.items.length >= MAX_INVENTORY_SIZE;
+                const canUseBlindBox =
+                  actor.cash < pending.blindBoxPrice || !inventoryFull;
+                return (
+                  <>
+                    <h2 className="text-heading">浮空黑市走私摊</h2>
+                    <p className="mt-1 text-caption text-ink-secondary">
+                      {formatTemplate(APP_COPY.marketStallPurchaseLimit, {
+                        limit: config.balance.market.stallPurchaseLimit,
+                      })}
+                    </p>
+                    <div className="mt-4 flex flex-col gap-2">
+                      {pending.offerItemIds.map((itemId, index) => {
+                        const item = ITEM_DEFINITIONS[itemId];
+                        const price = getBlackMarketStallItemPrice(itemId, actor, config);
+                        const shortfall = Math.max(0, price - actor.cash);
+                        const disabled = inventoryFull || shortfall > 0;
+                        return (
+                          <button
+                            key={itemId}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() =>
+                              dispatch({
+                                type: 'RESOLVE_BLACK_MARKET_STALL',
+                                actorId: pending.playerId,
+                                action: { kind: 'BUY_OFFER', index },
+                              })
+                            }
+                            className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud p-3 text-left text-label text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <span className="flex items-center justify-between gap-2">
+                              <span className="text-title">{item.name}</span>
+                              <span className="font-numeric-badge">
+                                {price} 金币
+                                {price < item.marketPrice
+                                  ? `（VIP ${Math.round(config.balance.blackMarketVipDiscountFactor * 10)}折）`
+                                  : ''}
+                              </span>
+                            </span>
+                            <span className="mt-1 block text-caption text-ink-secondary">
+                              {item.description}
+                            </span>
+                            {disabled && (
+                              <span className="font-numeric-badge mt-1 block text-caption text-danger">
+                                {inventoryFull
+                                  ? `行囊已满（${actor.items.length}/${MAX_INVENTORY_SIZE}）`
+                                  : `金币不足，还差 ${shortfall}`}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        disabled={!canUseBlindBox}
+                        onClick={() =>
+                          dispatch({
+                            type: 'RESOLVE_BLACK_MARKET_STALL',
+                            actorId: pending.playerId,
+                            action: { kind: 'BLIND_BOX' },
+                          })
+                        }
+                        className="atlas-focus-ring font-numeric-badge min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-3 text-label text-ink-primary enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted"
+                      >
+                        盲盒（{pending.blindBoxPrice} 金币）
+                        {actor.cash < pending.blindBoxPrice && (
+                          <>
+                            {' · '}
+                            {formatTemplate(APP_COPY.marketBlindBoxFallback, {
+                              timber: config.balance.market.blindBoxFallbackTimber,
+                            })}
+                          </>
+                        )}
+                      </button>
+                      {!canUseBlindBox && (
+                        <p className="text-caption text-danger">
+                          行囊已满，无法再抽取道具。
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          dispatch({
+                            type: 'RESOLVE_BLACK_MARKET_STALL',
+                            actorId: pending.playerId,
+                            action: { kind: 'SKIP' },
+                          })
+                        }
+                        className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label"
+                      >
+                        离开
+                      </button>
+                    </div>
+                  </>
+                );
+              })()
             )}
 
+            {pending.kind === 'TERRAFORM_CHOICE' && (() => {
+              const rt = gameState.nodes[pending.nodeId];
+              const meta = config.map.nodes.find((n) => n.id === pending.nodeId);
+              if (!rt || !meta) return null;
+              return (
+                <>
+                  <h2 className="text-heading">地貌重塑 · {meta.name}</h2>
+                  <p className="mt-2 text-body text-ink-secondary">{APP_COPY.terraformPrompt}</p>
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    {TERRAFORM_TARGET_TERRAINS.map((terrainId) => {
+                      const def = TERRAIN_DEFINITIONS[terrainId];
+                      const isSame = rt.terrain === terrainId;
+                      return (
+                        <button
+                          key={terrainId}
+                          type="button"
+                          disabled={isSame}
+                          onClick={() =>
+                            dispatch({
+                              type: 'RESOLVE_TERRAFORM_CHOICE',
+                              actorId: pending.playerId,
+                              terrain: terrainId,
+                            })
+                          }
+                          className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud p-3 text-left text-label text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <span className="block text-title">{def.name}</span>
+                          <span className="font-numeric-badge mt-1 block text-caption text-ink-secondary">
+                            基础过路费 {def.baseToll}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
+
+            {pending.kind === 'ROBOT_DUEL' && (() => {
+              const rt = gameState.nodes[pending.nodeId];
+              const meta = config.map.nodes.find((n) => n.id === pending.nodeId);
+              const pool = rt?.rpsRobotPool ?? 0;
+              return (
+                <>
+                  <h2 className="text-heading text-danger">
+                    自动猜拳机器人 · {meta?.name ?? pending.nodeId}
+                  </h2>
+                  <p className="mt-2 text-body text-ink-secondary">
+                    {formatTemplate(APP_COPY.robotDuelPrompt, { pool })}
+                  </p>
+                  <p className="mt-1 text-caption text-ink-secondary">
+                    胜：摧毁机器人并独吞{' '}
+                    <span className="font-numeric-badge text-primary-deep">{pool}</span> 金币；
+                    负（含平局）：强制反向并缴{' '}
+                    <span className="font-numeric-badge text-danger">
+                      {config.balance.rpsRobotPenaltyGold}
+                    </span>{' '}
+                    金币入奖池。
+                  </p>
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatch({
+                          type: 'RESOLVE_ROBOT_DUEL',
+                          actorId: pending.playerId,
+                        })
+                      }
+                      className="atlas-focus-ring min-h-[44px] w-full cursor-pointer rounded-md border border-border-bronze bg-primary px-4 text-label text-ink-primary hover:bg-primary-hover"
+                    >
+                      投掷 1d6 决斗
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+
+            {pending.kind === 'ITEM_OVERFLOW_CHOICE' && (() => {
+              const actor = gameState.players[pending.playerId];
+              const incomingDef = ITEM_DEFINITIONS[pending.incomingItemId];
+              if (!actor) return null;
+              return (
+                <>
+                  <h2 className="text-heading">行囊已满 · 选择替换或弃置</h2>
+                  <p className="mt-2 text-body text-ink-secondary">
+                    {formatTemplate(APP_COPY.itemOverflowPrompt, {
+                      limit: MAX_INVENTORY_SIZE,
+                      name: incomingDef.name,
+                      gold: FULL_INVENTORY_FALLBACK_GOLD,
+                    })}
+                  </p>
+                  <div className="mt-3 grid max-h-56 grid-cols-2 gap-2 overflow-y-auto">
+                    {actor.items.map((itemId, index) => (
+                      <button
+                        key={`${itemId}-${index}`}
+                        type="button"
+                        onClick={() =>
+                          dispatch({
+                            type: 'RESOLVE_ITEM_OVERFLOW',
+                            actorId: pending.playerId,
+                            replaceIndex: index,
+                          })
+                        }
+                        className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud px-3 py-2 text-left text-caption text-ink-primary hover:bg-surface-parchment-alt"
+                      >
+                        替换 #{index + 1}：{ITEM_DEFINITIONS[itemId].name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatch({
+                          type: 'RESOLVE_ITEM_OVERFLOW',
+                          actorId: pending.playerId,
+                          replaceIndex: null,
+                        })
+                      }
+                      className="atlas-focus-ring font-numeric-badge min-h-[44px] w-full cursor-pointer rounded-md border border-border-bronze bg-surface-cloud px-4 text-label text-ink-primary hover:bg-surface-parchment-alt"
+                    >
+                      弃置「{incomingDef.name}」并折现 +{FULL_INVENTORY_FALLBACK_GOLD} 金币
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+
+            {pending.kind === 'LV4_EVOLUTION' && (() => {
+              const actor = gameState.players[pending.playerId];
+              const rt = gameState.nodes[pending.nodeId];
+              const meta = config.map.nodes.find((n) => n.id === pending.nodeId);
+              if (!actor || !rt || !meta) return null;
+              const cost = calculateUpgradeCost(
+                TERRAIN_DEFINITIONS[rt.terrain].basePrice,
+                3,
+                actor,
+                config,
+              );
+              if (!cost) return null;
+              return (
+                <>
+                  <h2 className="text-heading text-ink-primary">
+                    {formatTemplate(APP_COPY.lv4EvolutionTitle, { name: meta.name })}
+                  </h2>
+                  <p className="font-numeric-badge mt-1 text-caption text-ink-secondary">
+                    {formatTemplate(APP_COPY.lv4EvolutionSubtitle, {
+                      gold: cost.gold,
+                      timber: cost.timber,
+                      crystal: cost.crystal,
+                    })}
+                  </p>
+                  <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatch({
+                          type: 'RESOLVE_LV4_EVOLUTION',
+                          actorId: pending.playerId,
+                          branch: 'fortress',
+                        })
+                      }
+                      className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border border-danger bg-surface-cloud p-3 text-left hover:bg-surface-parchment-alt"
+                    >
+                      <span className="block text-title text-danger">虹吸收税要塞</span>
+                      <span className="font-numeric-badge mt-1 block text-caption text-ink-secondary">
+                        过路费修正 +{Math.round(config.balance.fortressTollBonus * 100)}% · 产出{' '}
+                        {FORTRESS_YIELD_MULTIPLIER.toFixed(2)}× · 敌踩存活掠夺{' '}
+                        {config.balance.fortressSiphonCrystal} 秘晶（或{' '}
+                        {config.balance.fortressSiphonTimberFallback} 建材）· 相邻己方地过路费 +
+                        {Math.round(config.balance.adjacentFortressTollBonus * 100)}%
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatch({
+                          type: 'RESOLVE_LV4_EVOLUTION',
+                          actorId: pending.playerId,
+                          branch: 'wonder',
+                        })
+                      }
+                      className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border border-border-bronze bg-surface-cloud p-3 text-left hover:bg-surface-parchment-alt"
+                    >
+                      <span className="block text-title text-primary-deep">永动囤积奇观</span>
+                      <span className="font-numeric-badge mt-1 block text-caption text-ink-secondary">
+                        产出 {WONDER_YIELD_MULTIPLIER.toFixed(2)}× · 过路费 +
+                        {Math.round(config.balance.wonderTollBonus * 100)}% · 建材 +1（限{' '}
+                        {MAX_TIMBER_OUTPUT_BASE}）· 秘晶 +1（限 {MAX_CRYSTAL_OUTPUT_BASE}）· 每{' '}
+                        {config.balance.periodicRewardIntervalTurns} 回合赠 1 随机道具
+                      </span>
+                    </button>
+                  </div>
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatch({
+                          type: 'RESOLVE_LV4_EVOLUTION',
+                          actorId: pending.playerId,
+                          cancel: true,
+                        })
+                      }
+                      className="atlas-focus-ring min-h-[44px] w-full cursor-pointer rounded-md border border-border-hairline bg-surface-cloud px-4 text-label text-ink-secondary hover:text-ink-primary"
+                    >
+                      暂不进化（不消耗资源与远程额度）
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+
             {pending.kind === 'MYSTERY_CHOICE' && (
-              <>
-                <h2 className="text-heading text-relic">奇遇裂隙</h2>
-                <div className="mt-4 flex gap-2">
-                  <button type="button" onClick={() => dispatch({ type: 'RESOLVE_MYSTERY_CHOICE', actorId: pending.playerId, choice: 'SAFE' })} className="min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-bronze bg-primary text-label">稳健（+180 金）</button>
-                  <button type="button" onClick={() => dispatch({ type: 'RESOLVE_MYSTERY_CHOICE', actorId: pending.playerId, choice: 'RISKY' })} className="min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label">豪赌（+2晶 / -150金）</button>
-                </div>
-              </>
+              (() => {
+                const event = MYSTERY_EVENTS[pending.eventId];
+                if (!event) {
+                  return <p className="text-body text-danger">奇遇事件数据缺失。</p>;
+                }
+                return (
+                  <>
+                    <h2 className="text-heading text-relic">{event.title}</h2>
+                    <p className="mt-2 text-body text-ink-secondary">{event.description}</p>
+                    <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                      {(['SAFE', 'RISKY'] as const).map((choice) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          onClick={() =>
+                            dispatch({
+                              type: 'RESOLVE_MYSTERY_CHOICE',
+                              actorId: pending.playerId,
+                              choice,
+                            })
+                          }
+                          className="atlas-focus-ring min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-bronze bg-surface-cloud p-3 text-left text-label text-ink-primary hover:bg-surface-parchment-alt"
+                        >
+                          <span className="block text-title">
+                            {event.choices[choice].label}
+                          </span>
+                          <span className="mt-1 block text-caption text-ink-secondary">
+                            {describeMysteryChoice(pending.eventId, choice)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                );
+              })()
             )}
           </div>
         </div>

@@ -195,6 +195,31 @@
     outline-offset: 2px;
   }
 
+  /* 羊皮纸细轨自定义滚动条（防原生 17px 灰条挤占布局） */
+  .atlas-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(158, 116, 56, 0.55) transparent;
+    scrollbar-gutter: stable;
+  }
+
+  .atlas-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .atlas-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .atlas-scrollbar::-webkit-scrollbar-thumb {
+    background-color: rgba(158, 116, 56, 0.45);
+    border-radius: 9999px;
+  }
+
+  .atlas-scrollbar::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(140, 88, 16, 0.72);
+  }
+
   /* 安全区辅助内边距（覆盖竖屏与横屏刘海/灵动岛） */
   .safe-pad-top {
     padding-top: calc(var(--safe-top) + var(--spacing-safe-margin-mobile));

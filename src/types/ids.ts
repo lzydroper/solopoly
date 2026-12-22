@@ -1,6 +1,38 @@
 export type NodeId = string;
 export type PlayerId = string;
 export type BridgeId = string;
+export const ITEM_IDS = Object.freeze([
+  'remote_dice',
+  'double_dice',
+  'quantum_teleport',
+  'absolute_barricade',
+  'bridge_decree',
+  'terraform_scroll',
+  'plunder_drone',
+  'damage_shield',
+  'market_manipulator',
+  'harvest_surge',
+  'buyout_coupon',
+  'rps_robot',
+] as const);
+
+export const MYSTERY_EVENT_IDS = Object.freeze([
+  'starlight_coffer',
+  'geomancer_scroll',
+  'relic_auction',
+  'skywhale_stranding',
+  'thunder_forge',
+  'lost_cartographer',
+  'smuggler_ledger',
+  'fog_market',
+  'echoing_well',
+  'astral_tidepool',
+  'bone_dice_gambit',
+  'sunken_bell_altar',
+] as const);
+
+export const MARKET_RESOURCES = Object.freeze(['timber', 'crystal'] as const);
+
 export type IslandId =
   | 'harbor'
   | 'glacier'
@@ -24,19 +56,7 @@ export type TerrainId =
   | 'portal'
   | 'hazard';
 
-export type ItemId =
-  | 'remote_dice'
-  | 'double_dice'
-  | 'quantum_teleport'
-  | 'absolute_barricade'
-  | 'bridge_decree'
-  | 'terraform_scroll'
-  | 'plunder_drone'
-  | 'damage_shield'
-  | 'market_manipulator'
-  | 'harvest_surge'
-  | 'buyout_coupon'
-  | 'rps_robot';
+export type ItemId = (typeof ITEM_IDS)[number];
 
 export type RelicId =
   | 'golden_abacus'
@@ -51,6 +71,7 @@ export type RelicId =
   | 'fate_twin_dice';
 
 export type WeatherId = 'clear' | 'crystal_tide' | 'bountiful' | 'storm_market';
+export type MarketResource = (typeof MARKET_RESOURCES)[number];
 
 export type TalentId =
   | 'expedition_dividend'
@@ -70,7 +91,8 @@ export type BountyId =
   | 'bounty_lv4_evolution'
   | 'bounty_eliminate_ai';
 
-export type EventId = string;
+export type EventId = (typeof MYSTERY_EVENT_IDS)[number];
+export type MysteryOptionChoice = 'SAFE' | 'RISKY';
 
 export type AiProfileId = 'crimson' | 'astral' | 'emerald' | 'abyss' | 'azure';
 

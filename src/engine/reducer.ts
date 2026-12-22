@@ -1,25 +1,46 @@
 import { MAX_INVENTORY_SIZE } from '../config/constants.ts';
-import { isBuyableTerrain, TERRAIN_DEFINITIONS } from '../config/entities.ts';
+import {
+  ITEM_DEFINITIONS,
+  isBuyableTerrain,
+  MYSTERY_EVENTS,
+  TERRAIN_DEFINITIONS,
+} from '../config/entities.ts';
 import { err, ok, type GameError, type Result } from '../types/result.ts';
 import type { GameCommand } from './commands.ts';
 import {
+  activateMarketManipulator,
+  advanceMarketAtRoundStart,
   calculateBuyoutCost,
   calculateBuyPrice,
   calculateMortgageValue,
   calculateRedeemCost,
   calculateUpgradeCost,
+  getMarketQuote,
+  getMarketSellLimit,
+  getRemainingMarketSellLimit,
+  resolveWeatherForTurn,
 } from './economy.ts';
 import type { DomainEvent } from './events.ts';
-import { nextInt } from './rng.ts';
+import { executeUseItem, resolveTerraformChoice } from './items.ts';
+import { resolveMysteryChoice } from './mystery.ts';
+import {
+  applyPeriodicTurnTriggers,
+  checkAndAdvanceBounties,
+  executeUnlockTalent,
+  getBlackMarketStallItemPrice,
+  resolveLv4Evolution,
+} from './progression.ts';
+import { nextFloat, nextInt } from './rng.ts';
 import {
   advanceMovement,
   applyEnemyToll,
   applyFirstDiscoveryReward,
-  BLACK_MARKET_BLIND_BOX_PRICE,
   checkVictoryAtTurnStart,
   collectExpeditionTaxAtTurnStart,
   declarePlayerBankruptcy,
+  FULL_INVENTORY_FALLBACK_GOLD,
   grantRandomItem,
+  resolveRobotDuel,
   resumeAfterDebt,
   settleLanding,
   stepIntoNode,
@@ -39,6 +60,31 @@ function fail(
   params?: Readonly<Record<string, string | number>>,
 ): Result<never, GameError> {
   return err({ code, messageKey: code, params });
+}
+
+function advanceGlobalRound(
+  state: GameState,
+  nextTurn: number,
+  config: GameConfig,
+  events: DomainEvent[],
+): GameState {
+  let next = tickFacilityCooldowns(state);
+  const nextWeather = resolveWeatherForTurn(nextTurn, config);
+  if (nextWeather !== next.weather) {
+    events.push({
+      type: 'weather:changed',
+      turn: nextTurn,
+      from: next.weather,
+      to: nextWeather,
+    });
+    next = { ...next, weather: nextWeather };
+  }
+  next = advanceMarketAtRoundStart(next, nextTurn, config, events);
+  const resetSold: Record<string, { timber: number; crystal: number }> = {};
+  for (const playerId of next.playerOrder) {
+    resetSold[playerId] = { timber: 0, crystal: 0 };
+  }
+  return { ...next, marketSoldThisRoundByPlayer: resetSold };
 }
 
 function findNextAlivePlayer(
@@ -79,12 +125,14 @@ function advanceTurnAfterBankruptcy(
     const nextTurn = found.wrappedRound ? current.turn + 1 : current.turn;
     const nextPlayerId = current.playerOrder[found.nextIndex] ?? current.activePlayerId;
     if (found.wrappedRound) {
-      current = tickFacilityCooldowns(current);
+      current = advanceGlobalRound(current, nextTurn, config, events);
     }
     current = withPlayer(current, nextPlayerId, (p) => ({
       ...p,
       remoteUpgradeUsedThisTurn: false,
       robotReversalsThisMove: 0,
+      activeMoveStepGoldBonus: 0,
+      forcedNextNodeId: null,
     }));
     current = {
       ...current,
@@ -100,6 +148,7 @@ function advanceTurnAfterBankruptcy(
       playerId: nextPlayerId,
       weather: current.weather,
     });
+    current = applyPeriodicTurnTriggers(current, nextPlayerId, config, events);
     current = collectExpeditionTaxAtTurnStart(current, nextPlayerId, config, events);
     if (current.players[nextPlayerId]?.bankrupt) {
       const winAfterTax = checkVictoryAtTurnStart(current, nextPlayerId, events);
@@ -112,6 +161,21 @@ function advanceTurnAfterBankruptcy(
     return checkVictoryAtTurnStart(current, nextPlayerId, events);
   }
   return { ...current, phase: 'GAME_OVER', pendingInteraction: null };
+}
+
+function finalizeActivePlayerBankruptcy(
+  state: GameState,
+  actorId: string,
+  config: GameConfig,
+  events: DomainEvent[],
+): GameState {
+  if (state.phase === 'GAME_OVER' || state.pendingInteraction?.kind === 'VICTORY_PROMPT') {
+    return state;
+  }
+  if (state.players[actorId]?.bankrupt && state.activePlayerId === actorId) {
+    return advanceTurnAfterBankruptcy(state, config, events);
+  }
+  return state;
 }
 
 function computeMaxLiquidCash(
@@ -170,15 +234,48 @@ export function executeCommand(
       if (state.phase !== 'PRE_ROLL_ACTION' || state.pendingInteraction !== null) {
         return fail('INVALID_PHASE');
       }
-      const roll = nextInt(nextState.rngState, 1, 6);
-      nextState = { ...nextState, rngState: roll.nextState };
+      const actor = nextState.players[command.actorId];
+      let useTwinDice = false;
+      if (actor?.relics.includes('fate_twin_dice')) {
+        const triggerRoll = nextFloat(nextState.rngState);
+        nextState = { ...nextState, rngState: triggerRoll.nextState };
+        useTwinDice = triggerRoll.value < config.balance.fateTwinDiceChance;
+      }
+
+      let diceValues: number[];
+      let diceTotal: number;
+      if (useTwinDice) {
+        const d1 = nextInt(nextState.rngState, 1, 6);
+        const d2 = nextInt(d1.nextState, 1, 6);
+        nextState = { ...nextState, rngState: d2.nextState };
+        diceValues = [d1.value, d2.value];
+        diceTotal = d1.value + d2.value;
+        events.push({
+          type: 'relic:triggered',
+          playerId: command.actorId,
+          relicId: 'fate_twin_dice',
+        });
+      } else {
+        const roll = nextInt(nextState.rngState, 1, 6);
+        nextState = { ...nextState, rngState: roll.nextState };
+        diceValues = [roll.value];
+        diceTotal = roll.value;
+      }
+
+      nextState = withPlayer(nextState, command.actorId, (p) => ({
+        ...p,
+        robotReversalsThisMove: 0,
+        activeMoveStepGoldBonus: useTwinDice ? config.balance.doubleDiceStepGold : 0,
+        forcedNextNodeId: null,
+      }));
       events.push({
         type: 'dice:rolled',
         playerId: command.actorId,
-        values: [roll.value],
-        total: roll.value,
+        values: diceValues,
+        total: diceTotal,
       });
-      nextState = advanceMovement(nextState, command.actorId, roll.value, config, events);
+      nextState = advanceMovement(nextState, command.actorId, diceTotal, config, events);
+      nextState = finalizeActivePlayerBankruptcy(nextState, command.actorId, config, events);
       return ok({ nextState, events });
     }
 
@@ -205,7 +302,16 @@ export function executeCommand(
         events,
       );
       nextState = stepOutcome.state;
+      if (stepOutcome.pausedForInteraction) {
+        nextState = finalizeActivePlayerBankruptcy(nextState, command.actorId, config, events);
+        return ok({ nextState, events });
+      }
       if (stepOutcome.stoppedByBarricade || stepOutcome.remainingSteps <= 0) {
+        nextState = withPlayer(nextState, command.actorId, (p) => ({
+          ...p,
+          activeMoveStepGoldBonus: 0,
+          forcedNextNodeId: null,
+        }));
         nextState = settleLanding(nextState, command.actorId, config, events);
       } else {
         nextState = advanceMovement(
@@ -216,6 +322,7 @@ export function executeCommand(
           events,
         );
       }
+      nextState = finalizeActivePlayerBankruptcy(nextState, command.actorId, config, events);
       return ok({ nextState, events });
     }
 
@@ -234,9 +341,14 @@ export function executeCommand(
         command.actorId,
         command.choice,
         events,
+        true,
       );
+      if (nextState.pendingInteraction?.kind === 'ITEM_OVERFLOW_CHOICE') {
+        return ok({ nextState: { ...nextState, phase: 'LANDING_SETTLEMENT' }, events });
+      }
       // 首登奖励领完后继续执行该格原本的设施/可购地落点结算
       nextState = settleLanding(nextState, command.actorId, config, events);
+      nextState = finalizeActivePlayerBankruptcy(nextState, command.actorId, config, events);
       return ok({ nextState, events });
     }
 
@@ -285,13 +397,18 @@ export function executeCommand(
       }
 
       if (command.action.kind === 'BLIND_BOX') {
-        if (player.cash < BLACK_MARKET_BLIND_BOX_PRICE) {
+        if (player.cash < pending.blindBoxPrice) {
           // 金币不足保底领 1 建材
+          const fallbackTimber = config.balance.market.blindBoxFallbackTimber;
           nextState = withPlayer(nextState, command.actorId, (p) => ({
             ...p,
-            timber: p.timber + 1,
+            timber: p.timber + fallbackTimber,
           }));
-          events.push({ type: 'reward:granted', playerId: command.actorId, timber: 1 });
+          events.push({
+            type: 'reward:granted',
+            playerId: command.actorId,
+            timber: fallbackTimber,
+          });
         } else {
           if (player.items.length >= MAX_INVENTORY_SIZE) {
             return fail('INVENTORY_FULL', {
@@ -301,7 +418,7 @@ export function executeCommand(
           }
           nextState = withPlayer(nextState, command.actorId, (p) => ({
             ...p,
-            cash: p.cash - BLACK_MARKET_BLIND_BOX_PRICE,
+            cash: p.cash - pending.blindBoxPrice,
           }));
           nextState = grantRandomItem(nextState, command.actorId, events);
         }
@@ -316,14 +433,19 @@ export function executeCommand(
             limit: MAX_INVENTORY_SIZE,
           });
         }
-        if (player.cash < BLACK_MARKET_BLIND_BOX_PRICE) {
+        const itemDefinition = ITEM_DEFINITIONS[itemId];
+        if (!itemDefinition) {
+          return fail('INVALID_COMMAND');
+        }
+        const price = getBlackMarketStallItemPrice(itemId, player, config);
+        if (player.cash < price) {
           return fail('INSUFFICIENT_CASH', {
-            shortfall: BLACK_MARKET_BLIND_BOX_PRICE - player.cash,
+            shortfall: price - player.cash,
           });
         }
         nextState = withPlayer(nextState, command.actorId, (p) => ({
           ...p,
-          cash: p.cash - BLACK_MARKET_BLIND_BOX_PRICE,
+          cash: p.cash - price,
           items: [...p.items, itemId],
         }));
         events.push({ type: 'reward:granted', playerId: command.actorId, itemId });
@@ -343,37 +465,309 @@ export function executeCommand(
       ) {
         return fail('NO_PENDING_INTERACTION');
       }
-      if (command.choice === 'SAFE') {
-        nextState = withPlayer(nextState, command.actorId, (p) => ({
-          ...p,
-          cash: p.cash + 180,
-        }));
-        events.push({ type: 'reward:granted', playerId: command.actorId, gold: 180 });
-      } else {
-        const roll = nextInt(nextState.rngState, 0, 1);
-        nextState = { ...nextState, rngState: roll.nextState };
-        if (roll.value === 1) {
-          nextState = withPlayer(nextState, command.actorId, (p) => ({
-            ...p,
-            crystal: p.crystal + 2,
-          }));
-          events.push({ type: 'reward:granted', playerId: command.actorId, crystal: 2 });
-        } else {
-          const currentCash = nextState.players[command.actorId]?.cash ?? 0;
-          const goldLost = Math.max(0, Math.min(currentCash, 150));
-          nextState = withPlayer(nextState, command.actorId, (p) => ({
-            ...p,
-            cash: p.cash - goldLost,
-          }));
-          events.push({
-            type: 'mystery:penalized',
-            playerId: command.actorId,
-            nodeId: pending.nodeId,
-            goldLost,
-          });
-        }
+      const eventDefinition = MYSTERY_EVENTS[pending.eventId];
+      if (
+        !eventDefinition ||
+        (command.choice !== 'SAFE' && command.choice !== 'RISKY') ||
+        !eventDefinition.choices[command.choice]
+      ) {
+        return fail('INVALID_COMMAND');
+      }
+      events.push({
+        type: 'mystery:resolved',
+        playerId: command.actorId,
+        nodeId: pending.nodeId,
+        eventId: pending.eventId,
+        choice: command.choice,
+      });
+      nextState = resolveMysteryChoice(
+        { ...nextState, pendingInteraction: null },
+        command.actorId,
+        pending.nodeId,
+        pending.eventId,
+        command.choice,
+        events,
+      );
+      if (nextState.pendingInteraction?.kind === 'ITEM_OVERFLOW_CHOICE') {
+        return ok({ nextState: { ...nextState, phase: 'LANDING_SETTLEMENT' }, events });
       }
       nextState = { ...nextState, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
+      return ok({ nextState, events });
+    }
+
+    case 'TRADE_MARKET': {
+      if (
+        (state.phase !== 'PRE_ROLL_ACTION' && state.phase !== 'POST_ROLL_ACTION') ||
+        state.pendingInteraction !== null
+      ) {
+        return fail('INVALID_PHASE');
+      }
+      if (command.resource !== 'timber' && command.resource !== 'crystal') {
+        return fail('INVALID_COMMAND');
+      }
+      if (command.side !== 'BUY' && command.side !== 'SELL') {
+        return fail('INVALID_COMMAND');
+      }
+      if (!Number.isInteger(command.quantity) || command.quantity <= 0) {
+        return fail('INVALID_COMMAND');
+      }
+      const player = nextState.players[command.actorId];
+      if (!player) {
+        return fail('INVALID_ACTOR');
+      }
+      const resource = command.resource;
+      if (command.side === 'SELL') {
+        const limit = getMarketSellLimit(resource, config);
+        const remaining = getRemainingMarketSellLimit(
+          nextState,
+          command.actorId,
+          resource,
+          config,
+        );
+        if (command.quantity > remaining) {
+          return fail('MARKET_SELL_LIMIT_REACHED', {
+            resource,
+            limit,
+            remaining,
+            requested: command.quantity,
+          });
+        }
+        const owned = resource === 'timber' ? player.timber : player.crystal;
+        if (owned < command.quantity) {
+          return fail(
+            resource === 'timber' ? 'INSUFFICIENT_TIMBER' : 'INSUFFICIENT_CRYSTAL',
+            { shortfall: command.quantity - owned },
+          );
+        }
+        const unitPrice = nextState.marketPrices[resource];
+        const total = unitPrice * command.quantity;
+        nextState = withPlayer(nextState, command.actorId, (current) =>
+          resource === 'timber'
+            ? {
+                ...current,
+                cash: current.cash + total,
+                timber: current.timber - command.quantity,
+              }
+            : {
+                ...current,
+                cash: current.cash + total,
+                crystal: current.crystal - command.quantity,
+              },
+        );
+        const previous = nextState.marketSoldThisRoundByPlayer[command.actorId] ?? {
+          timber: 0,
+          crystal: 0,
+        };
+        const sold =
+          resource === 'timber'
+            ? { ...previous, timber: previous.timber + command.quantity }
+            : { ...previous, crystal: previous.crystal + command.quantity };
+        nextState = {
+          ...nextState,
+          marketSoldThisRoundByPlayer: {
+            ...nextState.marketSoldThisRoundByPlayer,
+            [command.actorId]: sold,
+          },
+        };
+        events.push({
+          type: 'market:traded',
+          playerId: command.actorId,
+          resource,
+          side: 'SELL',
+          quantity: command.quantity,
+          unitPrice,
+          total,
+        });
+      } else {
+        const quote = getMarketQuote(nextState, resource, config);
+        const total = quote.buyPrice * command.quantity;
+        if (player.cash < total) {
+          return fail('INSUFFICIENT_CASH', { shortfall: total - player.cash });
+        }
+        nextState = withPlayer(nextState, command.actorId, (current) =>
+          resource === 'timber'
+            ? {
+                ...current,
+                cash: current.cash - total,
+                timber: current.timber + command.quantity,
+              }
+            : {
+                ...current,
+                cash: current.cash - total,
+                crystal: current.crystal + command.quantity,
+              },
+        );
+        events.push({
+          type: 'market:traded',
+          playerId: command.actorId,
+          resource,
+          side: 'BUY',
+          quantity: command.quantity,
+          unitPrice: quote.buyPrice,
+          total,
+        });
+      }
+      return ok({ nextState, events });
+    }
+
+    case 'USE_MARKET_MANIPULATOR': {
+      if (
+        (state.phase !== 'PRE_ROLL_ACTION' && state.phase !== 'POST_ROLL_ACTION') ||
+        state.pendingInteraction !== null
+      ) {
+        return fail('INVALID_PHASE');
+      }
+      if (nextState.marketSurgeTurnsRemaining > 0) {
+        return fail('ITEM_ALREADY_ACTIVE', {
+          turns: nextState.marketSurgeTurnsRemaining,
+        });
+      }
+      const player = nextState.players[command.actorId];
+      if (!player?.items.includes('market_manipulator')) {
+        return fail('ITEM_NOT_OWNED');
+      }
+      nextState = activateMarketManipulator(nextState, command.actorId, config, events);
+      return ok({ nextState, events });
+    }
+
+    case 'USE_ITEM': {
+      const result = executeUseItem(
+        nextState,
+        command.actorId,
+        {
+          itemId: command.itemId,
+          targetNodeId: command.targetNodeId,
+          bridgeId: command.bridgeId,
+          diceValue: command.diceValue,
+        },
+        config,
+        events,
+      );
+      if (!result.ok) {
+        return result;
+      }
+      const finalizedUseItem = finalizeActivePlayerBankruptcy(
+        result.value,
+        command.actorId,
+        config,
+        events,
+      );
+      return ok({ nextState: finalizedUseItem, events });
+    }
+
+    case 'RESOLVE_TERRAFORM_CHOICE': {
+      const result = resolveTerraformChoice(
+        nextState,
+        command.actorId,
+        command.terrain,
+        config,
+        events,
+      );
+      if (!result.ok) {
+        return result;
+      }
+      const finalizedUseItem = finalizeActivePlayerBankruptcy(
+        result.value,
+        command.actorId,
+        config,
+        events,
+      );
+      return ok({ nextState: finalizedUseItem, events });
+    }
+
+    case 'RESOLVE_ROBOT_DUEL': {
+      const pending = state.pendingInteraction;
+      if (!pending || pending.kind !== 'ROBOT_DUEL' || pending.playerId !== command.actorId) {
+        return fail('NO_PENDING_INTERACTION');
+      }
+      nextState = resolveRobotDuel(
+        nextState,
+        command.actorId,
+        pending.nodeId,
+        pending.fromNodeId,
+        pending.remainingSteps,
+        pending.stoppedByBarricade,
+        config,
+        events,
+      );
+      nextState = finalizeActivePlayerBankruptcy(nextState, command.actorId, config, events);
+      return ok({ nextState, events });
+    }
+
+    case 'RESOLVE_ITEM_OVERFLOW': {
+      const pending = state.pendingInteraction;
+      if (
+        !pending ||
+        pending.kind !== 'ITEM_OVERFLOW_CHOICE' ||
+        pending.playerId !== command.actorId
+      ) {
+        return fail('NO_PENDING_INTERACTION');
+      }
+      const player = nextState.players[command.actorId];
+      if (!player) {
+        return fail('INVALID_ACTOR');
+      }
+      if (command.replaceIndex === null) {
+        nextState = withPlayer(
+          { ...nextState, pendingInteraction: null, phase: pending.resumePhase },
+          command.actorId,
+          (p) => ({
+            ...p,
+            cash: p.cash + FULL_INVENTORY_FALLBACK_GOLD,
+          }),
+        );
+        events.push({
+          type: 'item:overflowResolved',
+          playerId: command.actorId,
+          incomingItemId: pending.incomingItemId,
+          replacedItemId: null,
+          discarded: true,
+        });
+        events.push({
+          type: 'reward:granted',
+          playerId: command.actorId,
+          gold: FULL_INVENTORY_FALLBACK_GOLD,
+        });
+        if (pending.source === 'first_discovery') {
+          nextState = settleLanding(nextState, command.actorId, config, events);
+          nextState = finalizeActivePlayerBankruptcy(nextState, command.actorId, config, events);
+        }
+        return ok({ nextState, events });
+      }
+      if (
+        !Number.isInteger(command.replaceIndex) ||
+        command.replaceIndex < 0 ||
+        command.replaceIndex >= player.items.length
+      ) {
+        return fail('INVALID_COMMAND');
+      }
+      const replacedItemId = player.items[command.replaceIndex] ?? null;
+      const nextItems = [...player.items];
+      nextItems[command.replaceIndex] = pending.incomingItemId;
+      nextState = withPlayer(
+        { ...nextState, pendingInteraction: null, phase: pending.resumePhase },
+        command.actorId,
+        (p) => ({
+          ...p,
+          items: nextItems,
+        }),
+      );
+      events.push({
+        type: 'item:overflowResolved',
+        playerId: command.actorId,
+        incomingItemId: pending.incomingItemId,
+        replacedItemId,
+        discarded: false,
+      });
+      events.push({
+        type: 'reward:granted',
+        playerId: command.actorId,
+        itemId: pending.incomingItemId,
+      });
+      if (pending.source === 'first_discovery') {
+        nextState = settleLanding(nextState, command.actorId, config, events);
+        nextState = finalizeActivePlayerBankruptcy(nextState, command.actorId, config, events);
+      }
       return ok({ nextState, events });
     }
 
@@ -419,6 +813,7 @@ export function executeCommand(
         pricePaid: price,
       });
       nextState = { ...nextState, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
+      nextState = checkAndAdvanceBounties(nextState, command.actorId, 'SYNERGY_CHECK', config, events);
       return ok({ nextState, events });
     }
 
@@ -431,9 +826,8 @@ export function executeCommand(
       if (node.ownerId !== command.actorId || node.mortgaged) {
         return fail('INVALID_TARGET_NODE');
       }
-      if (node.level >= 3) {
-        // Lv.3 -> Lv.4 双分支进化将在 Story 2.3 接入
-        return fail('INVALID_TARGET_NODE');
+      if (node.level >= 4) {
+        return fail('PROPERTY_MAX_LEVEL');
       }
 
       if (command.isRemote) {
@@ -477,6 +871,20 @@ export function executeCommand(
       }
       if (player.crystal < cost.crystal) {
         return fail('INSUFFICIENT_CRYSTAL', { shortfall: cost.crystal - player.crystal });
+      }
+
+      // Lv.3 -> Lv.4：挂起双分支进化弹窗（确认时才扣费并占用远程额度）
+      if (node.level === 3) {
+        nextState = {
+          ...nextState,
+          pendingInteraction: {
+            kind: 'LV4_EVOLUTION',
+            playerId: command.actorId,
+            nodeId: command.nodeId,
+            isRemote: command.isRemote,
+          },
+        };
+        return ok({ nextState, events });
       }
 
       const fromLevel = node.level;
@@ -606,6 +1014,7 @@ export function executeCommand(
         usedCoupon: cost.usesCoupon,
       });
       nextState = { ...nextState, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
+      nextState = checkAndAdvanceBounties(nextState, command.actorId, 'HOSTILE_BUYOUT', config, events);
       return ok({ nextState, events });
     }
 
@@ -670,7 +1079,43 @@ export function executeCommand(
         nodeId: command.nodeId,
         goldPaid: redeemCost,
       });
+      nextState = checkAndAdvanceBounties(nextState, command.actorId, 'SYNERGY_CHECK', config, events);
       return ok({ nextState, events });
+    }
+
+    case 'UNLOCK_TALENT': {
+      const result = executeUnlockTalent(nextState, command.actorId, command.talentId, events);
+      if (!result.ok) {
+        return result;
+      }
+      const finalizedUseItem = finalizeActivePlayerBankruptcy(
+        result.value,
+        command.actorId,
+        config,
+        events,
+      );
+      return ok({ nextState: finalizedUseItem, events });
+    }
+
+    case 'RESOLVE_LV4_EVOLUTION': {
+      const result = resolveLv4Evolution(
+        nextState,
+        command.actorId,
+        command.branch ?? null,
+        command.cancel === true,
+        config,
+        events,
+      );
+      if (!result.ok) {
+        return result;
+      }
+      const finalizedUseItem = finalizeActivePlayerBankruptcy(
+        result.value,
+        command.actorId,
+        config,
+        events,
+      );
+      return ok({ nextState: finalizedUseItem, events });
     }
 
     case 'RESOLVE_DEBT': {
@@ -779,6 +1224,7 @@ export function executeCommand(
         command.actorId,
         pending.resumeStep,
         config,
+        events,
       );
       if (pending.resumeStep.kind === 'AFTER_EXPEDITION_TAX') {
         nextState = checkVictoryAtTurnStart(nextState, command.actorId, events);
@@ -878,13 +1324,15 @@ export function executeCommand(
       const nextPlayerId = state.playerOrder[nextIndex] ?? command.actorId;
 
       if (wrappedRound) {
-        nextState = tickFacilityCooldowns(nextState);
+        nextState = advanceGlobalRound(nextState, nextTurn, config, events);
       }
 
       nextState = withPlayer(nextState, nextPlayerId, (p) => ({
         ...p,
         remoteUpgradeUsedThisTurn: false,
         robotReversalsThisMove: 0,
+        activeMoveStepGoldBonus: 0,
+        forcedNextNodeId: null,
       }));
 
       nextState = {
@@ -901,6 +1349,7 @@ export function executeCommand(
         playerId: nextPlayerId,
         weather: nextState.weather,
       });
+      nextState = applyPeriodicTurnTriggers(nextState, nextPlayerId, config, events);
       // 若新玩家停留在非免税格，回合初自动征收野外远征税（不足时挂起债务或 AI 自动变现），再判净现金胜利
       nextState = collectExpeditionTaxAtTurnStart(nextState, nextPlayerId, config, events);
       if (nextState.players[nextPlayerId]?.bankrupt) {

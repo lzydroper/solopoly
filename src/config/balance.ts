@@ -1,4 +1,4 @@
-import type { CashGoalPreset, PressureMode } from '../types/ids.ts';
+import type { CashGoalPreset, PressureMode, WeatherId } from '../types/ids.ts';
 
 export interface StampSettlementTier {
   readonly stamps: number;
@@ -84,9 +84,39 @@ export interface BalanceConfig {
     readonly lv4Crystal: number;
   };
 
-  /** N-3: 自动猜拳机器人（替代原移形换位契） */
+  /** N-3: 自动猜拳机器人（替代原移形换位契）与 12 件探索道具数值 */
   readonly rpsRobotPenaltyGold: number;
   readonly rpsRobotMaxReversalsPerMove: number;
+  readonly doubleDiceStepGold: number;
+  readonly quantumTeleportHarborGold: number;
+  readonly quantumTeleportHarborTimber: number;
+  readonly ironDefenseBarricadePenalty: number;
+  readonly plunderDroneCashRatio: number;
+  readonly plunderDroneTimber: number;
+  readonly plunderDroneCrystal: number;
+  readonly harvestSurgeMultiplier: number;
+  readonly harvestSurgeFallbackGold: number;
+  readonly harvestSurgeFallbackTimber: number;
+  readonly harvestSurgeFallbackCrystal: number;
+
+  /** Story 2.3: 遗物、天赋、要塞掠夺与周期触发数值 */
+  readonly astralPrismLandsPerCrystal: number;
+  readonly junctionCompassGold: number;
+  readonly junctionCompassTimber: number;
+  readonly leylineCoreGold: number;
+  readonly leylineCoreCrystal: number;
+  readonly fateTwinDiceChance: number;
+  readonly endlessGranarySettlementBonus: number;
+  readonly endlessGranaryBonusCrystal: number;
+  readonly wildExplorationGold: number;
+  readonly wildExplorationTimberChance: number;
+  readonly blackMarketVipDiscountFactor: number;
+  readonly islandSovereigntyHazardGold: number;
+  readonly islandSovereigntyHazardCrystal: number;
+  readonly opportunistHandStealGold: number;
+  readonly fortressSiphonCrystal: number;
+  readonly fortressSiphonTimberFallback: number;
+  readonly periodicRewardIntervalTurns: number;
 
   /** 黑市行情基准 */
   readonly market: {
@@ -103,6 +133,10 @@ export interface BalanceConfig {
     readonly humanSellLimitCrystal: number;
     readonly manipulatorSurgeRatio: number;
     readonly manipulatorDurationTurns: number;
+    readonly blindBoxPrice: number;
+    readonly blindBoxFallbackTimber: number;
+    readonly stallOfferCount: number;
+    readonly stallPurchaseLimit: number;
   };
 
   /** N-4: 累计回港清算驱动 5 阶宝库 */
@@ -114,6 +148,7 @@ export interface BalanceConfig {
   readonly cashGoalPresets: readonly CashGoalPreset[];
   readonly aiWarningGoalRatio: number;
   readonly weatherCycleTurns: number;
+  readonly weatherOrder: readonly WeatherId[];
 }
 
 function deepFreeze<T>(value: T): T {
@@ -202,6 +237,35 @@ export const DEFAULT_BALANCE_CONFIG: BalanceConfig = deepFreeze({
 
   rpsRobotPenaltyGold: 42,
   rpsRobotMaxReversalsPerMove: 2,
+  doubleDiceStepGold: 35,
+  quantumTeleportHarborGold: 240,
+  quantumTeleportHarborTimber: 1,
+  ironDefenseBarricadePenalty: 220,
+  plunderDroneCashRatio: 0.18,
+  plunderDroneTimber: 2,
+  plunderDroneCrystal: 1,
+  harvestSurgeMultiplier: 2,
+  harvestSurgeFallbackGold: 320,
+  harvestSurgeFallbackTimber: 2,
+  harvestSurgeFallbackCrystal: 1,
+
+  astralPrismLandsPerCrystal: 4,
+  junctionCompassGold: 80,
+  junctionCompassTimber: 1,
+  leylineCoreGold: 260,
+  leylineCoreCrystal: 1,
+  fateTwinDiceChance: 0.15,
+  endlessGranarySettlementBonus: 0.25,
+  endlessGranaryBonusCrystal: 1,
+  wildExplorationGold: 35,
+  wildExplorationTimberChance: 0.25,
+  blackMarketVipDiscountFactor: 0.7,
+  islandSovereigntyHazardGold: 160,
+  islandSovereigntyHazardCrystal: 1,
+  opportunistHandStealGold: 120,
+  fortressSiphonCrystal: 1,
+  fortressSiphonTimberFallback: 2,
+  periodicRewardIntervalTurns: 5,
 
   market: {
     timberInitial: 45,
@@ -217,6 +281,10 @@ export const DEFAULT_BALANCE_CONFIG: BalanceConfig = deepFreeze({
     humanSellLimitCrystal: 2,
     manipulatorSurgeRatio: 0.7,
     manipulatorDurationTurns: 3,
+    blindBoxPrice: 140,
+    blindBoxFallbackTimber: 1,
+    stallOfferCount: 3,
+    stallPurchaseLimit: 1,
   },
 
   vaultTiers: [
@@ -249,6 +317,7 @@ export const DEFAULT_BALANCE_CONFIG: BalanceConfig = deepFreeze({
   cashGoalPresets: [10000, 15000, 25000],
   aiWarningGoalRatio: 0.8,
   weatherCycleTurns: 3,
+  weatherOrder: ['clear', 'crystal_tide', 'bountiful', 'storm_market'],
 });
 
 /**

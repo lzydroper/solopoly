@@ -2,7 +2,9 @@ import type { BalanceConfig } from '../config/balance.ts';
 import { SAVE_SCHEMA_VERSION } from '../config/constants.ts';
 import { createInitialBridgeStateMap } from '../config/entities.ts';
 import type { MapDefinition } from '../config/mapArchipelagoV2.ts';
+import { ITEM_IDS } from '../types/ids.ts';
 import type {
+  BountyId,
   BridgeId,
   CashGoalPreset,
   EventId,
@@ -19,22 +21,10 @@ import type {
   WeatherId,
 } from '../types/ids.ts';
 import { hashSeed } from './rng.ts';
+import { resolveWeatherForTurn } from './economy.ts';
 import type { BranchLookaheadSummary } from './topology.ts';
 
-export const ALL_ITEM_IDS: readonly ItemId[] = [
-  'remote_dice',
-  'double_dice',
-  'quantum_teleport',
-  'absolute_barricade',
-  'bridge_decree',
-  'terraform_scroll',
-  'plunder_drone',
-  'damage_shield',
-  'market_manipulator',
-  'harvest_surge',
-  'buyout_coupon',
-  'rps_robot',
-] as const;
+export const ALL_ITEM_IDS = ITEM_IDS;
 
 export const ALL_RELIC_IDS: readonly RelicId[] = [
   'golden_abacus',
@@ -64,11 +54,17 @@ export type DebtResumeStep =
   | { readonly kind: 'AFTER_EXPEDITION_TAX' }
   | { readonly kind: 'AFTER_HAZARD'; readonly nodeId: NodeId }
   | {
+      readonly kind: 'AFTER_BARRICADE_FINE';
+      readonly nodeId: NodeId;
+      readonly pendingFirstDiscovery: boolean;
+    }
+  | {
       readonly kind: 'AFTER_ROBOT_DUEL';
       readonly nodeId: NodeId;
       readonly remainingSteps: number;
       readonly reversedFromNodeId: NodeId | null;
       readonly robotReversalsThisMove: number;
+      readonly stoppedByBarricade?: boolean;
     };
 
 export type PendingInteraction =
@@ -120,7 +116,16 @@ export type PendingInteraction =
       readonly kind: 'ROBOT_DUEL';
       readonly playerId: PlayerId;
       readonly nodeId: NodeId;
+      readonly fromNodeId: NodeId;
       readonly remainingSteps: number;
+      readonly stoppedByBarricade: boolean;
+    }
+  | {
+      readonly kind: 'ITEM_OVERFLOW_CHOICE';
+      readonly playerId: PlayerId;
+      readonly incomingItemId: ItemId;
+      readonly source: string;
+      readonly resumePhase: TurnPhase;
     }
   | {
       readonly kind: 'DEBT_LIQUIDATION';
@@ -161,11 +166,14 @@ export interface PlayerState {
   readonly items: readonly ItemId[];
   readonly relics: readonly RelicId[];
   readonly talents: readonly TalentId[];
+  readonly completedBounties: readonly BountyId[];
   readonly shieldStacks: number;
   readonly vaultLevel: number;
   readonly cumulativeSettledGold: number;
   readonly remoteUpgradeUsedThisTurn: boolean;
   readonly robotReversalsThisMove: number;
+  readonly activeMoveStepGoldBonus: number;
+  readonly forcedNextNodeId: NodeId | null;
 }
 
 export interface NodeRuntimeState {
@@ -196,6 +204,16 @@ export interface GameConfig {
   readonly balance: BalanceConfig;
 }
 
+export interface MarketPricePair {
+  readonly timber: number;
+  readonly crystal: number;
+}
+
+export interface MarketSoldCounters {
+  readonly timber: number;
+  readonly crystal: number;
+}
+
 export interface GameState {
   readonly schemaVersion: number;
   readonly turn: number;
@@ -215,10 +233,10 @@ export interface GameState {
   readonly players: Readonly<Record<PlayerId, PlayerState>>;
   readonly nodes: Readonly<Record<NodeId, NodeRuntimeState>>;
   readonly bridges: Readonly<Record<BridgeId, boolean>>;
-  readonly marketPrices: {
-    readonly timber: number;
-    readonly crystal: number;
-  };
+  readonly marketBasePrices: MarketPricePair;
+  readonly marketPrices: MarketPricePair;
+  readonly marketSurgeTurnsRemaining: number;
+  readonly marketSoldThisRoundByPlayer: Readonly<Record<PlayerId, MarketSoldCounters>>;
   readonly pendingInteraction: PendingInteraction | null;
   readonly lastSeqByPlayer: Readonly<Record<PlayerId, number>>;
 }
@@ -241,6 +259,7 @@ export function createInitialGameState(
 
   const players: Record<PlayerId, PlayerState> = {};
   const lastSeqByPlayer: Record<PlayerId, number> = {};
+  const marketSoldThisRoundByPlayer: Record<PlayerId, MarketSoldCounters> = {};
 
   for (const playerId of playerOrder) {
     const isHuman = playerId === 'human';
@@ -263,13 +282,17 @@ export function createInitialGameState(
       items: [],
       relics: [],
       talents: [],
+      completedBounties: [],
       shieldStacks: 0,
       vaultLevel: 1,
       cumulativeSettledGold: 0,
       remoteUpgradeUsedThisTurn: false,
       robotReversalsThisMove: 0,
+      activeMoveStepGoldBonus: 0,
+      forcedNextNodeId: null,
     };
     lastSeqByPlayer[playerId] = 0;
+    marketSoldThisRoundByPlayer[playerId] = { timber: 0, crystal: 0 };
   }
 
   const nodes: Record<NodeId, NodeRuntimeState> = {};
@@ -292,7 +315,7 @@ export function createInitialGameState(
     schemaVersion: SAVE_SCHEMA_VERSION,
     turn: 1,
     phase: 'PRE_ROLL_ACTION',
-    weather: 'clear',
+    weather: resolveWeatherForTurn(1, config),
     rngState: hashSeed(options.seed),
     options: {
       ruleProfile: options.ruleProfile,
@@ -307,10 +330,16 @@ export function createInitialGameState(
     players,
     nodes,
     bridges: { ...createInitialBridgeStateMap(config.map.bridges) },
+    marketBasePrices: {
+      timber: config.balance.market.timberInitial,
+      crystal: config.balance.market.crystalInitial,
+    },
     marketPrices: {
       timber: config.balance.market.timberInitial,
       crystal: config.balance.market.crystalInitial,
     },
+    marketSurgeTurnsRemaining: 0,
+    marketSoldThisRoundByPlayer,
     pendingInteraction: null,
     lastSeqByPlayer,
   };

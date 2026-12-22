@@ -1,0 +1,69 @@
+import { useState, type ReactNode } from 'react';
+
+interface DrawerShellProps {
+  readonly ariaLabel: string;
+  readonly title: string;
+  readonly badges?: ReactNode;
+  readonly subtitle?: ReactNode;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+}
+
+/**
+ * 统一抽屉外壳（S07 / S08 / S09 / S10 共用）：
+ * - 统一宽屏尺寸与固定高度，避免切换抽屉时宽窄/高低跳动
+ * - 外层 overflow-hidden + 独立 GPU 合成层，内层滚动区，避免 WebGPU 画布上的顶部黑影与切页残影
+ * - 移动端标题区支持 touch-none + pointerCapture 下滑关闭
+ */
+export function DrawerShell({
+  ariaLabel,
+  title,
+  badges,
+  subtitle,
+  onClose,
+  children,
+}: DrawerShellProps) {
+  const [dragStartY, setDragStartY] = useState<number | null>(null);
+
+  return (
+    <aside
+      role="dialog"
+      aria-label={ariaLabel}
+      className="safe-pad-bottom fixed inset-x-0 bottom-20 z-20 mx-auto flex h-[min(56vh,480px)] w-[calc(100%-1.5rem)] max-w-4xl flex-col overflow-hidden rounded-xl border border-border-bronze bg-surface-parchment shadow-(--shadow-drawer) isolate [backface-visibility:hidden] [transform:translateZ(0)]"
+    >
+      <div
+        className="flex shrink-0 touch-none items-start justify-between gap-3 border-b border-border-hairline bg-surface-parchment px-4 py-3"
+        onPointerDown={(event) => {
+          if (event.pointerType !== 'mouse') {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setDragStartY(event.clientY);
+          }
+        }}
+        onPointerUp={(event) => {
+          if (dragStartY !== null && event.clientY - dragStartY > 24) {
+            onClose();
+          }
+          setDragStartY(null);
+        }}
+        onPointerCancel={() => setDragStartY(null)}
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-heading text-ink-primary">{title}</h2>
+            {badges}
+          </div>
+          {subtitle && <p className="mt-1 text-caption text-ink-secondary">{subtitle}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="atlas-focus-ring min-h-[44px] min-w-[44px] shrink-0 cursor-pointer rounded-md border border-border-hairline bg-surface-cloud px-3 text-caption text-ink-secondary hover:text-ink-primary"
+        >
+          关闭
+        </button>
+      </div>
+
+      <div className="atlas-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-3">{children}</div>
+    </aside>
+  );
+}
