@@ -9,6 +9,7 @@ import {
   calculateNodeToll,
   calculateNodeYield,
   computeVaultLevel,
+  countAdjacentSameOwner,
   getVaultSettlementBonusRatio,
 } from './economy.ts';
 import type { DomainEvent } from './events.ts';
@@ -1195,11 +1196,30 @@ export function settlePaymentOrDebt(
   if (cash < safeDue) {
     const mortgageCandidates = Object.values(next.nodes)
       .filter((n) => n.ownerId === payerId && !n.mortgaged && isBuyableTerrain(n.terrain))
-      .map((n) => ({
-        nodeId: n.nodeId,
-        value: calculateMortgageValue(TERRAIN_DEFINITIONS[n.terrain].basePrice, n.level, config),
-      }))
-      .sort((a, b) => a.value - b.value);
+      .map((n) => {
+        const y = calculateNodeYield(next, n.nodeId, config);
+        const yieldVal =
+          y.gold +
+          y.timber * next.marketPrices.timber +
+          y.crystal * next.marketPrices.crystal;
+        const tollVal = calculateNodeToll(next, n.nodeId, null, config).total * 0.45;
+        const synergyVal = countAdjacentSameOwner(next, n.nodeId, config) * 160;
+        const meta = getNodeById(config.map, n.nodeId);
+        const chokeVal = meta?.isChokepoint ? 220 : 0;
+        const evoVal = n.evolution ? 850 : 0;
+        const levelVal = (Math.max(1, n.level) - 1) * 190;
+        const terrainPenalty = n.terrain === 'swamp' ? -120 : 0;
+        return {
+          nodeId: n.nodeId,
+          efficiency: yieldVal + tollVal + synergyVal + chokeVal + evoVal + levelVal + terrainPenalty,
+          value: calculateMortgageValue(TERRAIN_DEFINITIONS[n.terrain].basePrice, n.level, config),
+        };
+      })
+      .sort((a, b) => {
+        if (a.efficiency !== b.efficiency) return a.efficiency - b.efficiency;
+        if (a.value !== b.value) return a.value - b.value;
+        return a.nodeId.localeCompare(b.nodeId);
+      });
 
     for (const candidate of mortgageCandidates) {
       if (cash >= safeDue) break;

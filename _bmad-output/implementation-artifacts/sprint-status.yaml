@@ -55,12 +55,12 @@ development_status:
   epic-1-retrospective: optional
 
   # Epic 2: 深度囤积进化、探索道具博弈与 5 位性格智能 AI 生态（交付最小功能 UI 壳）
-  epic-2: in-progress
+  epic-2: done
   2-1-black-market-weather-mystery-events: done  # 全局浮空黑市波动、4 种三资源天象与 10–12 个奇遇裂隙事件库
   2-2-tactical-items-underfoot-rps-robot: done  # 12 件纯探索战术道具全集、脚下布防与「自动猜拳机器人」（S07 / S13）
   2-3-relics-vault-lv4-evolution-talents-bounties: done  # 10 件永久遗物、5 阶累计清算宝库、Lv.4 双分支进化、3×3 天赋树与 5 环悬赏（S09 / S10）
-  2-4-fair-lookahead-ai-decision-kernel: backlog  # 零暗箱作弊的前瞻智能 AI 决策内核
-  2-5-ai-personality-matrix-fixed-playback-ticker: backlog  # 5 位差异化 AI 性格权重矩阵、固定节奏有序播演与对手/战况追踪（S04 / S05）
+  2-4-fair-lookahead-ai-decision-kernel: done  # 零暗箱作弊的前瞻智能 AI 决策内核
+  2-5-ai-personality-matrix-fixed-playback-ticker: done  # 5 位差异化 AI 性格权重矩阵、固定节奏有序播演与对手/战况追踪（S04 / S05）
   epic-2-retrospective: optional
 
   # Epic 3: 明亮手绘羊皮纸云端美术重塑、双端交互与音画沉浸体验

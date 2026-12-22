@@ -1,6 +1,8 @@
 import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { getPlayerColorHex } from '../config/aiProfiles.ts';
 import type { MapNode } from '../config/mapArchipelagoV2.ts';
 import type { GameState } from '../engine/state.ts';
+import { runtimeBus } from '../runtime/eventBus.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { useUiStore, type TargetingState } from '../state/uiStore.ts';
 import type { IslandId, NodeId, PlayerId } from '../types/ids.ts';
@@ -13,15 +15,6 @@ const ISLAND_COLORS: Readonly<Record<IslandId, number>> = {
   lava: 0xefc9ba,
   reef: 0xcbe0ce,
   peak: 0xded2e8,
-};
-
-const PLAYER_COLORS: Readonly<Record<PlayerId, number>> = {
-  human: 0x1b5e9e,
-  crimson: 0xc4322b,
-  astral: 0x6a3fa0,
-  emerald: 0x1d7a52,
-  abyss: 0x3e4c59,
-  azure: 0xc26d18,
 };
 
 const INK_PRIMARY = 0x3a2b1f;
@@ -70,6 +63,10 @@ export class BoardRenderer {
   });
   private unsubscribe: (() => void) | null = null;
   private unsubscribeUi: (() => void) | null = null;
+  private unsubscribeBusFocus: (() => void) | null = null;
+  private unsubscribeBusFitAll: (() => void) | null = null;
+  private autoFollowPaused = false;
+  private lastTrackedActivePlayerId: PlayerId | null = null;
   private destroyed = false;
   private renderScheduled = false;
 
@@ -88,6 +85,7 @@ export class BoardRenderer {
         game.gameState,
         game.selectedNodeId,
         useUiStore.getState().targetingState,
+        game.visualTokenOverrides,
       );
     });
   }
@@ -116,22 +114,37 @@ export class BoardRenderer {
     this.world.addChild(this.edgesLayer, this.nodesLayer, this.tokensLayer);
     app.stage.addChild(this.world);
 
-    this.camera = new CameraController(this.world, app.canvas);
-    this.fitAll();
+    this.camera = new CameraController(this.world, app.canvas, () => {
+      this.autoFollowPaused = true;
+    });
+    this.fitAll(false);
+    const initialStore = useGameStore.getState();
+    this.lastTrackedActivePlayerId = initialStore.gameState.activePlayerId;
     this.renderFromState(
-      useGameStore.getState().gameState,
-      useGameStore.getState().selectedNodeId,
+      initialStore.gameState,
+      initialStore.selectedNodeId,
       useUiStore.getState().targetingState,
+      initialStore.visualTokenOverrides,
     );
 
     this.unsubscribe = useGameStore.subscribe(
-      (s) => ({ gameState: s.gameState, selectedNodeId: s.selectedNodeId }),
-      () => {
+      (s) => ({
+        gameState: s.gameState,
+        selectedNodeId: s.selectedNodeId,
+        visualTokenOverrides: s.visualTokenOverrides,
+      }),
+      (next) => {
+        if (next.gameState.activePlayerId !== this.lastTrackedActivePlayerId) {
+          this.lastTrackedActivePlayerId = next.gameState.activePlayerId;
+          this.autoFollowPaused = false;
+        }
         this.scheduleRender();
       },
       {
         equalityFn: (a, b) =>
-          a.gameState === b.gameState && a.selectedNodeId === b.selectedNodeId,
+          a.gameState === b.gameState &&
+          a.selectedNodeId === b.selectedNodeId &&
+          a.visualTokenOverrides === b.visualTokenOverrides,
       },
     );
 
@@ -139,16 +152,26 @@ export class BoardRenderer {
       (s) => s.targetingState,
       (targetingState) => {
         if (targetingState?.itemId === 'quantum_teleport') {
-          this.fitAll();
+          this.fitAll(true);
         } else if (targetingState?.itemId === 'bridge_decree') {
           this.focusPlayer(useGameStore.getState().gameState.activePlayerId);
         }
         this.scheduleRender();
       },
     );
+
+    this.unsubscribeBusFocus = runtimeBus.on('camera:focusNode', ({ nodeId, zoom, source }) => {
+      this.focusNode(nodeId, zoom, source ?? 'manual');
+    });
+    this.unsubscribeBusFitAll = runtimeBus.on('camera:fitAll', () => {
+      this.fitAll(true);
+    });
   }
 
-  fitAll(): void {
+  fitAll(userInitiated = false): void {
+    if (userInitiated) {
+      this.autoFollowPaused = true;
+    }
     const nodes = useGameStore.getState().config.map.nodes;
     let minX = Infinity;
     let maxX = -Infinity;
@@ -163,18 +186,29 @@ export class BoardRenderer {
     this.camera?.fitAll({ minX, maxX, minY, maxY });
   }
 
-  focusNode(nodeId: NodeId, zoom = 1.0): void {
+  focusNode(nodeId: NodeId, zoom?: number, source: 'auto' | 'manual' = 'manual'): void {
+    if (source === 'auto' && this.autoFollowPaused) {
+      return;
+    }
+    if (source === 'manual') {
+      this.autoFollowPaused = true;
+    }
     const node = useGameStore.getState().config.map.nodes.find((n) => n.id === nodeId);
     if (node) {
       this.camera?.focusPoint(node.x, node.y, zoom);
     }
   }
 
-  focusPlayer(playerId: PlayerId): void {
-    const { gameState } = useGameStore.getState();
+  focusPlayer(playerId: PlayerId, resumeAutoFollow = false): void {
+    const { gameState, visualTokenOverrides } = useGameStore.getState();
     const player = gameState.players[playerId];
     if (player) {
-      this.focusNode(player.position, 1.0);
+      this.autoFollowPaused = !resumeAutoFollow;
+      const targetNodeId = visualTokenOverrides[playerId] ?? player.position;
+      const node = useGameStore.getState().config.map.nodes.find((n) => n.id === targetNodeId);
+      if (node) {
+        this.camera?.focusPoint(node.x, node.y, 1.0);
+      }
     }
   }
 
@@ -188,6 +222,10 @@ export class BoardRenderer {
     this.unsubscribe = null;
     this.unsubscribeUi?.();
     this.unsubscribeUi = null;
+    this.unsubscribeBusFocus?.();
+    this.unsubscribeBusFocus = null;
+    this.unsubscribeBusFitAll?.();
+    this.unsubscribeBusFitAll = null;
     this.camera?.dispose();
     this.camera = null;
     if (this.app) {
@@ -200,6 +238,7 @@ export class BoardRenderer {
     state: GameState,
     selectedNodeId: NodeId | null,
     targetingState: TargetingState | null,
+    visualTokenOverrides: Readonly<Record<PlayerId, NodeId>>,
   ): void {
     const map = useGameStore.getState().config.map;
     const nodeLookup = new Map<NodeId, MapNode>();
@@ -287,7 +326,7 @@ export class BoardRenderer {
       const circle = new Graphics();
       const fillColor =
         runtime?.ownerId !== null && runtime?.ownerId !== undefined
-          ? (PLAYER_COLORS[runtime.ownerId] ?? ISLAND_COLORS[node.islandId])
+          ? getPlayerColorHex(runtime.ownerId)
           : ISLAND_COLORS[node.islandId];
       const radius = node.terrain === 'start' ? 28 : node.terrain === 'checkpoint' ? 24 : 20;
 
@@ -316,7 +355,7 @@ export class BoardRenderer {
       }
 
       if (runtime && runtime.barricadeOwnerId !== null) {
-        const barColor = PLAYER_COLORS[runtime.barricadeOwnerId] ?? DANGER_COLOR;
+        const barColor = getPlayerColorHex(runtime.barricadeOwnerId);
         circle.roundRect(-radius - 4, -radius - 4, 16, 14, 3);
         circle.fill({ color: barColor });
         circle.stroke({ color: 0xfffdf7, width: 1.5 });
@@ -355,10 +394,11 @@ export class BoardRenderer {
     const byNode = new Map<NodeId, PlayerId[]>();
     for (const playerId of state.playerOrder) {
       const p = state.players[playerId];
-      if (!p || p.bankrupt) continue;
-      const list = byNode.get(p.position) ?? [];
+      if (!p || (p.bankrupt && !Object.hasOwn(visualTokenOverrides, playerId))) continue;
+      const visualNodeId = visualTokenOverrides[playerId] ?? p.position;
+      const list = byNode.get(visualNodeId) ?? [];
       list.push(playerId);
-      byNode.set(p.position, list);
+      byNode.set(visualNodeId, list);
     }
 
     for (const [nodeId, occupants] of byNode) {
@@ -373,7 +413,7 @@ export class BoardRenderer {
           node.y + Math.sin(angle) * offset,
           playerId === state.activePlayerId ? 11 : 9,
         );
-        token.fill({ color: PLAYER_COLORS[playerId] ?? 0x1b5e9e });
+        token.fill({ color: getPlayerColorHex(playerId) });
         token.stroke({
           color: playerId === state.activePlayerId ? GOLD_PRIMARY : 0xfffdf7,
           width: playerId === state.activePlayerId ? 3 : 2,

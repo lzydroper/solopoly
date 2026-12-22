@@ -1,3 +1,4 @@
+import { getAiDisplayName } from '../config/aiProfiles.ts';
 import type { BalanceConfig } from '../config/balance.ts';
 import { SAVE_SCHEMA_VERSION } from '../config/constants.ts';
 import { createInitialBridgeStateMap } from '../config/entities.ts';
@@ -270,7 +271,7 @@ export function createInitialGameState(
 
     players[playerId] = {
       id: playerId,
-      name: isHuman ? options.humanName : playerId,
+      name: isHuman ? options.humanName : getAiDisplayName(playerId),
       isHuman,
       bankrupt: false,
       position: startNodeId,

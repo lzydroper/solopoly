@@ -51,6 +51,16 @@ const FORBIDDEN_PATTERNS: readonly RegExp[] = [
   /\bnew\s+Function\s*\(/,
 ];
 
+const AI_EXTRA_FORBIDDEN_PATTERNS: readonly RegExp[] = [
+  /\brngState\b/,
+  /from\s+['"](?:\.\.\/)+engine\/rng(?:\.ts)?['"]/,
+  /\bnextInt\s*\(/,
+  /\bnextFloat\s*\(/,
+  /\bpickOne\s*\(/,
+  /from\s+['"](?:\.\.\/)+utils\/logger(?:\.ts)?['"]/,
+  /\blogger\s*\./,
+];
+
 describe('src/engine dependency purity boundary', () => {
   it('contains zero React/Pixi/Zustand/DOM/browser/cross-layer/Math.random references', () => {
     const engineDir = resolve(process.cwd(), 'src/engine');
@@ -60,6 +70,86 @@ describe('src/engine dependency purity boundary', () => {
     for (const file of files) {
       const code = stripComments(readFileSync(file, 'utf8'));
       for (const pattern of FORBIDDEN_PATTERNS) {
+        expect(pattern.test(code), `${file} matched forbidden pattern ${pattern}`).toBe(false);
+      }
+    }
+  });
+});
+
+describe('src/ai dependency purity & fairness boundary', () => {
+  it('contains zero React/Pixi/Zustand/DOM/browser/cross-layer/Math.random/rngState-peeking/logger references', () => {
+    const aiDir = resolve(process.cwd(), 'src/ai');
+    const files = collectSourceFiles(aiDir);
+    expect(files.length).toBeGreaterThan(0);
+
+    for (const file of files) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      for (const pattern of [...FORBIDDEN_PATTERNS, ...AI_EXTRA_FORBIDDEN_PATTERNS]) {
+        expect(pattern.test(code), `${file} matched forbidden pattern ${pattern}`).toBe(false);
+      }
+    }
+  });
+});
+
+describe('src/config, src/ui, and src/renderer unidirectional dependency boundaries', () => {
+  it('keeps src/config strictly below engine/ai/runtime/state/renderer/ui layers', () => {
+    const configDir = resolve(process.cwd(), 'src/config');
+    const files = collectSourceFiles(configDir);
+    expect(files.length).toBeGreaterThan(0);
+
+    const configForbidden: readonly RegExp[] = [
+      /from\s+['"](?:\.\.\/)+(?:ai|engine|runtime|state|renderer|ui|storage|audio)(?:\/[^'"]*)?['"]/,
+      /from\s+['"](?:react|react-dom|pixi\.js|zustand)(?:\/[^'"]*)?['"]/,
+    ];
+
+    for (const file of files) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      for (const pattern of configForbidden) {
+        expect(pattern.test(code), `${file} matched forbidden pattern ${pattern}`).toBe(false);
+      }
+    }
+  });
+
+  it('prevents src/ui from directly calling executeCommand/decideAiCommand and bans native Emoji in src/ui/hud', () => {
+    const uiDir = resolve(process.cwd(), 'src/ui');
+    const files = collectSourceFiles(uiDir);
+    expect(files.length).toBeGreaterThan(0);
+
+    const uiForbidden: readonly RegExp[] = [
+      /\bexecuteCommand\s*\(/,
+      /\bdecideAiCommand\s*\(/,
+      /from\s+['"](?:\.\.\/)+ai(?:\/[^'"]*)?['"]/,
+    ];
+    for (const file of files) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      for (const pattern of uiForbidden) {
+        expect(pattern.test(code), `${file} matched forbidden pattern ${pattern}`).toBe(false);
+      }
+    }
+
+    const hudDir = resolve(process.cwd(), 'src/ui/hud');
+    const hudFiles = collectSourceFiles(hudDir);
+    expect(hudFiles.length).toBeGreaterThan(0);
+    const emojiPattern = /\p{Extended_Pictographic}/u;
+    for (const file of hudFiles) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      expect(emojiPattern.test(code), `${file} contains forbidden native system Emoji`).toBe(false);
+    }
+  });
+
+  it('prevents src/renderer from reverse-importing src/ui or react', () => {
+    const rendererDir = resolve(process.cwd(), 'src/renderer');
+    const files = collectSourceFiles(rendererDir);
+    expect(files.length).toBeGreaterThan(0);
+
+    const rendererForbidden: readonly RegExp[] = [
+      /from\s+['"](?:\.\.\/)+ui(?:\/[^'"]*)?['"]/,
+      /from\s+['"]react(?:\/[^'"]*)?['"]/,
+      /from\s+['"]react-dom(?:\/[^'"]*)?['"]/,
+    ];
+    for (const file of files) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      for (const pattern of rendererForbidden) {
         expect(pattern.test(code), `${file} matched forbidden pattern ${pattern}`).toBe(false);
       }
     }

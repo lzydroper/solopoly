@@ -1,7 +1,11 @@
 import type { NodeId, SfxId } from '../types/ids.ts';
 
 export type RuntimeSignals = {
-  'camera:focusNode': { readonly nodeId: NodeId; readonly zoom?: number };
+  'camera:focusNode': {
+    readonly nodeId: NodeId;
+    readonly zoom?: number;
+    readonly source?: 'auto' | 'manual';
+  };
   'camera:fitAll': { readonly animated: boolean };
   'audio:playSfx': { readonly sfxId: SfxId; readonly pitchShift?: number };
   'ui:showToast': {

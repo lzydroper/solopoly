@@ -37,6 +37,9 @@ import { EstatesDrawer } from './drawers/EstatesDrawer.tsx';
 import { ItemsDrawer } from './drawers/ItemsDrawer.tsx';
 import { MarketDrawer } from './drawers/MarketDrawer.tsx';
 import { TalentsDrawer } from './drawers/TalentsDrawer.tsx';
+import { BattleTickerBar } from './hud/BattleTickerBar.tsx';
+import { PlayerCrestIcon } from './hud/PlayerCrestIcon.tsx';
+import { RivalGlancePopover } from './hud/RivalGlancePopover.tsx';
 
 export function PlayableBoardView() {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -46,12 +49,16 @@ export function PlayableBoardView() {
   const gameState = useGameStore((s) => s.gameState);
   const selectedNodeId = useGameStore((s) => s.selectedNodeId);
   const lastError = useGameStore((s) => s.lastError);
+  const isPlaybackBusy = useGameStore((s) => s.isPlaybackBusy);
   const dispatch = useGameStore((s) => s.dispatchCommand);
   const selectNode = useGameStore((s) => s.selectNode);
   const startNewGame = useGameStore((s) => s.startNewGame);
   const clearError = useGameStore((s) => s.clearError);
   const activeDrawer = useUiStore((s) => s.activeDrawer);
+  const activePopover = useUiStore((s) => s.activePopover);
   const targetingState = useUiStore((s) => s.targetingState);
+  const togglePopover = useUiStore((s) => s.togglePopover);
+  const closePopover = useUiStore((s) => s.closePopover);
   const exitTargeting = useUiStore((s) => s.exitTargeting);
   const clearTransientUi = useUiStore((s) => s.clearTransientUi);
 
@@ -63,10 +70,17 @@ export function PlayableBoardView() {
   const activePlayer = gameState.players[gameState.activePlayerId];
   const human = gameState.players.human;
   const pending = gameState.pendingInteraction;
+  const isHumanTurn = activePlayer?.isHuman === true;
   const humanCanUseMarket =
-    activePlayer?.isHuman === true &&
+    isHumanTurn &&
+    !isPlaybackBusy &&
     pending === null &&
     (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION');
+  const showHumanPending =
+    pending !== null &&
+    !isPlaybackBusy &&
+    (pending.kind === 'VICTORY_PROMPT' ||
+      gameState.players[pending.playerId]?.isHuman === true);
   const restartGame = () => {
     clearTransientUi();
     startNewGame();
@@ -99,13 +113,15 @@ export function PlayableBoardView() {
         return;
       }
       if (ev.key === 'f' || ev.key === 'F') {
-        rendererRef.current?.focusPlayer(gameState.activePlayerId);
+        rendererRef.current?.focusPlayer(gameState.activePlayerId, true);
       } else if (ev.key === 'm' || ev.key === 'M') {
-        rendererRef.current?.fitAll();
+        rendererRef.current?.fitAll(true);
       } else if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4') {
-        const current = useGameStore.getState().gameState;
+        const store = useGameStore.getState();
+        const current = store.gameState;
         const currentPlayer = current.players[current.activePlayerId];
         const canOpen =
+          !store.isPlaybackBusy &&
           current.pendingInteraction === null &&
           currentPlayer?.isHuman === true &&
           (current.phase === 'PRE_ROLL_ACTION' || current.phase === 'POST_ROLL_ACTION');
@@ -122,14 +138,19 @@ export function PlayableBoardView() {
         const ui = useUiStore.getState();
         if (ui.targetingState !== null) {
           ui.exitTargeting();
+        } else if (ui.activePopover !== null) {
+          ui.closePopover();
         } else if (ui.activeDrawer !== null) {
           ui.closeDrawer();
         }
       } else if (ev.key === ' ') {
         const ui = useUiStore.getState();
         if (
+          isHumanTurn &&
+          !isPlaybackBusy &&
           !pending &&
           ui.activeDrawer === null &&
+          ui.activePopover === null &&
           ui.targetingState === null &&
           (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION')
         ) {
@@ -144,19 +165,43 @@ export function PlayableBoardView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dispatch, gameState.activePlayerId, gameState.phase, pending]);
+  }, [dispatch, gameState.activePlayerId, gameState.phase, isHumanTurn, isPlaybackBusy, pending]);
 
   const debtKey =
     pending?.kind === 'DEBT_LIQUIDATION' ? `${pending.playerId}:${pending.amountDue}` : '';
   useEffect(() => {
     if (!humanCanUseMarket) {
-      useUiStore.getState().clearTransientUi();
+      const ui = useUiStore.getState();
+      if (ui.activeDrawer !== null) ui.closeDrawer();
+      if (ui.targetingState !== null) ui.exitTargeting();
     }
   }, [humanCanUseMarket]);
 
   useEffect(() => {
+    if (showHumanPending) {
+      useUiStore.getState().closePopover();
+    }
+  }, [showHumanPending]);
+
+  useEffect(() => {
+    if (activePopover === null) {
+      return;
+    }
+    const onPointerDown = (ev: PointerEvent): void => {
+      const target = ev.target;
+      if (target instanceof Element && target.closest('[data-popover-root="true"]')) {
+        return;
+      }
+      useUiStore.getState().closePopover();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [activePopover]);
+
+  useEffect(() => {
     return () => {
       useUiStore.getState().clearTransientUi();
+      useGameStore.getState().cancelRuntime();
     };
   }, []);
 
@@ -210,6 +255,45 @@ export function PlayableBoardView() {
     ? Math.min(100, Math.round((human.cash / gameState.options.cashGoal) * 100))
     : 0;
 
+  const leaderSummary = useMemo(() => {
+    const aiPlayers = gameState.playerOrder
+      .map((id) => gameState.players[id])
+      .filter((p): p is NonNullable<typeof p> => p !== undefined && !p.isHuman);
+    if (aiPlayers.length === 0) return null;
+
+    const alive = aiPlayers.filter((p) => !p.bankrupt);
+    const sorted = [...(alive.length > 0 ? alive : aiPlayers)].sort((a, b) => b.cash - a.cash);
+    const leader = sorted[0];
+    if (!leader) return null;
+
+    const showGoalPct =
+      gameState.options.victoryMode === 'dual' &&
+      !gameState.options.endlessMode &&
+      gameState.options.cashGoal > 0;
+    const warningThreshold = Math.round(
+      gameState.options.cashGoal * config.balance.aiWarningGoalRatio,
+    );
+    const pct = showGoalPct
+      ? Math.min(999, Math.round((leader.cash / gameState.options.cashGoal) * 100))
+      : 0;
+    const anyWarning = showGoalPct && alive.some((p) => p.cash >= warningThreshold);
+    return {
+      leader,
+      aliveCount: alive.length,
+      totalCount: aiPlayers.length,
+      showGoalPct,
+      pct,
+      anyWarning,
+    };
+  }, [
+    config.balance.aiWarningGoalRatio,
+    gameState.options.cashGoal,
+    gameState.options.endlessMode,
+    gameState.options.victoryMode,
+    gameState.playerOrder,
+    gameState.players,
+  ]);
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-surface-sky text-ink-primary">
       {/* PixiJS 命令式地图容器 */}
@@ -220,11 +304,15 @@ export function PlayableBoardView() {
           if (activeDrawer !== null) {
             useUiStore.getState().closeDrawer();
           }
+          if (activePopover !== null) {
+            closePopover();
+          }
         }}
       />
 
-      {/* 顶栏 S03 */}
-      <header className="safe-pad-top safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
+      {/* 顶部 HUD 纵向文档流（S03 顶栏 + S05 战况摘要条 + S04 锚定浮层 + S13/Toast，防窄屏换行遮挡） */}
+      <div className="safe-pad-top safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col gap-2 px-3 pt-2">
+        <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-border-bronze bg-surface-parchment px-3 py-2 shadow-(--shadow-hud)">
           <span className="text-heading text-ink-primary">{APP_COPY.gameTitle}</span>
           <div className="flex flex-col">
@@ -273,6 +361,40 @@ export function PlayableBoardView() {
           <span className="text-caption text-ink-secondary">
             当前：{activePlayer?.name ?? gameState.activePlayerId}
           </span>
+          {leaderSummary && (
+            <button
+              type="button"
+              data-popover-root="true"
+              disabled={showHumanPending}
+              aria-expanded={!showHumanPending && activePopover === 'rivals'}
+              onClick={() => togglePopover('rivals')}
+              className={`atlas-focus-ring flex min-h-[44px] cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-65 ${
+                leaderSummary.anyWarning
+                  ? 'border-warning bg-warning-soft text-warning motion-safe:animate-pulse enabled:hover:bg-warning-soft/90'
+                  : activePopover === 'rivals'
+                    ? 'border-primary-deep bg-primary/25 text-ink-primary'
+                    : 'border-border-bronze bg-surface-cloud text-ink-primary enabled:hover:bg-surface-parchment-alt'
+              }`}
+            >
+              <PlayerCrestIcon playerId={leaderSummary.leader.id} size={18} />
+              <div className="flex flex-col leading-tight">
+                <span className="text-caption font-semibold">
+                  {leaderSummary.aliveCount === 0
+                    ? APP_COPY.leaderAllBankrupt
+                    : formatTemplate(APP_COPY.leaderBadgeLabel, {
+                        name: leaderSummary.leader.name,
+                      })}
+                </span>
+                <span className="font-numeric-badge text-caption opacity-90">
+                  {leaderSummary.aliveCount === 0
+                    ? `(${leaderSummary.aliveCount}/${leaderSummary.totalCount})`
+                    : `${leaderSummary.leader.cash.toLocaleString('en-US')}${
+                        leaderSummary.showGoalPct ? ` · ${leaderSummary.pct}%` : ''
+                      } (${leaderSummary.aliveCount}/${leaderSummary.totalCount})`}
+                </span>
+              </div>
+            </button>
+          )}
           {gameState.marketSurgeTurnsRemaining > 0 && (
             <span className="font-numeric-badge rounded-full border border-warning bg-warning-soft px-2 py-1 text-caption text-warning">
               {formatTemplate(APP_COPY.marketSurgeBadge, {
@@ -291,11 +413,71 @@ export function PlayableBoardView() {
         </div>
       </header>
 
+        {/* 顶栏下方次级交互栈（S05 战况条 + S04 对手快览 + S13 选目标条 + 错误 Toast） */}
+        <div className="relative flex w-full flex-col items-center gap-2">
+          {/* S05 高优战况摘要条（固定节奏有序播演，不含倍速与快进） */}
+          <BattleTickerBar
+            disabled={showHumanPending}
+            onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, 1.15, 'manual')}
+          />
+
+          {/* S04 全员对手快览浮层 */}
+          {activePopover === 'rivals' && !showHumanPending && (
+            <RivalGlancePopover
+              onFocusAi={(aiId) => rendererRef.current?.focusPlayer(aiId, false)}
+            />
+          )}
+
+          {/* S13 全图/桥头选目标取消条 */}
+          {targetingState && humanCanUseMarket && (
+            <div
+              role="status"
+              className="pointer-events-auto z-30 flex w-full max-w-2xl items-center justify-between gap-3 rounded-full border border-border-bronze bg-ink-primary px-4 py-2 text-caption text-ink-inverse shadow-(--shadow-modal)"
+            >
+              <div className="min-w-0">
+                <span className="font-semibold text-primary">
+                  {ITEM_DEFINITIONS[targetingState.itemId].name}
+                </span>
+                <span className="ml-2">
+                  {targetingState.itemId === 'quantum_teleport'
+                    ? APP_COPY.targetingQuantumHint
+                    : APP_COPY.targetingBridgeHint}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={exitTargeting}
+                className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-full border border-primary bg-surface-cloud px-4 text-caption text-ink-primary hover:bg-surface-parchment-alt"
+              >
+                取消（Esc）
+              </button>
+            </div>
+          )}
+
+          {/* 错误提示 Toast */}
+          {lastError && (
+            <div
+              role="alert"
+              className="pointer-events-auto z-30 flex items-center gap-3 rounded-full border border-danger bg-danger-soft px-4 py-2 text-caption text-danger shadow-(--shadow-hud)"
+            >
+              <span>{formatTemplate(ERROR_MESSAGE_TEMPLATES[lastError.code], lastError.params)}</span>
+              <button type="button" onClick={clearError} className="min-h-[44px] px-2 font-bold">
+                关闭
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* 右侧镜头控制条 S06 */}
-      <aside className="safe-pad-right fixed right-3 top-24 z-20 flex flex-col gap-2">
+      <aside className="safe-pad-right fixed right-3 top-[calc(var(--safe-top,0px)+8.5rem)] z-20 flex flex-col gap-2">
         {[
-          { label: 'F', title: '聚焦当前棋子', onClick: () => rendererRef.current?.focusPlayer(gameState.activePlayerId) },
-          { label: 'M', title: '全图总览', onClick: () => rendererRef.current?.fitAll() },
+          {
+            label: 'F',
+            title: '聚焦当前棋子',
+            onClick: () => rendererRef.current?.focusPlayer(gameState.activePlayerId, true),
+          },
+          { label: 'M', title: '全图总览', onClick: () => rendererRef.current?.fitAll(true) },
           { label: '+', title: '放大', onClick: () => rendererRef.current?.zoomBy(1.25) },
           { label: '-', title: '缩小', onClick: () => rendererRef.current?.zoomBy(0.8) },
         ].map((btn) => (
@@ -340,49 +522,6 @@ export function PlayableBoardView() {
             </p>
           )}
         </aside>
-      )}
-
-      {/* S13 全图/桥头选目标取消条 */}
-      {targetingState && humanCanUseMarket && (
-        <div
-          role="status"
-          className="fixed left-1/2 top-[calc(var(--safe-top,0px)+5rem)] z-30 flex w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2 items-center justify-between gap-3 rounded-full border border-border-bronze bg-ink-primary px-4 py-2 text-caption text-ink-inverse shadow-(--shadow-modal)"
-        >
-          <div className="min-w-0">
-            <span className="font-semibold text-primary">
-              {ITEM_DEFINITIONS[targetingState.itemId].name}
-            </span>
-            <span className="ml-2">
-              {targetingState.itemId === 'quantum_teleport'
-                ? APP_COPY.targetingQuantumHint
-                : APP_COPY.targetingBridgeHint}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={exitTargeting}
-            className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-full border border-primary bg-surface-cloud px-4 text-caption text-ink-primary hover:bg-surface-parchment-alt"
-          >
-            取消（Esc）
-          </button>
-        </div>
-      )}
-
-      {/* 错误提示 Toast */}
-      {lastError && (
-        <div
-          role="alert"
-          className={`fixed left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-danger bg-danger-soft px-4 py-2 text-caption text-danger shadow-(--shadow-hud) ${
-            targetingState && humanCanUseMarket
-              ? 'top-[calc(var(--safe-top,0px)+8.75rem)]'
-              : 'top-[calc(var(--safe-top,0px)+5rem)]'
-          }`}
-        >
-          <span>{formatTemplate(ERROR_MESSAGE_TEMPLATES[lastError.code], lastError.params)}</span>
-          <button type="button" onClick={clearError} className="min-h-[44px] px-2 font-bold">
-            关闭
-          </button>
-        </div>
       )}
 
       {/* 底部行动栏 */}
@@ -447,7 +586,7 @@ export function PlayableBoardView() {
           >
             天赋（4）
           </button>
-          {gameState.phase === 'PRE_ROLL_ACTION' && !pending && (
+          {isHumanTurn && !isPlaybackBusy && gameState.phase === 'PRE_ROLL_ACTION' && !pending && (
             <button
               type="button"
               onClick={() => {
@@ -459,7 +598,7 @@ export function PlayableBoardView() {
               掷骰行动（Space）
             </button>
           )}
-          {gameState.phase === 'POST_ROLL_ACTION' && !pending && (
+          {isHumanTurn && !isPlaybackBusy && gameState.phase === 'POST_ROLL_ACTION' && !pending && (
             <button
               type="button"
               onClick={() => {
@@ -471,7 +610,20 @@ export function PlayableBoardView() {
               结束回合（Space）
             </button>
           )}
-          {pending && (
+          {!isHumanTurn && gameState.phase !== 'GAME_OVER' && pending?.kind !== 'VICTORY_PROMPT' && (
+            <span className="flex min-h-[44px] items-center gap-2 rounded-md border border-border-bronze bg-surface-cloud px-4 text-label text-ink-primary">
+              <PlayerCrestIcon playerId={gameState.activePlayerId} size={18} />
+              {formatTemplate(APP_COPY.aiTurnActing, {
+                name: activePlayer?.name ?? gameState.activePlayerId,
+              })}
+            </span>
+          )}
+          {isHumanTurn && isPlaybackBusy && (
+            <span className="flex min-h-[44px] items-center rounded-md border border-border-hairline bg-surface-cloud px-4 text-label text-ink-secondary">
+              {APP_COPY.playbackBusy}
+            </span>
+          )}
+          {showHumanPending && (
             <span className="text-label text-primary-deep">请在弹出卡片中完成决策…</span>
           )}
           {gameState.phase === 'GAME_OVER' && (
@@ -494,7 +646,7 @@ export function PlayableBoardView() {
       {activeDrawer === 'talents' && humanCanUseMarket && <TalentsDrawer />}
 
       {/* S11 岔路预判卡 */}
-      {pending?.kind === 'JUNCTION_CHOICE' && (
+      {showHumanPending && pending?.kind === 'JUNCTION_CHOICE' && (
         <div className="safe-pad-bottom fixed inset-x-0 bottom-20 z-30 flex justify-center px-3">
           <div className="w-full max-w-2xl rounded-xl border border-border-bronze bg-surface-cloud p-4 shadow-(--shadow-modal)">
             <h2 className="text-heading text-ink-primary">
@@ -526,7 +678,7 @@ export function PlayableBoardView() {
       )}
 
       {/* S12 通用落点与关键抉择弹窗（支持按住窥视地图） */}
-      {pending && pending.kind !== 'JUNCTION_CHOICE' && pending.kind !== 'DEBT_LIQUIDATION' && pending.kind !== 'VICTORY_PROMPT' && (
+      {showHumanPending && pending && pending.kind !== 'JUNCTION_CHOICE' && pending.kind !== 'DEBT_LIQUIDATION' && pending.kind !== 'VICTORY_PROMPT' && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1021,7 +1173,7 @@ export function PlayableBoardView() {
       )}
 
       {/* S14 强制交互式债务赎身面板（含抵押领地勾选与按住窥视地图） */}
-      {pending?.kind === 'DEBT_LIQUIDATION' && debtPreview && (
+      {showHumanPending && pending?.kind === 'DEBT_LIQUIDATION' && debtPreview && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1152,11 +1304,15 @@ export function PlayableBoardView() {
       )}
 
       {/* S17 胜利 / 无尽模式过渡弹窗 */}
-      {pending?.kind === 'VICTORY_PROMPT' && (
+      {showHumanPending && pending?.kind === 'VICTORY_PROMPT' && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/55 p-4">
           <div className="w-full max-w-md rounded-xl border-2 border-primary bg-surface-parchment p-6 text-center shadow-(--shadow-modal)">
             <h2 className="text-display text-primary-deep">
-              {pending.reason === 'CASH_GOAL' ? '净现金达标胜利' : '群岛清场胜利'}
+              {pending.winnerId === 'human'
+                ? pending.reason === 'CASH_GOAL'
+                  ? '净现金达标胜利'
+                  : '群岛清场胜利'
+                : '对手达成霸权'}
             </h2>
             <p className="mt-2 text-body text-ink-secondary">
               胜者：{gameState.players[pending.winnerId]?.name ?? pending.winnerId}
@@ -1164,15 +1320,27 @@ export function PlayableBoardView() {
             <div className="mt-5 flex flex-col gap-2">
               <button
                 type="button"
-                onClick={() => dispatch({ type: 'RESOLVE_VICTORY_PROMPT', actorId: gameState.activePlayerId, enterEndless: false })}
+                onClick={() =>
+                  dispatch({
+                    type: 'RESOLVE_VICTORY_PROMPT',
+                    actorId: human?.id ?? gameState.activePlayerId,
+                    enterEndless: false,
+                  })
+                }
                 className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary text-label text-ink-primary hover:bg-primary-hover"
               >
-                宣告胜利并结案
+                宣告结算并结案
               </button>
               {pending.reason === 'CASH_GOAL' && (
                 <button
                   type="button"
-                  onClick={() => dispatch({ type: 'RESOLVE_VICTORY_PROMPT', actorId: gameState.activePlayerId, enterEndless: true })}
+                  onClick={() =>
+                    dispatch({
+                      type: 'RESOLVE_VICTORY_PROMPT',
+                      actorId: human?.id ?? gameState.activePlayerId,
+                      enterEndless: true,
+                    })
+                  }
                   className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label text-ink-primary hover:bg-surface-parchment-alt"
                 >
                   无缝转入无尽囤积模式

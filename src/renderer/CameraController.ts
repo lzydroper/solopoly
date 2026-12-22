@@ -17,6 +17,7 @@ interface PointerPoint {
 export class CameraController {
   private readonly world: Container;
   private readonly element: HTMLCanvasElement;
+  private readonly onManualControl?: () => void;
   private readonly activePointers = new Map<number, PointerPoint>();
   private primaryPointerId: number | null = null;
   private hasExceededThreshold = false;
@@ -27,9 +28,10 @@ export class CameraController {
   private lastPinchDistance: number | null = null;
   private zoom = 0.72;
 
-  constructor(world: Container, element: HTMLCanvasElement) {
+  constructor(world: Container, element: HTMLCanvasElement, onManualControl?: () => void) {
     this.world = world;
     this.element = element;
+    this.onManualControl = onManualControl;
     this.attachEvents();
   }
 
@@ -103,6 +105,7 @@ export class CameraController {
       this.lastPinchDistance = null;
     } else if (this.activePointers.size === 2) {
       this.hasExceededThreshold = true;
+      this.onManualControl?.();
       this.lastPinchDistance = this.computePinchDistance();
     }
   };
@@ -131,6 +134,7 @@ export class CameraController {
     const dy = ev.clientY - this.startY;
     if (!this.hasExceededThreshold && Math.hypot(dx, dy) > CAMERA_DRAG_THRESHOLD_PX) {
       this.hasExceededThreshold = true;
+      this.onManualControl?.();
     }
     if (this.hasExceededThreshold) {
       this.world.position.set(this.originX + dx, this.originY + dy);
