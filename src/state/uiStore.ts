@@ -57,6 +57,8 @@ interface UiStoreState {
   readonly cameraUi: CameraUiState;
   readonly reducedMotionOverride: boolean | null;
   readonly boardTheme: BoardTheme;
+  readonly onboardingHintsDisabled: boolean;
+  readonly dismissedHintIds: readonly string[];
   readonly toastQueue: readonly RuntimeToastItem[];
   readonly enterGame: () => void;
   readonly returnToLobby: () => void;
@@ -76,6 +78,10 @@ interface UiStoreState {
   readonly setReducedMotionOverride: (value: boolean | null) => void;
   readonly setBoardTheme: (theme: BoardTheme) => void;
   readonly toggleBoardTheme: () => void;
+  readonly setOnboardingHintsDisabled: (disabled: boolean) => void;
+  readonly dismissOnboardingHint: (hintId: string) => void;
+  readonly setDismissedHintIds: (ids: readonly string[]) => void;
+  readonly resetOnboardingHints: () => void;
   readonly pushToast: (toast: RuntimeToastItem) => void;
   readonly dismissToast: () => void;
   readonly clearTransientUi: () => void;
@@ -97,6 +103,8 @@ export const useUiStore = create<UiStoreState>()(
     cameraUi: DEFAULT_CAMERA_UI,
     reducedMotionOverride: null,
     boardTheme: 'astral',
+    onboardingHintsDisabled: false,
+    dismissedHintIds: [],
     toastQueue: [],
     enterGame: () =>
       set({
@@ -173,6 +181,15 @@ export const useUiStore = create<UiStoreState>()(
       set((state) => ({
         boardTheme: state.boardTheme === 'astral' ? 'parchment' : 'astral',
       })),
+    setOnboardingHintsDisabled: (onboardingHintsDisabled) => set({ onboardingHintsDisabled }),
+    dismissOnboardingHint: (hintId) =>
+      set((state) =>
+        state.dismissedHintIds.includes(hintId)
+          ? state
+          : { dismissedHintIds: [...state.dismissedHintIds, hintId] },
+      ),
+    setDismissedHintIds: (dismissedHintIds) => set({ dismissedHintIds }),
+    resetOnboardingHints: () => set({ onboardingHintsDisabled: false, dismissedHintIds: [] }),
     pushToast: (toast) =>
       set((state) => {
         const last = state.toastQueue[state.toastQueue.length - 1];

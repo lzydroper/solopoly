@@ -56,6 +56,236 @@ export type ClientGameCommand = GameCommand extends infer C
     : never
   : never;
 
+export type RunEndKind =
+  | 'CASH_GOAL_WIN'
+  | 'ELIMINATION_WIN'
+  | 'AI_VICTORY'
+  | 'BANKRUPT'
+  | 'SURRENDER';
+
+export interface RunEndSummary {
+  readonly kind: RunEndKind;
+  readonly winnerId: PlayerId | null;
+  readonly winnerName: string | null;
+  readonly turn: number;
+  readonly humanCash: number;
+  readonly sessionNewUnlocks: number;
+}
+
+export function resolveRunEndFromTransition(
+  prevState: GameState,
+  nextState: GameState,
+  events: readonly DomainEvent[],
+  sessionNewUnlocks: number,
+): RunEndSummary | null {
+  const human =
+    nextState.players.human ??
+    Object.values(nextState.players).find((p) => p.isHuman);
+  const humanId = human?.id ?? 'human';
+  const prevHuman = prevState.players[humanId];
+  const humanJustBankrupted =
+    prevHuman !== undefined &&
+    !prevHuman.bankrupt &&
+    human !== undefined &&
+    human.bankrupt === true;
+  const enteredGameOver =
+    prevState.phase !== 'GAME_OVER' && nextState.phase === 'GAME_OVER';
+
+  if (!enteredGameOver && !humanJustBankrupted) {
+    return null;
+  }
+
+  const promptWin =
+    prevState.pendingInteraction?.kind === 'VICTORY_PROMPT'
+      ? prevState.pendingInteraction
+      : null;
+  let victoryEvent: Extract<DomainEvent, { type: 'victory:triggered' }> | null = null;
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i];
+    if (ev && ev.type === 'victory:triggered') {
+      victoryEvent = ev;
+    }
+  }
+
+  if (enteredGameOver) {
+    const winnerId = promptWin?.winnerId ?? victoryEvent?.winnerId ?? null;
+    const winReason = promptWin?.reason ?? victoryEvent?.reason ?? null;
+    if (winnerId !== null) {
+      const winnerName =
+        nextState.players[winnerId]?.name ??
+        prevState.players[winnerId]?.name ??
+        winnerId;
+      if (winnerId === humanId) {
+        return {
+          kind: winReason === 'ELIMINATION' ? 'ELIMINATION_WIN' : 'CASH_GOAL_WIN',
+          winnerId,
+          winnerName,
+          turn: nextState.turn,
+          humanCash: human?.cash ?? 0,
+          sessionNewUnlocks,
+        };
+      }
+      return {
+        kind: 'AI_VICTORY',
+        winnerId,
+        winnerName,
+        turn: nextState.turn,
+        humanCash: human?.cash ?? 0,
+        sessionNewUnlocks,
+      };
+    }
+
+    const aiIds = nextState.playerOrder.filter((pid) => !nextState.players[pid]?.isHuman);
+    const allAisBankrupt =
+      aiIds.length > 0 && aiIds.every((pid) => nextState.players[pid]?.bankrupt === true);
+
+    if (human && !human.bankrupt && allAisBankrupt) {
+      return {
+        kind: 'ELIMINATION_WIN',
+        winnerId: human.id,
+        winnerName: human.name,
+        turn: nextState.turn,
+        humanCash: human.cash,
+        sessionNewUnlocks,
+      };
+    }
+    if (human?.bankrupt === true) {
+      return {
+        kind: 'BANKRUPT',
+        winnerId: null,
+        winnerName: null,
+        turn: nextState.turn,
+        humanCash: human.cash,
+        sessionNewUnlocks,
+      };
+    }
+    if (
+      human &&
+      !human.bankrupt &&
+      nextState.options.victoryMode === 'dual' &&
+      human.cash >= nextState.options.cashGoal
+    ) {
+      return {
+        kind: 'CASH_GOAL_WIN',
+        winnerId: human.id,
+        winnerName: human.name,
+        turn: nextState.turn,
+        humanCash: human.cash,
+        sessionNewUnlocks,
+      };
+    }
+    const aiWinner = aiIds
+      .map((pid) => nextState.players[pid])
+      .find(
+        (p) =>
+          p !== undefined &&
+          !p.bankrupt &&
+          nextState.options.victoryMode === 'dual' &&
+          p.cash >= nextState.options.cashGoal,
+      );
+    if (aiWinner) {
+      return {
+        kind: 'AI_VICTORY',
+        winnerId: aiWinner.id,
+        winnerName: aiWinner.name,
+        turn: nextState.turn,
+        humanCash: human?.cash ?? 0,
+        sessionNewUnlocks,
+      };
+    }
+    return {
+      kind: 'BANKRUPT',
+      winnerId: null,
+      winnerName: null,
+      turn: nextState.turn,
+      humanCash: human?.cash ?? 0,
+      sessionNewUnlocks,
+    };
+  }
+
+  return {
+    kind: 'BANKRUPT',
+    winnerId: null,
+    winnerName: null,
+    turn: nextState.turn,
+    humanCash: human?.cash ?? 0,
+    sessionNewUnlocks,
+  };
+}
+
+export function resolveRunEndFromHydratedState(state: GameState): RunEndSummary | null {
+  const human =
+    state.players.human ??
+    Object.values(state.players).find((p) => p.isHuman);
+  if (state.phase !== 'GAME_OVER' && human?.bankrupt !== true) {
+    return null;
+  }
+  if (human?.bankrupt === true) {
+    return {
+      kind: 'BANKRUPT',
+      winnerId: null,
+      winnerName: null,
+      turn: state.turn,
+      humanCash: human.cash,
+      sessionNewUnlocks: 0,
+    };
+  }
+  const aiIds = state.playerOrder.filter((pid) => !state.players[pid]?.isHuman);
+  const allAisBankrupt =
+    aiIds.length > 0 && aiIds.every((pid) => state.players[pid]?.bankrupt === true);
+  if (human && allAisBankrupt) {
+    return {
+      kind: 'ELIMINATION_WIN',
+      winnerId: human.id,
+      winnerName: human.name,
+      turn: state.turn,
+      humanCash: human.cash,
+      sessionNewUnlocks: 0,
+    };
+  }
+  if (
+    human &&
+    state.options.victoryMode === 'dual' &&
+    human.cash >= state.options.cashGoal
+  ) {
+    return {
+      kind: 'CASH_GOAL_WIN',
+      winnerId: human.id,
+      winnerName: human.name,
+      turn: state.turn,
+      humanCash: human.cash,
+      sessionNewUnlocks: 0,
+    };
+  }
+  const aiWinner = aiIds
+    .map((pid) => state.players[pid])
+    .find(
+      (p) =>
+        p !== undefined &&
+        !p.bankrupt &&
+        state.options.victoryMode === 'dual' &&
+        p.cash >= state.options.cashGoal,
+    );
+  if (aiWinner) {
+    return {
+      kind: 'AI_VICTORY',
+      winnerId: aiWinner.id,
+      winnerName: aiWinner.name,
+      turn: state.turn,
+      humanCash: human?.cash ?? 0,
+      sessionNewUnlocks: 0,
+    };
+  }
+  return {
+    kind: 'BANKRUPT',
+    winnerId: null,
+    winnerName: null,
+    turn: state.turn,
+    humanCash: human?.cash ?? 0,
+    sessionNewUnlocks: 0,
+  };
+}
+
 export interface GameStoreState {
   readonly config: GameConfig;
   readonly gameState: GameState;
@@ -69,6 +299,8 @@ export interface GameStoreState {
   readonly battleLogs: readonly BattleLogEntry[];
   readonly warnedAiIds: readonly PlayerId[];
   readonly compendiumUnseenCount: number;
+  readonly sessionNewUnlockCount: number;
+  readonly runEndSummary: RunEndSummary | null;
   readonly dispatchCommand: (command: ClientGameCommand) => Result<void, GameError>;
   readonly selectNode: (nodeId: NodeId | null) => void;
   readonly startNewGame: (options?: Partial<GameOptions>) => void;
@@ -77,7 +309,7 @@ export interface GameStoreState {
   readonly clearSavedRun: () => void;
   readonly cancelRuntime: () => void;
   readonly refreshCompendiumUnseenCount: () => void;
-  readonly recordSurrenderConclusion: () => void;
+  readonly recordSurrenderConclusion: () => boolean;
   readonly clearError: () => void;
 }
 
@@ -182,8 +414,13 @@ export const useGameStore = create<GameStoreState>()(
       if (expectedGen !== sessionGeneration) {
         return;
       }
-      const { gameState } = get();
+      const { gameState, runEndSummary } = get();
+      const humanPlayer =
+        gameState.players.human ??
+        Object.values(gameState.players).find((p) => p.isHuman);
       if (
+        runEndSummary !== null ||
+        humanPlayer?.bankrupt === true ||
         gameState.phase === 'GAME_OVER' ||
         gameState.pendingInteraction?.kind === 'VICTORY_PROMPT'
       ) {
@@ -203,8 +440,13 @@ export const useGameStore = create<GameStoreState>()(
           return;
         }
         const latest = get();
+        const latestHuman =
+          latest.gameState.players.human ??
+          Object.values(latest.gameState.players).find((p) => p.isHuman);
         if (
           latest.isPlaybackBusy ||
+          latest.runEndSummary !== null ||
+          latestHuman?.bankrupt === true ||
           latest.gameState.phase === 'GAME_OVER' ||
           latest.gameState.pendingInteraction?.kind === 'VICTORY_PROMPT'
         ) {
@@ -277,6 +519,12 @@ export const useGameStore = create<GameStoreState>()(
         cachedCompendium = saved.ok ? saved.value : compUpdate.nextRecord;
       }
 
+      const nextSessionNewUnlocks =
+        current.sessionNewUnlockCount + compUpdate.newlyUnlockedKeys.length;
+      const nextRunEndSummary =
+        current.runEndSummary ??
+        resolveRunEndFromTransition(prevState, nextState, events, nextSessionNewUnlocks);
+
       set((s) => ({
         gameState: nextState,
         lastEvents: events,
@@ -291,8 +539,10 @@ export const useGameStore = create<GameStoreState>()(
         battleLogs: nextLogs,
         warnedAiIds: nextWarnedAiIds,
         compendiumUnseenCount: compUpdate.nextRecord.unseenIds.length,
+        sessionNewUnlockCount: nextSessionNewUnlocks,
+        runEndSummary: nextRunEndSummary,
       }));
-      if (nextState.phase === 'GAME_OVER') {
+      if (nextState.phase === 'GAME_OVER' || nextRunEndSummary !== null) {
         gamePersistence.clearActiveRun();
       } else {
         gamePersistence.scheduleActiveRunSave(nextState);
@@ -541,9 +791,14 @@ export const useGameStore = create<GameStoreState>()(
       battleLogs: [],
       warnedAiIds: [],
       compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
+      sessionNewUnlockCount: 0,
+      runEndSummary: resolveRunEndFromHydratedState(initialGameState),
 
       dispatchCommand: (partialCommand) => {
         const current = get();
+        if (current.runEndSummary !== null) {
+          return err({ code: 'INVALID_PHASE', messageKey: 'INVALID_PHASE' });
+        }
         if (
           current.isPlaybackBusy &&
           current.gameState.players[partialCommand.actorId]?.isHuman === true
@@ -583,6 +838,8 @@ export const useGameStore = create<GameStoreState>()(
           battleLogs: [],
           warnedAiIds: [],
           compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
+          sessionNewUnlockCount: 0,
+          runEndSummary: null,
         });
         gamePersistence.scheduleActiveRunSave(nextGame);
         runtimeBus.emit('board:reset', {});
@@ -597,6 +854,7 @@ export const useGameStore = create<GameStoreState>()(
           savedState.phase === 'GAME_OVER' ||
           savedState.options.endlessMode ||
           savedHuman?.bankrupt === true;
+        const hydratedRunEnd = resolveRunEndFromHydratedState(savedState);
         const gen = sessionGeneration;
         set({
           gameState: savedState,
@@ -610,6 +868,8 @@ export const useGameStore = create<GameStoreState>()(
           battleLogs: [],
           warnedAiIds: [],
           compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
+          sessionNewUnlockCount: 0,
+          runEndSummary: hydratedRunEnd,
         });
         runtimeBus.emit('board:reset', {});
         scheduleNextAiStep(gen);
@@ -640,24 +900,47 @@ export const useGameStore = create<GameStoreState>()(
       },
 
       recordSurrenderConclusion: () => {
-        if (runConclusionRecorded) {
-          return;
-        }
-        const current = get().gameState;
+        const currentStore = get();
+        const current = currentStore.gameState;
         const human =
           current.players.human ??
           Object.values(current.players).find((p) => p.isHuman);
-        const updated = recordRunConclusion(readCurrentCompendium(), {
-          won: false,
-          reason: 'SURRENDER',
+        if (
+          currentStore.runEndSummary !== null ||
+          current.phase === 'GAME_OVER' ||
+          current.pendingInteraction?.kind === 'VICTORY_PROMPT' ||
+          human?.bankrupt === true
+        ) {
+          return false;
+        }
+        cancelAllRuntimeWork();
+        if (!runConclusionRecorded) {
+          const updated = recordRunConclusion(readCurrentCompendium(), {
+            won: false,
+            reason: 'SURRENDER',
+            turn: current.turn,
+            humanCash: human?.cash ?? 0,
+          });
+          runConclusionRecorded = true;
+          const saved = gamePersistence.saveMetaCompendium(updated);
+          cachedCompendium = saved.ok ? saved.value : updated;
+        }
+        gamePersistence.clearActiveRun();
+        const summary: RunEndSummary = {
+          kind: 'SURRENDER',
+          winnerId: null,
+          winnerName: null,
           turn: current.turn,
           humanCash: human?.cash ?? 0,
+          sessionNewUnlocks: currentStore.sessionNewUnlockCount,
+        };
+        set({
+          isPlaybackBusy: false,
+          visualTokenOverrides: {},
+          compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
+          runEndSummary: summary,
         });
-        runConclusionRecorded = true;
-        const saved = gamePersistence.saveMetaCompendium(updated);
-        cachedCompendium = saved.ok ? saved.value : updated;
-        gamePersistence.clearActiveRun();
-        set({ compendiumUnseenCount: cachedCompendium.unseenIds.length });
+        return true;
       },
 
       clearError: () => set({ lastError: null }),

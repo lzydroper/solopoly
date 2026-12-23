@@ -37,7 +37,7 @@ import { getBlackMarketStallItemPrice } from '../engine/progression.ts';
 import { FULL_INVENTORY_FALLBACK_GOLD } from '../engine/settlement.ts';
 import { BoardRenderer } from '../renderer/BoardRenderer.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
-import { useGameStore } from '../state/gameStore.ts';
+import { resolveRunEndFromHydratedState, useGameStore } from '../state/gameStore.ts';
 import { useUiStore } from '../state/uiStore.ts';
 import { CompendiumModal } from './compendium/CompendiumModal.tsx';
 import { EstatesDrawer } from './drawers/EstatesDrawer.tsx';
@@ -46,6 +46,7 @@ import { MarketDrawer } from './drawers/MarketDrawer.tsx';
 import { TalentsDrawer } from './drawers/TalentsDrawer.tsx';
 import { BattleAnnouncementBanner, BattleLogPopover } from './hud/BattleTickerBar.tsx';
 import { CameraControlRail } from './hud/CameraControlRail.tsx';
+import { ONBOARDING_HINTS, resolveActiveOnboardingHint } from './hud/onboardingHints.ts';
 import { PlayerCrestIcon } from './hud/PlayerCrestIcon.tsx';
 import { RivalGlancePopover } from './hud/RivalGlancePopover.tsx';
 import { SelectedNodeCard } from './hud/SelectedNodeCard.tsx';
@@ -64,11 +65,15 @@ export function PlayableBoardView() {
   const battleLogs = useGameStore((s) => s.battleLogs);
   const isPlaybackBusy = useGameStore((s) => s.isPlaybackBusy);
   const dispatch = useGameStore((s) => s.dispatchCommand);
+  const selectedNodeId = useGameStore((s) => s.selectedNodeId);
   const selectNode = useGameStore((s) => s.selectNode);
   const startNewGame = useGameStore((s) => s.startNewGame);
   const cancelRuntime = useGameStore((s) => s.cancelRuntime);
   const compendiumUnseenCount = useGameStore((s) => s.compendiumUnseenCount);
+  const sessionNewUnlockCount = useGameStore((s) => s.sessionNewUnlockCount);
+  const runEndSummary = useGameStore((s) => s.runEndSummary);
   const refreshCompendiumUnseenCount = useGameStore((s) => s.refreshCompendiumUnseenCount);
+  const recordSurrenderConclusion = useGameStore((s) => s.recordSurrenderConclusion);
   const clearError = useGameStore((s) => s.clearError);
   const returnToLobby = useUiStore((s) => s.returnToLobby);
   const activeDrawer = useUiStore((s) => s.activeDrawer);
@@ -99,6 +104,11 @@ export function PlayableBoardView() {
   );
   const reducedMotionOverride = useUiStore((s) => s.reducedMotionOverride);
   const setReducedMotionOverride = useUiStore((s) => s.setReducedMotionOverride);
+  const onboardingHintsDisabled = useUiStore((s) => s.onboardingHintsDisabled);
+  const dismissedHintIds = useUiStore((s) => s.dismissedHintIds);
+  const setOnboardingHintsDisabled = useUiStore((s) => s.setOnboardingHintsDisabled);
+  const dismissOnboardingHint = useUiStore((s) => s.dismissOnboardingHint);
+  const resetOnboardingHints = useUiStore((s) => s.resetOnboardingHints);
   const boardTheme = useUiStore((s) => s.boardTheme);
   const toggleBoardTheme = useUiStore((s) => s.toggleBoardTheme);
 
@@ -121,6 +131,15 @@ export function PlayableBoardView() {
     pending !== null &&
     pending.kind !== 'JUNCTION_CHOICE' &&
     pending.kind !== 'VICTORY_PROMPT';
+  const isRunEndedModalOpen =
+    (showHumanPending && pending?.kind === 'VICTORY_PROMPT') ||
+    (!isPlaybackBusy && runEndSummary !== null) ||
+    gameState.phase === 'GAME_OVER';
+  const canSurrender =
+    runEndSummary === null &&
+    gameState.phase !== 'GAME_OVER' &&
+    pending?.kind !== 'VICTORY_PROMPT' &&
+    human?.bankrupt !== true;
   const collapsePendingIfExpanded = () => {
     if (debtMapMode) {
       setDebtMapMode(false);
@@ -183,10 +202,20 @@ export function PlayableBoardView() {
       cashGoal: current.options.cashGoal,
     });
   };
+  const handleSurrender = () => {
+    if (!recordSurrenderConclusion()) {
+      return;
+    }
+    setSettingsOpen(false);
+    setCompendiumOpen(false);
+    clearTransientUi();
+    runtimeBus.emit('audio:playSfx', { sfxId: 'danger_gong' });
+  };
   const handleReturnToLobby = () => {
     setSettingsOpen(false);
     setCompendiumOpen(false);
-    if (useGameStore.getState().gameState.phase === 'GAME_OVER') {
+    const storeNow = useGameStore.getState();
+    if (storeNow.runEndSummary !== null || storeNow.gameState.phase === 'GAME_OVER') {
       gamePersistence.clearActiveRun();
     } else {
       gamePersistence.flushPendingActiveRunSave();
@@ -243,7 +272,7 @@ export function PlayableBoardView() {
         ev.target instanceof HTMLTextAreaElement ||
         ev.target instanceof HTMLSelectElement ||
         (ev.target instanceof HTMLElement && ev.target.isContentEditable);
-      if (ev.repeat || isTextInput) {
+      if (ev.repeat || isTextInput || isRunEndedModalOpen) {
         return;
       }
       const isButtonLikeFocus =
@@ -384,7 +413,7 @@ export function PlayableBoardView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [clearTransientUi, compendiumOpen, debtMapMode, dispatch, estateMapMode, gameState.activePlayerId, gameState.phase, isHumanTurn, isPlaybackBusy, pending, pendingCollapsed, setDebtDisposalFocusedNode, settingsOpen, showHumanPending, weatherInfoOpen]);
+  }, [clearTransientUi, compendiumOpen, debtMapMode, dispatch, estateMapMode, gameState.activePlayerId, gameState.phase, isHumanTurn, isPlaybackBusy, isRunEndedModalOpen, pending, pendingCollapsed, selectNode, setDebtDisposalFocusedNode, settingsOpen, showHumanPending, weatherInfoOpen]);
 
   const debtKey =
     pending?.kind === 'DEBT_LIQUIDATION' ? `${pending.playerId}:${pending.amountDue}` : '';
@@ -632,12 +661,13 @@ export function PlayableBoardView() {
     !activeDrawer &&
     !debtMapMode &&
     !estateMapMode &&
+    !isRunEndedModalOpen &&
+    runEndSummary === null &&
     ((isHumanTurn &&
       !isPlaybackBusy &&
       !pending &&
       (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION')) ||
-      (showHumanPending && isCollapsiblePending && pendingCollapsed && !settingsOpen && !compendiumOpen) ||
-      gameState.phase === 'GAME_OVER');
+      (showHumanPending && isCollapsiblePending && pendingCollapsed && !settingsOpen && !compendiumOpen));
 
   const renderPrimaryCenterSlot = () => {
     if (showHumanPending && pending?.kind === 'JUNCTION_CHOICE') {
@@ -809,6 +839,32 @@ export function PlayableBoardView() {
     gameState.options.victoryMode,
     gameState.playerOrder,
     gameState.players,
+  ]);
+
+  const activeOnboardingHint = useMemo(() => {
+    if (
+      gameState.phase === 'GAME_OVER' ||
+      runEndSummary !== null ||
+      human?.bankrupt === true ||
+      pending?.kind === 'VICTORY_PROMPT' ||
+      !isHumanTurn
+    ) {
+      return null;
+    }
+    return resolveActiveOnboardingHint(
+      gameState.turn,
+      onboardingHintsDisabled,
+      dismissedHintIds,
+    );
+  }, [
+    dismissedHintIds,
+    gameState.phase,
+    gameState.turn,
+    human?.bankrupt,
+    isHumanTurn,
+    onboardingHintsDisabled,
+    pending?.kind,
+    runEndSummary,
   ]);
 
   return (
@@ -1169,6 +1225,57 @@ export function PlayableBoardView() {
         onRecordUpdated={refreshCompendiumUnseenCount}
       />
 
+      {/* 新局前 3 回合非侵入式新手轻引导（无全屏遮罩，纵向避让底部主行动键，不阻塞地图与掷骰） */}
+      {activeOnboardingHint &&
+        !settingsOpen &&
+        !compendiumOpen &&
+        !activeDrawer &&
+        !activePopover &&
+        !targetingState &&
+        !debtMapMode &&
+        !estateMapMode &&
+        !showHumanPending &&
+        selectedNodeId === null && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            bottom: hasFloatingPrimaryAction
+              ? 'calc(var(--safe-bottom, 0px) + 8.25rem)'
+              : 'calc(var(--safe-bottom, 0px) + 5rem)',
+          }}
+          className="safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 z-20 flex justify-center px-3"
+        >
+          <div className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/80 bg-surface-parchment/96 px-3.5 py-2 shadow-(--shadow-hud)">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <AtlasIcon id="relic_junction_compass" size={18} />
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-primary-deep">
+                  {activeOnboardingHint.title}
+                </div>
+                <p className="text-caption text-ink-primary">{activeOnboardingHint.message}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => dismissOnboardingHint(activeOnboardingHint.id)}
+                className="atlas-focus-ring min-h-[44px] min-w-[44px] cursor-pointer rounded-lg border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary hover:bg-primary-hover"
+              >
+                知道了
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnboardingHintsDisabled(true)}
+                className="atlas-focus-ring min-h-[44px] min-w-[44px] cursor-pointer rounded-lg border border-border-hairline bg-surface-cloud px-3 text-caption text-ink-secondary hover:bg-surface-parchment-alt hover:text-ink-primary"
+              >
+                不再提示
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 顶层浮层（独立于顶栏容器，z-40 完整盖在右侧镜头条之上绝不被遮挡） */}
       {activePopover === 'stamps' && (
         <StampProgressPopover
@@ -1307,24 +1414,6 @@ export function PlayableBoardView() {
               >
                 {pending?.kind === 'DEBT_LIQUIDATION' ? '展开抵债' : '展开决策'}
               </button>
-            )}
-            {gameState.phase === 'GAME_OVER' && (
-              <>
-                <button
-                  type="button"
-                  onClick={restartGame}
-                  className="atlas-focus-ring h-11 cursor-pointer whitespace-nowrap rounded-full border border-border-bronze bg-primary px-6 text-label font-semibold text-ink-primary shadow-(--shadow-modal) hover:bg-primary-hover"
-                >
-                  再来一局
-                </button>
-                <button
-                  type="button"
-                  onClick={handleReturnToLobby}
-                  className="atlas-focus-ring h-11 cursor-pointer whitespace-nowrap rounded-full border border-border-bronze bg-surface-parchment/95 px-5 text-label font-medium text-ink-primary shadow-(--shadow-modal) hover:bg-surface-cloud"
-                >
-                  返回大厅
-                </button>
-              </>
             )}
           </div>
         </div>
@@ -2136,7 +2225,7 @@ export function PlayableBoardView() {
             }
           }}
         >
-          <div className="w-full max-w-lg rounded-xl border border-border-bronze bg-surface-parchment p-4 shadow-(--shadow-modal)">
+          <div className="atlas-scrollbar max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-border-bronze bg-surface-parchment p-4 shadow-(--shadow-modal)">
             <div className="flex items-center justify-between border-b border-border-hairline pb-2.5">
               <h2 className="text-heading text-ink-primary">航海日志设置</h2>
               <button
@@ -2299,19 +2388,64 @@ export function PlayableBoardView() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-border-hairline bg-surface-cloud px-3 py-2">
+                <div>
+                  <div className="text-label text-ink-primary">新手引导提示</div>
+                  <div className="text-[11px] text-ink-secondary">
+                    {!onboardingHintsDisabled && dismissedHintIds.length >= ONBOARDING_HINTS.length
+                      ? '前 3 回合引导已全部阅毕，可点「重置」再次显示'
+                      : '新局前 3 回合浮现非阻塞规则点拨'}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {!onboardingHintsDisabled && dismissedHintIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetOnboardingHints}
+                      className="atlas-focus-ring min-h-[44px] min-w-[44px] shrink-0 cursor-pointer rounded-md border border-border-hairline bg-surface-parchment px-3 text-caption text-ink-secondary hover:bg-surface-parchment-alt hover:text-ink-primary"
+                    >
+                      重置
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onboardingHintsDisabled) {
+                        resetOnboardingHints();
+                      } else {
+                        setOnboardingHintsDisabled(true);
+                      }
+                    }}
+                    className="atlas-focus-ring min-h-[44px] min-w-[44px] shrink-0 cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-3 text-caption text-ink-primary hover:bg-surface-parchment-alt"
+                  >
+                    {onboardingHintsDisabled ? '已关闭' : '已开启'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 pt-1">
                 <AtlasButton
                   variant="secondary"
-                  className="h-10 min-h-[40px] w-full"
+                  className="min-h-[44px] w-full px-2 text-caption"
                   onClick={handleReturnToLobby}
                 >
                   返回大厅
                 </AtlasButton>
                 <AtlasButton
                   variant="danger"
+                  disabled={!canSurrender}
+                  holdToConfirmMs={IRREVERSIBLE_HOLD_MS}
+                  holdHint="长按 0.8 秒确认主动认输并结算战绩"
+                  className="min-h-[44px] w-full px-2 text-caption"
+                  onClick={handleSurrender}
+                >
+                  主动认输
+                </AtlasButton>
+                <AtlasButton
+                  variant="danger"
                   holdToConfirmMs={IRREVERSIBLE_HOLD_MS}
                   holdHint="长按 0.8 秒确认重开对局"
-                  className="h-10 min-h-[40px] w-full"
+                  className="min-h-[44px] w-full px-2 text-caption"
                   onClick={() => {
                     setSettingsOpen(false);
                     restartGame();
@@ -2325,62 +2459,135 @@ export function PlayableBoardView() {
         </div>
       )}
 
-      {/* S17 胜利 / 无尽模式过渡弹窗 */}
-      {showHumanPending && pending?.kind === 'VICTORY_PROMPT' && (
+      {/* S17 胜负结算 / 无尽模式过渡 / 主动认输弹窗 */}
+      {isRunEndedModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="胜负结算"
           className="safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-50 flex items-center justify-center bg-scrim-ink/55 p-4"
         >
-          <div className="atlas-scrollbar max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border-2 border-primary bg-surface-parchment p-6 text-center shadow-(--shadow-modal)">
-            <h2 className="text-display text-primary-deep">
-              {pending.winnerId === 'human'
-                ? pending.reason === 'CASH_GOAL'
-                  ? '净现金达标胜利'
-                  : '群岛清场胜利'
-                : '对手达成霸权'}
-            </h2>
-            <p className="mt-2 text-body text-ink-secondary">
-              胜者：{gameState.players[pending.winnerId]?.name ?? pending.winnerId}
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  dispatch({
-                    type: 'RESOLVE_VICTORY_PROMPT',
-                    actorId: human?.id ?? gameState.activePlayerId,
-                    enterEndless: false,
-                  })
-                }
-                className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary text-label text-ink-primary hover:bg-primary-hover"
-              >
-                宣告结算并结案
-              </button>
-              {pending.reason === 'CASH_GOAL' && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    dispatch({
-                      type: 'RESOLVE_VICTORY_PROMPT',
-                      actorId: human?.id ?? gameState.activePlayerId,
-                      enterEndless: true,
-                    })
-                  }
-                  className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label text-ink-primary hover:bg-surface-parchment-alt"
-                >
-                  无缝转入无尽囤积模式
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleReturnToLobby}
-                className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment-alt text-label text-ink-primary hover:bg-surface-cloud"
-              >
-                返回大厅
-              </button>
-            </div>
+          <div className="atlas-scrollbar max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-primary bg-surface-parchment p-6 text-center shadow-(--shadow-modal)">
+            {(() => {
+              const isVictoryPrompt =
+                showHumanPending && pending?.kind === 'VICTORY_PROMPT';
+              const humanId = human?.id ?? 'human';
+              const resolvedEnd =
+                runEndSummary ?? resolveRunEndFromHydratedState(gameState);
+
+              const title = isVictoryPrompt
+                ? pending.winnerId === humanId
+                  ? pending.reason === 'CASH_GOAL'
+                    ? '净现金达标胜利'
+                    : '群岛清场胜利'
+                  : '对手达成霸权'
+                : resolvedEnd?.kind === 'SURRENDER'
+                  ? '航程主动中止'
+                  : resolvedEnd?.kind === 'CASH_GOAL_WIN'
+                    ? '净现金达标 · 航程凯旋'
+                    : resolvedEnd?.kind === 'ELIMINATION_WIN'
+                      ? '群岛清场 · 航程凯旋'
+                      : resolvedEnd?.kind === 'AI_VICTORY'
+                        ? '对手达成霸权'
+                        : '资金链断裂 · 战败';
+
+              const subtitle = isVictoryPrompt
+                ? `胜者：${gameState.players[pending.winnerId]?.name ?? pending.winnerId}`
+                : resolvedEnd?.kind === 'SURRENDER'
+                  ? `于第 ${resolvedEnd.turn} 回合主动认输，本局图鉴与生涯纪录已保存。`
+                  : resolvedEnd?.kind === 'CASH_GOAL_WIN' || resolvedEnd?.kind === 'ELIMINATION_WIN'
+                    ? `胜者：${resolvedEnd.winnerName ?? human?.name ?? '领主'} · 于第 ${resolvedEnd.turn} 回合圆满完赛，生涯战绩已铭刻。`
+                    : resolvedEnd?.kind === 'AI_VICTORY'
+                      ? `胜者：${resolvedEnd.winnerName ?? '对手'} · 于第 ${resolvedEnd.turn} 回合结束本局远征，本局图鉴与纪录已保存。`
+                      : `于第 ${resolvedEnd?.turn ?? gameState.turn} 回合破产离场，本局图鉴与纪录已保存。`;
+
+              const reportTurn = isVictoryPrompt
+                ? gameState.turn
+                : (resolvedEnd?.turn ?? gameState.turn);
+              const reportCash = isVictoryPrompt
+                ? (human?.cash ?? 0)
+                : (resolvedEnd?.humanCash ?? human?.cash ?? 0);
+              const reportNewUnlocks = isVictoryPrompt
+                ? sessionNewUnlockCount
+                : (resolvedEnd?.sessionNewUnlocks ?? sessionNewUnlockCount);
+
+              return (
+                <>
+                  <h2 className="text-display text-primary-deep">{title}</h2>
+                  <p className="mt-2 text-body text-ink-secondary">{subtitle}</p>
+
+                  <div className="mt-4 grid grid-cols-3 gap-2">
+                    <div className="rounded-xl border border-border-hairline bg-surface-cloud p-2.5">
+                      <div className="text-[11px] text-ink-secondary">结算回合</div>
+                      <div className="font-numeric-hud mt-0.5 text-ink-primary">R{reportTurn}</div>
+                    </div>
+                    <div className="rounded-xl border border-border-hairline bg-surface-cloud p-2.5">
+                      <div className="text-[11px] text-ink-secondary">当前净现金</div>
+                      <div className="font-numeric-hud mt-0.5 text-primary-deep">
+                        {reportCash.toLocaleString('en-US')}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-border-hairline bg-surface-cloud p-2.5">
+                      <div className="text-[11px] text-ink-secondary">新收录图鉴</div>
+                      <div className="font-numeric-hud mt-0.5 text-success">
+                        +{reportNewUnlocks}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 flex flex-col gap-2">
+                    {isVictoryPrompt && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            dispatch({
+                              type: 'RESOLVE_VICTORY_PROMPT',
+                              actorId: human?.id ?? gameState.activePlayerId,
+                              enterEndless: false,
+                            })
+                          }
+                          className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary text-label text-ink-primary hover:bg-primary-hover"
+                        >
+                          宣告结算并结案
+                        </button>
+                        {pending.winnerId === humanId && pending.reason === 'CASH_GOAL' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              dispatch({
+                                type: 'RESOLVE_VICTORY_PROMPT',
+                                actorId: human?.id ?? gameState.activePlayerId,
+                                enterEndless: true,
+                              })
+                            }
+                            className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label text-ink-primary hover:bg-surface-parchment-alt"
+                          >
+                            无缝转入无尽囤积模式
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {!isVictoryPrompt && (
+                      <button
+                        type="button"
+                        onClick={restartGame}
+                        className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary text-label text-ink-primary hover:bg-primary-hover"
+                      >
+                        再来一局
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleReturnToLobby}
+                      className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment-alt text-label text-ink-primary hover:bg-surface-cloud"
+                    >
+                      返回大厅
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

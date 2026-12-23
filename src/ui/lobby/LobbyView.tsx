@@ -11,6 +11,7 @@ import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import { gamePersistence } from '../../storage/persistence.ts';
 import { CompendiumModal } from '../compendium/CompendiumModal.tsx';
+import { ONBOARDING_HINTS } from '../hud/onboardingHints.ts';
 import { PlayerCrestIcon } from '../hud/PlayerCrestIcon.tsx';
 import { AtlasButton } from '../primitives/AtlasButton.tsx';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
@@ -51,6 +52,10 @@ export function LobbyView() {
   const toggleBoardTheme = useUiStore((s) => s.toggleBoardTheme);
   const reducedMotionOverride = useUiStore((s) => s.reducedMotionOverride);
   const setReducedMotionOverride = useUiStore((s) => s.setReducedMotionOverride);
+  const onboardingHintsDisabled = useUiStore((s) => s.onboardingHintsDisabled);
+  const dismissedHintIds = useUiStore((s) => s.dismissedHintIds);
+  const setOnboardingHintsDisabled = useUiStore((s) => s.setOnboardingHintsDisabled);
+  const resetOnboardingHints = useUiStore((s) => s.resetOnboardingHints);
 
   const [resumeState, setResumeState] = useState(() => resolveLobbyResumeCard(gamePersistence));
   const [draft, setDraft] = useState<LobbyDraftConfig>(DEFAULT_LOBBY_DRAFT);
@@ -651,6 +656,41 @@ export function LobbyView() {
                       ? '已开启'
                       : '已关闭'}
                 </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border-hairline bg-surface-cloud p-3">
+                <div>
+                  <div className="text-label text-ink-primary">新手引导提示</div>
+                  <div className="text-caption text-ink-secondary">
+                    {!onboardingHintsDisabled && dismissedHintIds.length >= ONBOARDING_HINTS.length
+                      ? '前 3 回合引导已全部阅毕，可点「重置」再次显示'
+                      : '新局前 3 回合展示非阻塞核心规则轻引导'}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {!onboardingHintsDisabled && dismissedHintIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetOnboardingHints}
+                      className="atlas-focus-ring min-h-[44px] min-w-[44px] shrink-0 cursor-pointer rounded-md border border-border-hairline bg-surface-parchment px-3 text-caption text-ink-secondary hover:bg-surface-parchment-alt hover:text-ink-primary"
+                    >
+                      重置
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onboardingHintsDisabled) {
+                        resetOnboardingHints();
+                      } else {
+                        setOnboardingHintsDisabled(true);
+                      }
+                    }}
+                    className="atlas-focus-ring min-h-[44px] min-w-[44px] shrink-0 cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-3 text-caption text-ink-primary hover:bg-surface-parchment-alt"
+                  >
+                    {onboardingHintsDisabled ? '已关闭' : '已开启'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>

@@ -72,11 +72,11 @@ development_status:
   epic-3-retrospective: optional
 
   # Epic 4: 开局自定义航海大厅、零丢档本地续玩与局外收藏图鉴
-  epic-4: in-progress
+  epic-4: done
   4-1-three-key-persistence-zod-autosave: done  # 本地三键隔离持久化引擎、Zod 校验迁移与中断态零丢档自动存读档
   4-2-parchment-lobby-custom-new-game: done  # 羊皮纸航海日志开局大厅与全项自定义新局配置（S01）
   4-3-compendium-career-stats-modal: done  # 局内/局外统一收藏图鉴与四大生涯最高纪录（S15）
-  4-4-system-settings-surrender-onboarding-hints: backlog  # 系统菜单设置、主动认输战绩闭环与前 3 回合非侵入式新手轻引导（S16 / S17 / Toast）
+  4-4-system-settings-surrender-onboarding-hints: done  # 系统菜单设置、主动认输战绩闭环与前 3 回合非侵入式新手轻引导（S16 / S17 / Toast）
   epic-4-retrospective: optional
 
   # Epic 5: 百局无头平衡定标、全端性能达标与 Cloudflare Pages 正式上线

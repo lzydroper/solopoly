@@ -56,6 +56,8 @@ export function App() {
       }
       useUiStore.getState().setReducedMotionOverride(s.reducedMotionOverride);
       useUiStore.getState().setBoardTheme(s.boardTheme);
+      useUiStore.getState().setOnboardingHintsDisabled(s.onboardingHintsDisabled);
+      useUiStore.getState().setDismissedHintIds(s.dismissedHintIds);
       document.documentElement.dataset.theme = s.boardTheme;
     }
 
@@ -84,12 +86,15 @@ export function App() {
     });
 
     const unsubUiPrefs = useUiStore.subscribe(
-      (s) => `${String(s.reducedMotionOverride)}:${s.boardTheme}`,
+      (s) =>
+        `${String(s.reducedMotionOverride)}:${s.boardTheme}:${String(s.onboardingHintsDisabled)}:${s.dismissedHintIds.join(',')}`,
       () => {
         const ui = useUiStore.getState();
         gamePersistence.saveSettings({
           reducedMotionOverride: ui.reducedMotionOverride,
           boardTheme: ui.boardTheme,
+          onboardingHintsDisabled: ui.onboardingHintsDisabled,
+          dismissedHintIds: ui.dismissedHintIds,
         });
       },
     );
