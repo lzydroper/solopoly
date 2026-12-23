@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { sharedAudioManager, type AudioSnapshot } from './audio/audioManager.ts';
 import { BGM_PLAYLIST } from './config/bgmPlaylist.ts';
 import { runtimeBus } from './runtime/eventBus.ts';
@@ -6,6 +6,10 @@ import { useUiStore } from './state/uiStore.ts';
 import { gamePersistence } from './storage/persistence.ts';
 import { LobbyView } from './ui/lobby/LobbyView.tsx';
 import { PlayableBoardView } from './ui/PlayableBoardView.tsx';
+
+const DevDebugDrawer = import.meta.env.DEV
+  ? lazy(() => import('./ui/debug/DebugDrawer.tsx'))
+  : null;
 
 function makeAudioPersistKey(snap: AudioSnapshot): string {
   return `${snap.bgmVolume}|${snap.sfxVolume}|${String(snap.muted)}|${String(snap.bgmPaused)}|${snap.orderMode}|${snap.currentTrack?.id ?? ''}`;
@@ -17,6 +21,26 @@ export function App() {
   const toastQueue = useUiStore((s) => s.toastQueue);
   const dismissToast = useUiStore((s) => s.dismissToast);
   const activeToast = toastQueue[0] ?? null;
+  const [devDebugOpen, setDevDebugOpen] = useState<boolean>(() => {
+    if (!import.meta.env.DEV || typeof window === 'undefined') {
+      return false;
+    }
+    return new URLSearchParams(window.location.search).get('debug') === '1';
+  });
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) {
+      return;
+    }
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === 'd') {
+        ev.preventDefault();
+        setDevDebugOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = boardTheme;
@@ -141,6 +165,12 @@ export function App() {
             </button>
           </div>
         </div>
+      )}
+
+      {import.meta.env.DEV && DevDebugDrawer && devDebugOpen && (
+        <Suspense fallback={null}>
+          <DevDebugDrawer open={devDebugOpen} onClose={() => setDevDebugOpen(false)} />
+        </Suspense>
       )}
     </div>
   );

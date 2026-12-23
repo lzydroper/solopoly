@@ -8,6 +8,7 @@ import { ARCHIPELAGO_V2_MAP } from '../config/mapArchipelagoV2.ts';
 import type { GameCommand } from '../engine/commands.ts';
 import type { DomainEvent } from '../engine/events.ts';
 import { executeCommand } from '../engine/reducer.ts';
+import { findRngStateForForcedDice } from '../engine/rng.ts';
 import {
   createInitialGameState,
   type GameConfig,
@@ -301,10 +302,13 @@ export interface GameStoreState {
   readonly compendiumUnseenCount: number;
   readonly sessionNewUnlockCount: number;
   readonly runEndSummary: RunEndSummary | null;
+  readonly devForcedDice?: number | null;
   readonly dispatchCommand: (command: ClientGameCommand) => Result<void, GameError>;
   readonly selectNode: (nodeId: NodeId | null) => void;
   readonly startNewGame: (options?: Partial<GameOptions>) => void;
   readonly hydrateSavedRun: (savedState: GameState) => void;
+  readonly setDevForcedDice?: (value: number | null) => void;
+  readonly applyDevGameState?: (nextState: GameState) => void;
   readonly resumeActiveTurn: () => void;
   readonly clearSavedRun: () => void;
   readonly cancelRuntime: () => void;
@@ -805,12 +809,50 @@ export const useGameStore = create<GameStoreState>()(
         ) {
           return err({ code: 'INVALID_PHASE', messageKey: 'INVALID_PHASE' });
         }
-        const seq = current.nextClientSeq[partialCommand.actorId] ?? 1;
+        let devForcedBackup: { readonly rngState: number; readonly forcedDice: number } | null = null;
+        if (
+          import.meta.env.DEV &&
+          partialCommand.type === 'ROLL_DICE' &&
+          current.devForcedDice != null
+        ) {
+          const actor = current.gameState.players[partialCommand.actorId];
+          const canApplyForcedDice =
+            current.gameState.phase === 'PRE_ROLL_ACTION' &&
+            current.gameState.pendingInteraction === null &&
+            current.gameState.activePlayerId === partialCommand.actorId &&
+            actor?.isHuman === true &&
+            !actor.bankrupt;
+          if (canApplyForcedDice) {
+            devForcedBackup = {
+              rngState: current.gameState.rngState,
+              forcedDice: current.devForcedDice,
+            };
+            const alignedRng = findRngStateForForcedDice(
+              current.gameState.rngState,
+              current.devForcedDice,
+              actor.relics.includes('fate_twin_dice'),
+              current.config.balance.fateTwinDiceChance,
+            );
+            set({
+              gameState: { ...current.gameState, rngState: alignedRng },
+              devForcedDice: null,
+            });
+          }
+        }
+        const seq = get().nextClientSeq[partialCommand.actorId] ?? 1;
         const fullCommand = { ...partialCommand, clientSeq: seq } as GameCommand;
         const dispatched = transport.dispatch(fullCommand);
         if (!dispatched.ok) {
           const error = lastDispatchError ?? dispatched.error;
-          set({ lastError: error });
+          if (import.meta.env.DEV && devForcedBackup !== null) {
+            set((s) => ({
+              gameState: { ...s.gameState, rngState: devForcedBackup.rngState },
+              devForcedDice: devForcedBackup.forcedDice,
+              lastError: error,
+            }));
+          } else {
+            set({ lastError: error });
+          }
           return err(error);
         }
         return ok(undefined);
@@ -840,6 +882,7 @@ export const useGameStore = create<GameStoreState>()(
           compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
           sessionNewUnlockCount: 0,
           runEndSummary: null,
+          ...(import.meta.env.DEV ? { devForcedDice: null } : {}),
         });
         gamePersistence.scheduleActiveRunSave(nextGame);
         runtimeBus.emit('board:reset', {});
@@ -870,10 +913,53 @@ export const useGameStore = create<GameStoreState>()(
           compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
           sessionNewUnlockCount: 0,
           runEndSummary: hydratedRunEnd,
+          ...(import.meta.env.DEV ? { devForcedDice: null } : {}),
         });
         runtimeBus.emit('board:reset', {});
         scheduleNextAiStep(gen);
       },
+
+      ...(import.meta.env.DEV
+        ? {
+            devForcedDice: null,
+
+            setDevForcedDice: (value: number | null) => {
+              if (value === null) {
+                set({ devForcedDice: null });
+                return;
+              }
+              const clamped = Math.max(1, Math.min(6, Math.trunc(value)));
+              set({ devForcedDice: clamped });
+            },
+
+            applyDevGameState: (nextState: GameState) => {
+              cancelAllRuntimeWork();
+              const devHuman =
+                nextState.players.human ??
+                Object.values(nextState.players).find((p) => p.isHuman);
+              runConclusionRecorded =
+                nextState.phase === 'GAME_OVER' ||
+                nextState.options.endlessMode ||
+                devHuman?.bankrupt === true;
+              const nextRunEnd = resolveRunEndFromHydratedState(nextState);
+              const gen = sessionGeneration;
+              set({
+                gameState: nextState,
+                lastError: null,
+                nextClientSeq: buildSeqsFromGameState(nextState),
+                isPlaybackBusy: false,
+                visualTokenOverrides: {},
+                runEndSummary: nextRunEnd,
+              });
+              if (nextState.phase === 'GAME_OVER' || nextRunEnd !== null) {
+                gamePersistence.clearActiveRun();
+              } else {
+                gamePersistence.scheduleActiveRunSave(nextState);
+              }
+              scheduleNextAiStep(gen);
+            },
+          }
+        : {}),
 
       resumeActiveTurn: () => {
         const current = get();

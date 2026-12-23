@@ -127,27 +127,27 @@ describe('Story 1.4 resources, harbor settlement, synergy & remote upgrade limit
     expect(s0.players.human?.cash).toBe(base.players.human!.cash + 60);
     expect(s0.players.human?.timber).toBe(base.players.human!.timber);
 
-    // 1 stamp: 0.35x
+    // 1 stamp: 0.45x + 40 (calibrated in Story 5.1 N-1)
     const s1 = settleHarbor(withStamps(['glacier']), 'human', config, []);
-    expect(s1.players.human?.cash).toBe(base.players.human!.cash + Math.round(55 * 0.35));
+    expect(s1.players.human?.cash).toBe(base.players.human!.cash + Math.round(55 * 0.45) + 40);
 
-    // 2 stamps: 0.85x + 120
+    // 2 stamps: 1.05x + 180
     const s2 = settleHarbor(withStamps(['glacier', 'peninsula']), 'human', config, []);
-    expect(s2.players.human?.cash).toBe(base.players.human!.cash + Math.round(55 * 0.85) + 120);
+    expect(s2.players.human?.cash).toBe(base.players.human!.cash + Math.round(55 * 1.05) + 180);
 
-    // 3 stamps: 1.50x + 280 + 1 crystal
+    // 3 stamps: 1.90x + 420 + 1 crystal
     const s3 = settleHarbor(withStamps(['glacier', 'peninsula', 'lava']), 'human', config, []);
-    expect(s3.players.human?.cash).toBe(base.players.human!.cash + Math.round(55 * 1.5) + 280);
+    expect(s3.players.human?.cash).toBe(base.players.human!.cash + Math.round(55 * 1.9) + 420);
     expect(s3.players.human?.crystal).toBe(base.players.human!.crystal + 1);
     expect(s3.players.human?.stamps).toEqual([]);
 
-    // 4 stamps: 2.20x + 500 + 2 crystal + 1 item
+    // 4 stamps: 2.80x + 750 + 2 crystal + 1 item
     const s4 = settleHarbor(withStamps(['glacier', 'peninsula', 'lava', 'reef']), 'human', config, []);
-    expect(s4.players.human?.cash).toBe(base.players.human!.cash + Math.round(55 * 2.2) + 500);
+    expect(s4.players.human?.cash).toBe(base.players.human!.cash + Math.round(55 * 2.8) + 750);
     expect(s4.players.human?.crystal).toBe(base.players.human!.crystal + 2);
     expect(s4.players.human?.items).toHaveLength(1);
 
-    // 5 stamps: 3.20x + 900 + 3 crystal + 1 item + 1 relic + vault promotion
+    // 5 stamps: 4.00x + 1350 + 3 crystal + 1 item + 1 relic + vault promotion
     const ev5: DomainEvent[] = [];
     const s5 = settleHarbor(
       withStamps(['glacier', 'peninsula', 'lava', 'reef', 'peak'], { cumulativeSettledGold: 1100 }),

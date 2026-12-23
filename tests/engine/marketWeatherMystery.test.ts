@@ -994,8 +994,9 @@ describe('Story 2.1 weather rotation and yield application', () => {
     const goldState: GameState = { ...goldBase, weather: 'bountiful' };
     const goldYield = calculateNodeYield(goldState, 'harbor_02', defaultConfig);
     const goldSettled = settleHarbor(goldState, 'human', defaultConfig, []);
+    const tier1 = defaultConfig.balance.stampSettlementTiers[1]!;
     expect(goldSettled.players.human?.cash).toBe(
-      goldBase.players.human!.cash + Math.round(goldYield.gold * 0.35),
+      goldBase.players.human!.cash + Math.round(goldYield.gold * tier1.multiplier) + tier1.bonusGold,
     );
 
     const timberSettleBase = withOwner(

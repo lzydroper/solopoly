@@ -424,6 +424,22 @@ export class VfxLayer {
     }
   }
 
+  getActiveParticleCount(): number {
+    let count = 0;
+    for (let i = 0; i < this.particles.length; i += 1) {
+      if (this.particles[i]?.active) count += 1;
+    }
+    return count;
+  }
+
+  getActiveFloatingTextCount(): number {
+    let count = 0;
+    for (let i = 0; i < this.floatingTexts.length; i += 1) {
+      if (this.floatingTexts[i]?.active) count += 1;
+    }
+    return count;
+  }
+
   dispose(): void {
     this.animatedRings.length = 0;
     this.animatedArrows.length = 0;

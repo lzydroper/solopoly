@@ -190,11 +190,11 @@ export const DEFAULT_BALANCE_CONFIG: BalanceConfig = deepFreeze({
 
   stampSettlementTiers: [
     { stamps: 0, multiplier: 0, bonusGold: 60, bonusCrystal: 0, bonusItems: 0, bonusRelics: 0 },
-    { stamps: 1, multiplier: 0.35, bonusGold: 0, bonusCrystal: 0, bonusItems: 0, bonusRelics: 0 },
-    { stamps: 2, multiplier: 0.85, bonusGold: 120, bonusCrystal: 0, bonusItems: 0, bonusRelics: 0 },
-    { stamps: 3, multiplier: 1.5, bonusGold: 280, bonusCrystal: 1, bonusItems: 0, bonusRelics: 0 },
-    { stamps: 4, multiplier: 2.2, bonusGold: 500, bonusCrystal: 2, bonusItems: 1, bonusRelics: 0 },
-    { stamps: 5, multiplier: 3.2, bonusGold: 900, bonusCrystal: 3, bonusItems: 1, bonusRelics: 1 },
+    { stamps: 1, multiplier: 0.45, bonusGold: 40, bonusCrystal: 0, bonusItems: 0, bonusRelics: 0 },
+    { stamps: 2, multiplier: 1.05, bonusGold: 180, bonusCrystal: 0, bonusItems: 0, bonusRelics: 0 },
+    { stamps: 3, multiplier: 1.9, bonusGold: 420, bonusCrystal: 1, bonusItems: 0, bonusRelics: 0 },
+    { stamps: 4, multiplier: 2.8, bonusGold: 750, bonusCrystal: 2, bonusItems: 1, bonusRelics: 0 },
+    { stamps: 5, multiplier: 4.0, bonusGold: 1350, bonusCrystal: 3, bonusItems: 1, bonusRelics: 1 },
   ],
 
   tollLevelMultipliers: [1.0, 1.8, 2.9, 4.2],
@@ -292,10 +292,10 @@ export const DEFAULT_BALANCE_CONFIG: BalanceConfig = deepFreeze({
 
   vaultTiers: [
     { level: 1, nameKey: 'vault.lv1', cumulativeCashThreshold: 0, settlementBonusRatio: 0, baseYieldMultiplier: 1.0 },
-    { level: 2, nameKey: 'vault.lv2', cumulativeCashThreshold: 1200, settlementBonusRatio: 0.1, baseYieldMultiplier: 1.0 },
-    { level: 3, nameKey: 'vault.lv3', cumulativeCashThreshold: 3500, settlementBonusRatio: 0.2, baseYieldMultiplier: 1.1 },
-    { level: 4, nameKey: 'vault.lv4', cumulativeCashThreshold: 8000, settlementBonusRatio: 0.3, baseYieldMultiplier: 1.2 },
-    { level: 5, nameKey: 'vault.lv5', cumulativeCashThreshold: 16000, settlementBonusRatio: 0.4, baseYieldMultiplier: 1.3 },
+    { level: 2, nameKey: 'vault.lv2', cumulativeCashThreshold: 1200, settlementBonusRatio: 0.12, baseYieldMultiplier: 1.05 },
+    { level: 3, nameKey: 'vault.lv3', cumulativeCashThreshold: 3200, settlementBonusRatio: 0.24, baseYieldMultiplier: 1.15 },
+    { level: 4, nameKey: 'vault.lv4', cumulativeCashThreshold: 7000, settlementBonusRatio: 0.36, baseYieldMultiplier: 1.25 },
+    { level: 5, nameKey: 'vault.lv5', cumulativeCashThreshold: 13000, settlementBonusRatio: 0.5, baseYieldMultiplier: 1.4 },
   ],
 
   pressureModes: {

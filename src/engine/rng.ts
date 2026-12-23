@@ -64,3 +64,33 @@ export function pickOne<T>(
   const { value: index, nextState } = nextInt(rngState, 0, items.length - 1);
   return { value: items[index], nextState };
 }
+
+/**
+ * 供 DEV 调试「指定下次骰点」使用的确定性种子求解：
+ * 从当前 rngState 起递增寻找首个能掷出 desiredRoll (1..6) 且不误触发双骰遗物的 uint32 状态。
+ */
+export function findRngStateForForcedDice(
+  startState: number,
+  desiredRoll: number,
+  hasFateTwinDice: boolean,
+  twinDiceChance: number,
+): number {
+  const clamped = Math.max(1, Math.min(6, Math.trunc(desiredRoll)));
+  let candidate = startState >>> 0;
+  for (let i = 0; i < 1024; i += 1) {
+    let cursor = candidate;
+    let valid = true;
+    if (hasFateTwinDice) {
+      const trig = nextFloat(cursor);
+      cursor = trig.nextState;
+      if (trig.value < twinDiceChance) {
+        valid = false;
+      }
+    }
+    if (valid && nextInt(cursor, 1, 6).value === clamped) {
+      return candidate;
+    }
+    candidate = (candidate + 1) >>> 0;
+  }
+  return startState >>> 0;
+}

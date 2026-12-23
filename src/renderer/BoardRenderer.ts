@@ -25,6 +25,35 @@ import { TextureAtlasCache, type TextureAtlasCacheStats } from './TextureAtlasCa
 const SKY_COLOR_PARCHMENT = 0xdceef8;
 const SKY_COLOR_ASTRAL = 0x070c1b;
 
+export type RendererBackendKind = 'webgpu' | 'webgl' | 'unknown';
+
+export interface RendererTelemetry {
+  readonly mounted: boolean;
+  readonly fps: number;
+  readonly textureCount: number;
+  readonly estimatedTextureBytes: number;
+  readonly activeParticles: number;
+  readonly activeFloatingTexts: number;
+  readonly backend: RendererBackendKind;
+}
+
+let activeRendererInstance: BoardRenderer | null = null;
+
+export function getLatestBoardRendererTelemetry(): RendererTelemetry {
+  if (!activeRendererInstance) {
+    return {
+      mounted: false,
+      fps: 0,
+      textureCount: 0,
+      estimatedTextureBytes: 0,
+      activeParticles: 0,
+      activeFloatingTexts: 0,
+      backend: 'unknown',
+    };
+  }
+  return activeRendererInstance.getTelemetry();
+}
+
 /**
  * 命令式 PixiJS v8 7 层手绘羊皮纸云海地图渲染器（WebGPU 优先 / WebGL2 自动回退，严禁 @pixi/react）。
  * 场景图 Z 序：SkyCloudLayer → IslandTerrainLayer → TopologyOverlayLayer → NodeTileLayer → FogSecretLayer → TokenLayer → VfxLayer。
@@ -131,6 +160,7 @@ export class BoardRenderer {
     }
 
     this.app = app;
+    activeRendererInstance = this;
     app.canvas.classList.add('board-canvas-surface');
     app.canvas.style.touchAction = 'none';
     app.canvas.style.overscrollBehavior = 'none';
@@ -355,8 +385,30 @@ export class BoardRenderer {
     return this.textureCache.getStats();
   }
 
+  getTelemetry(): RendererTelemetry {
+    const texStats = this.textureCache.getStats();
+    const rawName = String(this.app?.renderer?.name ?? '').toLowerCase();
+    const backend: RendererBackendKind = rawName.includes('webgpu')
+      ? 'webgpu'
+      : rawName.includes('webgl')
+        ? 'webgl'
+        : 'unknown';
+    return {
+      mounted: !this.destroyed && this.app !== null,
+      fps: Math.round(this.app?.ticker?.FPS ?? 0),
+      textureCount: texStats.cachedCount,
+      estimatedTextureBytes: texStats.estimatedBytes,
+      activeParticles: this.vfxLayer.getActiveParticleCount(),
+      activeFloatingTexts: this.vfxLayer.getActiveFloatingTextCount(),
+      backend,
+    };
+  }
+
   dispose(): void {
     this.destroyed = true;
+    if (activeRendererInstance === this) {
+      activeRendererInstance = null;
+    }
     if (this.reducedMotionQuery) {
       this.reducedMotionQuery.removeEventListener('change', this.onReducedMotionChange);
       this.reducedMotionQuery = null;
