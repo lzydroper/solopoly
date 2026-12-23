@@ -5,18 +5,12 @@ import {
   MAX_AI_OPPONENTS,
   MAX_STAMPS,
   MIN_AI_OPPONENTS,
-  TOTAL_ITEM_COUNT,
-  TOTAL_RELIC_COUNT,
 } from '../../config/constants.ts';
-import { MYSTERY_EVENT_IDS } from '../../types/ids.ts';
 import { runtimeBus } from '../../runtime/eventBus.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import { gamePersistence } from '../../storage/persistence.ts';
-import {
-  createDefaultMetaCompendium,
-  type MetaCompendiumRecord,
-} from '../../storage/schemas.ts';
+import { CompendiumModal } from '../compendium/CompendiumModal.tsx';
 import { PlayerCrestIcon } from '../hud/PlayerCrestIcon.tsx';
 import { AtlasButton } from '../primitives/AtlasButton.tsx';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
@@ -50,6 +44,8 @@ const AI_COUNT_CHOICES = Array.from(
 export function LobbyView() {
   const startNewGame = useGameStore((s) => s.startNewGame);
   const hydrateSavedRun = useGameStore((s) => s.hydrateSavedRun);
+  const compendiumUnseenCount = useGameStore((s) => s.compendiumUnseenCount);
+  const refreshCompendiumUnseenCount = useGameStore((s) => s.refreshCompendiumUnseenCount);
   const enterGame = useUiStore((s) => s.enterGame);
   const boardTheme = useUiStore((s) => s.boardTheme);
   const toggleBoardTheme = useUiStore((s) => s.toggleBoardTheme);
@@ -59,9 +55,6 @@ export function LobbyView() {
   const [resumeState, setResumeState] = useState(() => resolveLobbyResumeCard(gamePersistence));
   const [draft, setDraft] = useState<LobbyDraftConfig>(DEFAULT_LOBBY_DRAFT);
   const [activeModal, setActiveModal] = useState<LobbyModalId | null>(null);
-  const [compendiumRecord, setCompendiumRecord] = useState<MetaCompendiumRecord>(() =>
-    createDefaultMetaCompendium(),
-  );
   const [audioSnap, setAudioSnap] = useState<AudioSnapshot>(() =>
     sharedAudioManager.getSnapshot(),
   );
@@ -73,11 +66,12 @@ export function LobbyView() {
   );
 
   useEffect(() => {
+    refreshCompendiumUnseenCount();
     const unsubAudio = sharedAudioManager.subscribe(setAudioSnap);
     return () => {
       unsubAudio();
     };
-  }, []);
+  }, [refreshCompendiumUnseenCount]);
 
   useEffect(() => {
     if (activeModal === null) return;
@@ -93,14 +87,7 @@ export function LobbyView() {
 
   const handleOpenModal = (modal: LobbyModalId): void => {
     runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
-    setActiveModal((prev) => {
-      const next = prev === modal ? null : modal;
-      if (next === 'compendium') {
-        const res = gamePersistence.loadMetaCompendium();
-        setCompendiumRecord(res.ok ? res.value : createDefaultMetaCompendium());
-      }
-      return next;
-    });
+    setActiveModal((prev) => (prev === modal ? null : modal));
   };
 
   const handleResumeRun = (): void => {
@@ -164,10 +151,16 @@ export function LobbyView() {
             type="button"
             onClick={() => handleOpenModal('compendium')}
             aria-expanded={activeModal === 'compendium'}
-            className="atlas-focus-ring inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-border-bronze bg-surface-parchment px-3.5 text-caption font-semibold text-ink-primary shadow-(--shadow-tile) hover:bg-surface-parchment-alt"
+            className="atlas-focus-ring relative inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-border-bronze bg-surface-parchment px-3.5 text-caption font-semibold text-ink-primary shadow-(--shadow-tile) hover:bg-surface-parchment-alt"
           >
             <AtlasIcon id="badge_vault" size={15} />
             收藏图鉴
+            {compendiumUnseenCount > 0 && (
+              <span
+                aria-label="有新收录图鉴"
+                className="h-2 w-2 rounded-full bg-danger"
+              />
+            )}
           </button>
 
           <button
@@ -468,94 +461,13 @@ export function LobbyView() {
         </section>
       </main>
 
-      {/* S15 大厅收藏图鉴预览弹窗（单层互斥） */}
-      {activeModal === 'compendium' && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="收藏图鉴与生涯战绩"
-          className="safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/55 p-4"
-          onClick={(ev) => {
-            if (ev.target === ev.currentTarget) setActiveModal(null);
-          }}
-        >
-          <div className="atlas-scrollbar max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border-2 border-border-bronze bg-surface-parchment p-5 shadow-(--shadow-modal)">
-            <div className="flex items-center justify-between gap-2 border-b border-border-hairline pb-3">
-              <h2 className="text-heading text-ink-primary">收藏图鉴与生涯纪录</h2>
-              <AtlasButton variant="secondary" onClick={() => setActiveModal(null)}>
-                关闭
-              </AtlasButton>
-            </div>
-
-            <div className="mt-4 space-y-4">
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <div className="rounded-xl border border-border-hairline bg-surface-cloud p-3 text-center">
-                  <div className="text-caption text-ink-secondary">战术道具</div>
-                  <div className="font-numeric-hud mt-1 text-primary-deep">
-                    {compendiumRecord.unlockedItems.length}/{TOTAL_ITEM_COUNT}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-border-hairline bg-surface-cloud p-3 text-center">
-                  <div className="text-caption text-ink-secondary">永久遗物</div>
-                  <div className="font-numeric-hud mt-1 text-relic">
-                    {compendiumRecord.unlockedRelics.length}/{TOTAL_RELIC_COUNT}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-border-hairline bg-surface-cloud p-3 text-center">
-                  <div className="text-caption text-ink-secondary">奇遇裂隙</div>
-                  <div className="font-numeric-hud mt-1 text-crystal">
-                    {compendiumRecord.unlockedMysteries.length}/{MYSTERY_EVENT_IDS.length}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-border-hairline bg-surface-cloud p-3 text-center">
-                  <div className="text-caption text-ink-secondary">Lv.4 奇观</div>
-                  <div className="font-numeric-hud mt-1 text-success">
-                    {compendiumRecord.unlockedEvolutions.length}/2
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-border-hairline bg-surface-cloud p-3.5">
-                <div className="mb-2 text-label text-ink-primary">四大生涯最高纪录</div>
-                {compendiumRecord.career.totalGamesPlayed === 0 ? (
-                  <p className="text-caption text-ink-secondary">
-                    尚无完赛纪录，扬帆开启你的第一场浮空群岛远征吧。
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2.5 text-caption">
-                    <div className="rounded-lg bg-surface-parchment p-2.5">
-                      <span className="text-ink-secondary">最高现金储备</span>
-                      <div className="font-numeric-hud mt-0.5 text-primary-deep">
-                        {compendiumRecord.career.highestCash.toLocaleString('en-US')}
-                      </div>
-                    </div>
-                    <div className="rounded-lg bg-surface-parchment p-2.5">
-                      <span className="text-ink-secondary">单次最高清算</span>
-                      <div className="font-numeric-hud mt-0.5 text-primary-deep">
-                        {compendiumRecord.career.highestSingleSettlement.toLocaleString('en-US')}
-                      </div>
-                    </div>
-                    <div className="rounded-lg bg-surface-parchment p-2.5">
-                      <span className="text-ink-secondary">最速清场回合</span>
-                      <div className="font-numeric-hud mt-0.5 text-ink-primary">
-                        {compendiumRecord.career.fastestEliminationTurns !== null
-                          ? `R${compendiumRecord.career.fastestEliminationTurns}`
-                          : '--'}
-                      </div>
-                    </div>
-                    <div className="rounded-lg bg-surface-parchment p-2.5">
-                      <span className="text-ink-secondary">总胜局数</span>
-                      <div className="font-numeric-hud mt-0.5 text-success">
-                        {compendiumRecord.career.totalWins}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* S15 局内/局外统一收藏图鉴与生涯战绩弹窗（单层互斥） */}
+      <CompendiumModal
+        isOpen={activeModal === 'compendium'}
+        onClose={() => setActiveModal(null)}
+        handleEscapeKey={false}
+        onRecordUpdated={() => refreshCompendiumUnseenCount()}
+      />
 
       {/* S16 大厅系统设置弹窗（单层互斥） */}
       {activeModal === 'settings' && (

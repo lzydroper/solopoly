@@ -25,7 +25,9 @@ import {
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { EventPlaybackController } from '../runtime/playbackController.ts';
 import { LocalSessionTransport } from '../runtime/transport.ts';
+import { extractCompendiumProgress, recordRunConclusion } from '../storage/compendium.ts';
 import { gamePersistence } from '../storage/persistence.ts';
+import { createDefaultMetaCompendium, type MetaCompendiumRecord } from '../storage/schemas.ts';
 import type { NodeId, PlayerId } from '../types/ids.ts';
 import { err, ok, type GameError, type Result } from '../types/result.ts';
 import { useUiStore } from './uiStore.ts';
@@ -66,6 +68,7 @@ export interface GameStoreState {
   readonly tickerEntries: readonly BattleTickerEntry[];
   readonly battleLogs: readonly BattleLogEntry[];
   readonly warnedAiIds: readonly PlayerId[];
+  readonly compendiumUnseenCount: number;
   readonly dispatchCommand: (command: ClientGameCommand) => Result<void, GameError>;
   readonly selectNode: (nodeId: NodeId | null) => void;
   readonly startNewGame: (options?: Partial<GameOptions>) => void;
@@ -73,6 +76,8 @@ export interface GameStoreState {
   readonly resumeActiveTurn: () => void;
   readonly clearSavedRun: () => void;
   readonly cancelRuntime: () => void;
+  readonly refreshCompendiumUnseenCount: () => void;
+  readonly recordSurrenderConclusion: () => void;
   readonly clearError: () => void;
 }
 
@@ -122,6 +127,12 @@ let sessionGeneration = 0;
 let aiStepTimer: ReturnType<typeof setTimeout> | null = null;
 let aiTurnKey = '';
 let aiStepsThisTurn = 0;
+let runConclusionRecorded = false;
+
+function readCurrentCompendium(): MetaCompendiumRecord {
+  const res = gamePersistence.loadMetaCompendium();
+  return res.ok ? res.value : createDefaultMetaCompendium();
+}
 
 function cancelAllRuntimeWork(): void {
   sessionGeneration += 1;
@@ -246,6 +257,20 @@ export const useGameStore = create<GameStoreState>()(
       const initialOverrides = computeInitialVisualOverrides(events);
       const gen = sessionGeneration;
 
+      const compUpdate = extractCompendiumProgress(
+        readCurrentCompendium(),
+        prevState,
+        nextState,
+        events,
+        { conclusionAlreadyRecorded: runConclusionRecorded },
+      );
+      if (compUpdate.recordedConclusion) {
+        runConclusionRecorded = true;
+      }
+      if (compUpdate.changed) {
+        gamePersistence.saveMetaCompendium(compUpdate.nextRecord);
+      }
+
       set((s) => ({
         gameState: nextState,
         lastEvents: events,
@@ -259,6 +284,7 @@ export const useGameStore = create<GameStoreState>()(
         tickerEntries: nextTicker,
         battleLogs: nextLogs,
         warnedAiIds: nextWarnedAiIds,
+        compendiumUnseenCount: compUpdate.nextRecord.unseenIds.length,
       }));
       if (nextState.phase === 'GAME_OVER') {
         gamePersistence.clearActiveRun();
@@ -508,6 +534,7 @@ export const useGameStore = create<GameStoreState>()(
       tickerEntries: [],
       battleLogs: [],
       warnedAiIds: [],
+      compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
 
       dispatchCommand: (partialCommand) => {
         const current = get();
@@ -532,6 +559,7 @@ export const useGameStore = create<GameStoreState>()(
 
       startNewGame: (override) => {
         cancelAllRuntimeWork();
+        runConclusionRecorded = false;
         const options: GameOptions = {
           ...DEFAULT_OPTIONS,
           ...override,
@@ -548,6 +576,7 @@ export const useGameStore = create<GameStoreState>()(
           tickerEntries: [],
           battleLogs: [],
           warnedAiIds: [],
+          compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
         });
         gamePersistence.scheduleActiveRunSave(nextGame);
         runtimeBus.emit('board:reset', {});
@@ -555,6 +584,8 @@ export const useGameStore = create<GameStoreState>()(
 
       hydrateSavedRun: (savedState) => {
         cancelAllRuntimeWork();
+        runConclusionRecorded =
+          savedState.phase === 'GAME_OVER' || savedState.options.endlessMode;
         const gen = sessionGeneration;
         set({
           gameState: savedState,
@@ -567,6 +598,7 @@ export const useGameStore = create<GameStoreState>()(
           tickerEntries: [],
           battleLogs: [],
           warnedAiIds: [],
+          compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
         });
         runtimeBus.emit('board:reset', {});
         scheduleNextAiStep(gen);
@@ -590,6 +622,30 @@ export const useGameStore = create<GameStoreState>()(
           isPlaybackBusy: false,
           visualTokenOverrides: {},
         });
+      },
+
+      refreshCompendiumUnseenCount: () => {
+        set({ compendiumUnseenCount: readCurrentCompendium().unseenIds.length });
+      },
+
+      recordSurrenderConclusion: () => {
+        if (runConclusionRecorded) {
+          return;
+        }
+        const current = get().gameState;
+        const human =
+          current.players.human ??
+          Object.values(current.players).find((p) => p.isHuman);
+        const updated = recordRunConclusion(readCurrentCompendium(), {
+          won: false,
+          reason: 'SURRENDER',
+          turn: current.turn,
+          humanCash: human?.cash ?? 0,
+        });
+        runConclusionRecorded = true;
+        gamePersistence.saveMetaCompendium(updated);
+        gamePersistence.clearActiveRun();
+        set({ compendiumUnseenCount: updated.unseenIds.length });
       },
 
       clearError: () => set({ lastError: null }),

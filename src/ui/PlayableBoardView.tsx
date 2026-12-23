@@ -38,6 +38,7 @@ import { BoardRenderer } from '../renderer/BoardRenderer.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { useUiStore } from '../state/uiStore.ts';
+import { CompendiumModal } from './compendium/CompendiumModal.tsx';
 import { EstatesDrawer } from './drawers/EstatesDrawer.tsx';
 import { ItemsDrawer } from './drawers/ItemsDrawer.tsx';
 import { MarketDrawer } from './drawers/MarketDrawer.tsx';
@@ -65,6 +66,8 @@ export function PlayableBoardView() {
   const selectNode = useGameStore((s) => s.selectNode);
   const startNewGame = useGameStore((s) => s.startNewGame);
   const cancelRuntime = useGameStore((s) => s.cancelRuntime);
+  const compendiumUnseenCount = useGameStore((s) => s.compendiumUnseenCount);
+  const refreshCompendiumUnseenCount = useGameStore((s) => s.refreshCompendiumUnseenCount);
   const clearError = useGameStore((s) => s.clearError);
   const returnToLobby = useUiStore((s) => s.returnToLobby);
   const activeDrawer = useUiStore((s) => s.activeDrawer);
@@ -86,7 +89,7 @@ export function PlayableBoardView() {
   const [debtMapMode, setDebtMapMode] = useState(false);
   const [pendingCollapsed, setPendingCollapsed] = useState(false);
   const [weatherInfoOpen, setWeatherInfoOpen] = useState(false);
-  const [compendiumNotice, setCompendiumNotice] = useState(false);
+  const [compendiumOpen, setCompendiumOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dangerFlash, setDangerFlash] = useState(false);
   const [audioSnap, setAudioSnap] = useState<AudioSnapshot>(() =>
@@ -127,15 +130,30 @@ export function PlayableBoardView() {
   const expandPendingModal = () => {
     clearTransientUi();
     setSettingsOpen(false);
-    setCompendiumNotice(false);
+    setCompendiumOpen(false);
     setWeatherInfoOpen(false);
     setDebtMapMode(false);
     setPendingCollapsed(false);
   };
+  const openCompendium = () => {
+    collapsePendingIfExpanded();
+    clearTransientUi();
+    setSettingsOpen(false);
+    setWeatherInfoOpen(false);
+    runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
+    setCompendiumOpen(true);
+  };
+  const toggleCompendium = () => {
+    if (compendiumOpen) {
+      setCompendiumOpen(false);
+      return;
+    }
+    openCompendium();
+  };
   const openSettings = () => {
     collapsePendingIfExpanded();
     clearTransientUi();
-    setCompendiumNotice(false);
+    setCompendiumOpen(false);
     setWeatherInfoOpen(false);
     runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
     setSettingsOpen(true);
@@ -151,7 +169,7 @@ export function PlayableBoardView() {
     const current = useGameStore.getState().gameState;
     const aiPlayerIds = current.playerOrder.filter((id) => !current.players[id]?.isHuman);
     setSettingsOpen(false);
-    setCompendiumNotice(false);
+    setCompendiumOpen(false);
     clearTransientUi();
     startNewGame({
       seed: `voyage-${Date.now().toString(36)}`,
@@ -165,7 +183,7 @@ export function PlayableBoardView() {
   };
   const handleReturnToLobby = () => {
     setSettingsOpen(false);
-    setCompendiumNotice(false);
+    setCompendiumOpen(false);
     if (useGameStore.getState().gameState.phase === 'GAME_OVER') {
       gamePersistence.clearActiveRun();
     } else {
@@ -291,7 +309,7 @@ export function PlayableBoardView() {
           hasPopover: ui.activePopover !== null,
           hasDrawer: ui.activeDrawer !== null,
           hasBridgePreview: ui.bridgePreview !== null,
-          hasCompendiumNotice: compendiumNotice,
+          hasCompendiumNotice: compendiumOpen,
           isSettingsOpen: settingsOpen,
           pendingKind: showHumanPending && !pendingCollapsed ? (pending?.kind ?? null) : null,
         });
@@ -309,7 +327,7 @@ export function PlayableBoardView() {
             ui.setBridgePreview(null);
             break;
           case 'CLOSE_COMPENDIUM_NOTICE':
-            setCompendiumNotice(false);
+            setCompendiumOpen(false);
             break;
           case 'CLOSE_SETTINGS':
             setSettingsOpen(false);
@@ -328,6 +346,7 @@ export function PlayableBoardView() {
         const ui = useUiStore.getState();
         if (
           !settingsOpen &&
+          !compendiumOpen &&
           isHumanTurn &&
           !isPlaybackBusy &&
           !pending &&
@@ -347,7 +366,7 @@ export function PlayableBoardView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [clearTransientUi, compendiumNotice, debtMapMode, dispatch, gameState.activePlayerId, gameState.phase, isHumanTurn, isPlaybackBusy, pending, pendingCollapsed, setDebtDisposalFocusedNode, settingsOpen, showHumanPending, weatherInfoOpen]);
+  }, [clearTransientUi, compendiumOpen, debtMapMode, dispatch, gameState.activePlayerId, gameState.phase, isHumanTurn, isPlaybackBusy, pending, pendingCollapsed, setDebtDisposalFocusedNode, settingsOpen, showHumanPending, weatherInfoOpen]);
 
   const debtKey =
     pending?.kind === 'DEBT_LIQUIDATION' ? `${pending.playerId}:${pending.amountDue}` : '';
@@ -552,7 +571,7 @@ export function PlayableBoardView() {
       !isPlaybackBusy &&
       !pending &&
       (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION')) ||
-      (showHumanPending && isCollapsiblePending && pendingCollapsed && !settingsOpen) ||
+      (showHumanPending && isCollapsiblePending && pendingCollapsed && !settingsOpen && !compendiumOpen) ||
       gameState.phase === 'GAME_OVER');
 
   const renderPrimaryCenterSlot = () => {
@@ -892,6 +911,29 @@ export function PlayableBoardView() {
               </span>
             </button>
 
+            {/* 收藏图鉴入口（S15） */}
+            <button
+              type="button"
+              aria-expanded={compendiumOpen}
+              aria-label={compendiumUnseenCount > 0 ? '打开收藏图鉴（有新收录条目）' : '打开收藏图鉴'}
+              onClick={toggleCompendium}
+              className={`atlas-focus-ring relative inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-caption font-medium transition-colors md:h-9 md:px-2.5 ${
+                compendiumOpen
+                  ? 'bg-primary/25 text-ink-primary'
+                  : 'text-ink-primary hover:bg-surface-cloud/80'
+              }`}
+            >
+              <AtlasIcon id="badge_vault" size={14} />
+              <span className="hidden sm:inline">图鉴</span>
+              {compendiumUnseenCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  title="有新收录条目"
+                  className="h-1.5 w-1.5 rounded-full bg-danger"
+                />
+              )}
+            </button>
+
             {/* 系统设置（含画布主题、BGM/SFX 与全局静音；静音时附极小提示红点） */}
             <button
               type="button"
@@ -1017,25 +1059,6 @@ export function PlayableBoardView() {
             </div>
           )}
 
-          {/* 快捷图鉴预告轻提示 */}
-          {compendiumNotice && (
-            <div
-              role="status"
-              className="pointer-events-auto z-30 inline-flex items-center gap-2 rounded-full border border-primary bg-surface-cloud/98 py-1 pr-1.5 pl-3.5 text-caption text-ink-primary shadow-(--shadow-hud)"
-            >
-              <AtlasIcon id="relic_junction_compass" size={14} />
-              <span>航海收藏图鉴与生涯战绩将在下一阶段开放。</span>
-              <button
-                type="button"
-                aria-label="关闭图鉴提示"
-                onClick={() => setCompendiumNotice(false)}
-                className="atlas-focus-ring flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-secondary hover:bg-surface-parchment-alt hover:text-ink-primary"
-              >
-                ×
-              </button>
-            </div>
-          )}
-
           {/* 错误提示 Toast */}
           {lastError && (
             <div
@@ -1062,10 +1085,17 @@ export function PlayableBoardView() {
         onFitAll={() => rendererRef.current?.fitAll(true)}
         onZoomIn={() => rendererRef.current?.zoomBy(1.25)}
         onZoomOut={() => rendererRef.current?.zoomBy(0.8)}
-        onOpenCompendium={() => {
-          collapsePendingIfExpanded();
-          setCompendiumNotice(true);
-        }}
+        onOpenCompendium={openCompendium}
+        hasUnseenCompendium={compendiumUnseenCount > 0}
+      />
+
+      {/* S15 局内/局外统一收藏图鉴与生涯战绩弹窗（单层互斥，不中断回合状态） */}
+      <CompendiumModal
+        isOpen={compendiumOpen}
+        onClose={() => setCompendiumOpen(false)}
+        balance={config.balance}
+        handleEscapeKey={false}
+        onRecordUpdated={() => refreshCompendiumUnseenCount()}
       />
 
       {/* 顶层浮层（独立于顶栏容器，z-40 完整盖在右侧镜头条之上绝不被遮挡） */}

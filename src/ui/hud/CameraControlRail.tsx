@@ -8,6 +8,7 @@ interface CameraControlRailProps {
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
   readonly onOpenCompendium?: () => void;
+  readonly hasUnseenCompendium?: boolean;
 }
 
 /**
@@ -21,6 +22,7 @@ export function CameraControlRail({
   onZoomIn,
   onZoomOut,
   onOpenCompendium,
+  hasUnseenCompendium = false,
 }: CameraControlRailProps) {
   const cameraUi = useUiStore((s) => s.cameraUi);
   const [mobileExpanded, setMobileExpanded] = useState(false);
@@ -82,11 +84,17 @@ export function CameraControlRail({
           onOpenCompendium?.();
           if (collapseAfterTap) setMobileExpanded(false);
         }}
-        aria-label="航海收藏图鉴"
-        className="atlas-focus-ring flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-md border border-border-hairline bg-surface-parchment text-ink-primary transition-colors hover:bg-surface-parchment-alt"
+        aria-label={hasUnseenCompendium ? '航海收藏图鉴（有新收录条目）' : '航海收藏图鉴'}
+        className="atlas-focus-ring relative flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-md border border-border-hairline bg-surface-parchment text-ink-primary transition-colors hover:bg-surface-parchment-alt"
       >
         <AtlasIcon id="relic_junction_compass" size={18} />
         <span className="text-[10px] leading-none">图鉴</span>
+        {hasUnseenCompendium && (
+          <span
+            aria-hidden="true"
+            className="absolute top-1 right-1 h-2 w-2 rounded-full bg-danger"
+          />
+        )}
       </button>
     </>
   );

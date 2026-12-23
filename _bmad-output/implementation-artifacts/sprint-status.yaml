@@ -75,7 +75,7 @@ development_status:
   epic-4: in-progress
   4-1-three-key-persistence-zod-autosave: done  # 本地三键隔离持久化引擎、Zod 校验迁移与中断态零丢档自动存读档
   4-2-parchment-lobby-custom-new-game: done  # 羊皮纸航海日志开局大厅与全项自定义新局配置（S01）
-  4-3-compendium-career-stats-modal: backlog  # 局内/局外统一收藏图鉴与四大生涯最高纪录（S15）
+  4-3-compendium-career-stats-modal: review  # 局内/局外统一收藏图鉴与四大生涯最高纪录（S15）
   4-4-system-settings-surrender-onboarding-hints: backlog  # 系统菜单设置、主动认输战绩闭环与前 3 回合非侵入式新手轻引导（S16 / S17 / Toast）
   epic-4-retrospective: optional
 
