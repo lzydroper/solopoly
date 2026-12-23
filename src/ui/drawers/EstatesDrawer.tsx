@@ -9,11 +9,8 @@ import {
   VAULT_LEVEL_NAMES,
 } from '../../config/entities.ts';
 import {
-  calculateMortgageValue,
   calculateNodeToll,
   calculateNodeYield,
-  calculateRedeemCost,
-  calculateUpgradeCost,
   countAdjacentSameOwner,
 } from '../../engine/economy.ts';
 import { previewPlayerHarborSettlement } from '../../engine/settlement.ts';
@@ -25,12 +22,12 @@ import { DrawerShell } from './DrawerShell.tsx';
 
 interface EstatesDrawerProps {
   readonly onFocusNode: (nodeId: NodeId) => void;
+  readonly onEnterSellMode: () => void;
 }
 
-export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
+export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerProps) {
   const config = useGameStore((state) => state.config);
   const gameState = useGameStore((state) => state.gameState);
-  const dispatch = useGameStore((state) => state.dispatchCommand);
   const selectNode = useGameStore((state) => state.selectNode);
   const closeDrawer = useUiStore((state) => state.closeDrawer);
 
@@ -53,10 +50,6 @@ export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
         const yieldInfo = calculateNodeYield(gameState, meta.id, config);
         const tollInfo = calculateNodeToll(gameState, meta.id, null, config);
         const synergy = countAdjacentSameOwner(gameState, meta.id, config);
-        const mortgageVal = calculateMortgageValue(def.basePrice, rt.level, config);
-        const redeemCost = calculateRedeemCost(def.basePrice, rt.level, config);
-        const upgradeCost =
-          rt.level < 4 ? calculateUpgradeCost(def.basePrice, rt.level, human, config) : null;
         return {
           meta,
           rt,
@@ -64,9 +57,6 @@ export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
           yieldInfo,
           tollInfo,
           synergy,
-          mortgageVal,
-          redeemCost,
-          upgradeCost,
           sortValue: def.basePrice * Math.max(1, rt.level) + yieldInfo.gold,
         };
       })
@@ -85,8 +75,6 @@ export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
   }, [config, gameState, human, islandFilter]);
 
   if (!human) return null;
-
-  const blueprintCount = human.items.filter((id) => id === 'evolution_blueprint').length;
 
   const vaultSummary = useMemo(() => {
     const tiers = config.balance.vaultTiers;
@@ -119,14 +107,6 @@ export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
     <DrawerShell
       ariaLabel={APP_COPY.estatesDrawerTitle}
       title={APP_COPY.estatesDrawerTitle}
-      badges={
-        blueprintCount > 0 ? (
-          <span className="font-numeric-badge inline-flex items-center gap-1 rounded-full border border-border-bronze bg-surface-cloud px-2.5 py-0.5 text-caption text-primary-deep">
-            <AtlasIcon id="item_evolution_blueprint" size={13} />
-            远程敕建卷 ×{blueprintCount}
-          </span>
-        ) : undefined
-      }
       onClose={closeDrawer}
     >
       {/* 宝库阶位 & 回港清算预估紧凑横幅卡 */}
@@ -199,35 +179,46 @@ export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
         </div>
       </section>
 
-      {/* 岛屿筛选条（固定默认智能排序：未抵押优先 → 等级降序 → 价值降序） */}
-      <div className="atlas-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-        <button
-          type="button"
-          onClick={() => setIslandFilter('all')}
-          aria-pressed={islandFilter === 'all'}
-          className={`atlas-focus-ring shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3 py-1.5 text-caption font-medium transition-colors ${
-            islandFilter === 'all'
-              ? 'border-border-bronze bg-primary text-ink-primary'
-              : 'border-border-hairline bg-surface-cloud text-ink-secondary hover:bg-surface-parchment-alt'
-          }`}
-        >
-          全部
-        </button>
-        {(Object.keys(ISLAND_DEFINITIONS) as IslandId[]).map((islandId) => (
+      {/* 岛屿筛选条 + 右侧「出售」入口（直入地图高亮抵押/抛售/赎回界面） */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="atlas-scrollbar flex min-w-0 flex-1 flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:pb-0">
           <button
-            key={islandId}
             type="button"
-            onClick={() => setIslandFilter(islandId)}
-            aria-pressed={islandFilter === islandId}
+            onClick={() => setIslandFilter('all')}
+            aria-pressed={islandFilter === 'all'}
             className={`atlas-focus-ring shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3 py-1.5 text-caption font-medium transition-colors ${
-              islandFilter === islandId
+              islandFilter === 'all'
                 ? 'border-border-bronze bg-primary text-ink-primary'
                 : 'border-border-hairline bg-surface-cloud text-ink-secondary hover:bg-surface-parchment-alt'
             }`}
           >
-            {ISLAND_DEFINITIONS[islandId].name.slice(0, 4)}
+            全部
           </button>
-        ))}
+          {(Object.keys(ISLAND_DEFINITIONS) as IslandId[]).map((islandId) => (
+            <button
+              key={islandId}
+              type="button"
+              onClick={() => setIslandFilter(islandId)}
+              aria-pressed={islandFilter === islandId}
+              className={`atlas-focus-ring shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3 py-1.5 text-caption font-medium transition-colors ${
+                islandFilter === islandId
+                  ? 'border-border-bronze bg-primary text-ink-primary'
+                  : 'border-border-hairline bg-surface-cloud text-ink-secondary hover:bg-surface-parchment-alt'
+              }`}
+            >
+              {ISLAND_DEFINITIONS[islandId].name.slice(0, 4)}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          disabled={!canAct || totalOwnedCount === 0}
+          onClick={onEnterSellMode}
+          className="atlas-focus-ring h-9 shrink-0 cursor-pointer rounded-lg border border-danger/65 bg-danger-soft px-3.5 text-caption font-semibold text-danger transition-colors enabled:hover:bg-danger enabled:hover:text-ink-inverse disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/60 disabled:text-ink-muted"
+        >
+          出售
+        </button>
       </div>
 
       {totalOwnedCount === 0 ? (
@@ -240,154 +231,83 @@ export function EstatesDrawer({ onFocusNode }: EstatesDrawerProps) {
           <button
             type="button"
             onClick={() => setIslandFilter('all')}
-            className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-4 text-caption text-ink-primary hover:bg-surface-parchment-alt"
+            className="atlas-focus-ring min-h-[40px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-4 text-caption text-ink-primary hover:bg-surface-parchment-alt"
           >
             查看全部岛屿
           </button>
         </div>
       ) : (
-        <div className="mt-3 flex flex-col gap-2">
+        /* 紧凑 3 列领地速览小卡片：点击自动收起抽屉、镜头定位该地皮并呼出完整地皮信息卡 */
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
           {ownedNodes.map((item) => {
-            const { meta, rt, def, yieldInfo, tollInfo, synergy, mortgageVal, redeemCost, upgradeCost } =
-              item;
-            const evolutionLabel =
-              rt.evolution === 'fortress'
-                ? '虹吸收税要塞'
-                : rt.evolution === 'wonder'
-                  ? '永动囤积奇观'
-                  : '';
-
-            const shortages: string[] = [];
-            if (upgradeCost) {
-              if (human.cash < upgradeCost.gold) {
-                shortages.push(`缺 ${upgradeCost.gold - human.cash} 金`);
-              }
-              if (human.timber < upgradeCost.timber) {
-                shortages.push(`缺 ${upgradeCost.timber - human.timber} 木`);
-              }
-              if (human.crystal < upgradeCost.crystal) {
-                shortages.push(`缺 ${upgradeCost.crystal - human.crystal} 晶`);
-              }
-            }
-
-            const canBlueprintUpgrade =
-              canAct &&
-              !rt.mortgaged &&
-              rt.level < 4 &&
-              blueprintCount > 0 &&
-              upgradeCost !== null &&
-              shortages.length === 0;
+            const { meta, rt, yieldInfo, tollInfo, synergy } = item;
+            const yieldParts = [
+              yieldInfo.gold > 0 ? `${yieldInfo.gold}金` : '',
+              yieldInfo.timber > 0 ? `${yieldInfo.timber}木` : '',
+              yieldInfo.crystal > 0 ? `${yieldInfo.crystal}晶` : '',
+            ].filter(Boolean);
+            const evolutionShort =
+              rt.evolution === 'fortress' ? '要塞' : rt.evolution === 'wonder' ? '奇观' : '';
 
             return (
-              <div
+              <button
                 key={meta.id}
-                className="flex flex-col gap-2 rounded-lg border border-border-hairline bg-surface-cloud p-3 sm:flex-row sm:items-center sm:justify-between"
+                type="button"
+                onClick={() => {
+                  closeDrawer();
+                  selectNode(meta.id);
+                  onFocusNode(meta.id);
+                }}
+                className={`atlas-focus-ring group flex cursor-pointer flex-col gap-1.5 rounded-xl border p-2.5 text-left transition-colors ${
+                  rt.mortgaged
+                    ? 'border-crystal/55 bg-crystal-soft/35 hover:border-crystal hover:bg-crystal-soft/55'
+                    : 'border-border-hairline bg-surface-cloud hover:border-border-bronze hover:bg-surface-parchment-alt'
+                }`}
               >
-                <div className="min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selectNode(meta.id);
-                      onFocusNode(meta.id);
-                    }}
-                    className="atlas-focus-ring inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-left text-title text-ink-primary underline-offset-2 hover:underline"
-                  >
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <AtlasIcon
                       id={getBuildingIconId(rt.level, rt.evolution) ?? getTerrainIconId(rt.terrain)}
-                      size={20}
+                      size={18}
                     />
-                    <span>
-                      {meta.name} · Lv.{rt.level}
-                      {evolutionLabel ? `（${evolutionLabel}）` : ''}
-                      {rt.mortgaged ? ' [已抵押]' : ''}
+                    <span className="truncate text-label font-semibold text-ink-primary group-hover:text-primary-deep">
+                      {meta.name}
                     </span>
-                    {rt.mortgaged && <AtlasIcon id="badge_mortgage" size={16} />}
-                  </button>
-                  <p className="mt-0.5 text-caption text-ink-secondary">
-                    {ISLAND_DEFINITIONS[meta.islandId].name} · {def.name} · 连携{' '}
-                    <span className="font-numeric-badge">{synergy}</span> · 基准产{' '}
-                    <span className="font-numeric-badge">
-                      {yieldInfo.gold}金/{yieldInfo.timber}木/{yieldInfo.crystal}晶
-                    </span>{' '}
-                    · 过路费 <span className="font-numeric-badge">{tollInfo.total}</span>
-                  </p>
-                  {rt.level < 4 && !rt.mortgaged && upgradeCost && (
-                    <p className="mt-0.5 text-caption text-ink-secondary">
-                      {rt.level === 3 ? 'Lv.4 进化' : `升 Lv.${rt.level + 1}`}：
-                      <span className="font-numeric-badge">
-                        {upgradeCost.gold}金 + {upgradeCost.timber}木 + {upgradeCost.crystal}晶
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {rt.mortgaged ? (
+                      <span className="rounded bg-crystal-soft px-1.5 py-0.5 text-[10px] font-semibold text-crystal">
+                        已抵押
                       </span>
-                      {shortages.length > 0 && (
-                        <span className="font-numeric-badge ml-2 text-danger">
-                          （{shortages.join(' / ')}）
-                        </span>
-                      )}
-                    </p>
-                  )}
+                    ) : evolutionShort ? (
+                      <span className="rounded bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary-deep">
+                        {evolutionShort}
+                      </span>
+                    ) : null}
+                    <span className="font-numeric-badge rounded bg-surface-parchment px-1.5 py-0.5 text-[11px] font-semibold text-ink-primary">
+                      Lv.{rt.level}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  {!rt.mortgaged && rt.level < 4 && (
-                    blueprintCount > 0 ? (
-                      <button
-                        type="button"
-                        disabled={!canBlueprintUpgrade}
-                        onClick={() => {
-                          if (rt.level === 3) {
-                            closeDrawer();
-                          }
-                          dispatch({
-                            type: 'USE_ITEM',
-                            actorId: 'human',
-                            itemId: 'evolution_blueprint',
-                            targetNodeId: meta.id,
-                          });
-                        }}
-                        className="atlas-focus-ring inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-md border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted"
-                      >
-                        <AtlasIcon id="item_evolution_blueprint" size={14} />
-                        <span>{rt.level === 3 ? '敕建进化 Lv.4' : `敕建升 Lv.${rt.level + 1}`}</span>
-                      </button>
+                <div className="font-numeric-badge flex items-center justify-between gap-2 text-[11px] text-ink-secondary">
+                  <span className="truncate">
+                    {rt.mortgaged ? (
+                      <span className="text-crystal">已抵押 · 停收</span>
                     ) : (
-                      <span className="inline-flex min-h-[44px] items-center rounded-md border border-border-hairline bg-surface-parchment/70 px-2.5 text-[11px] text-ink-muted">
-                        亲身巡视或用敕建卷升级
-                      </span>
-                    )
-                  )}
-
-                  {!rt.mortgaged ? (
-                    <button
-                      type="button"
-                      disabled={!canAct}
-                      onClick={() =>
-                        dispatch({
-                          type: 'MORTGAGE_PROPERTY',
-                          actorId: 'human',
-                          nodeId: meta.id,
-                        })
-                      }
-                      className="atlas-focus-ring font-numeric-badge min-h-[44px] cursor-pointer rounded-md border border-border-hairline bg-surface-parchment px-3 text-caption text-ink-secondary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      抵押 +{mortgageVal}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!canAct || human.cash < redeemCost}
-                      onClick={() =>
-                        dispatch({
-                          type: 'REDEEM_PROPERTY',
-                          actorId: 'human',
-                          nodeId: meta.id,
-                        })
-                      }
-                      className="atlas-focus-ring font-numeric-badge min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-3 text-caption text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      赎回 -{redeemCost}
-                    </button>
-                  )}
+                      <>
+                        过路 <strong className="text-ink-primary">{tollInfo.total}</strong>
+                        {synergy > 0 && (
+                          <span className="ml-1 text-primary-deep">· 连×{synergy}</span>
+                        )}
+                      </>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-primary-deep">
+                    {rt.mortgaged ? '无产' : yieldParts.join(' ') || '无产'}
+                  </span>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

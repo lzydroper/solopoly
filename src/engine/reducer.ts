@@ -1049,13 +1049,14 @@ export function executeCommand(
     }
 
     case 'SELL_PROPERTY': {
-      const pending = state.pendingInteraction;
-      if (
-        state.phase !== 'LANDING_SETTLEMENT' ||
-        !pending ||
-        pending.kind !== 'DEBT_LIQUIDATION' ||
-        pending.playerId !== command.actorId
-      ) {
+      const isDebtMode =
+        state.phase === 'LANDING_SETTLEMENT' &&
+        state.pendingInteraction?.kind === 'DEBT_LIQUIDATION' &&
+        state.pendingInteraction.playerId === command.actorId;
+      const isNormalActionPhase =
+        (state.phase === 'PRE_ROLL_ACTION' || state.phase === 'POST_ROLL_ACTION') &&
+        state.pendingInteraction === null;
+      if (!isNormalActionPhase && !isDebtMode) {
         return fail('INVALID_PHASE');
       }
       const node = nextState.nodes[command.nodeId];

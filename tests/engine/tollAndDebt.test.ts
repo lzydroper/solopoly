@@ -217,6 +217,22 @@ describe('Story 1.5 additive toll, hostile buyout, tax, suspendable debt & bankr
     if (!isOk(redeemRes)) return;
     expect(redeemRes.value.nextState.nodes.harbor_02?.mortgaged).toBe(false);
 
+    // Active SELL_PROPERTY during normal PRE_ROLL_ACTION immediately liquidates land and returns it to unowned
+    const expectedSellVal = calculatePropertySellValue(280, 2, false, config);
+    const cashBeforeSell = redeemRes.value.nextState.players.human!.cash;
+    const sellNormalRes = executeCommand(
+      redeemRes.value.nextState,
+      { type: 'SELL_PROPERTY', actorId: 'human', clientSeq: 3, nodeId: 'harbor_02' },
+      config,
+    );
+    expect(isOk(sellNormalRes)).toBe(true);
+    if (!isOk(sellNormalRes)) return;
+    expect(sellNormalRes.value.nextState.nodes.harbor_02?.ownerId).toBeNull();
+    expect(sellNormalRes.value.nextState.nodes.harbor_02?.level).toBe(0);
+    expect(sellNormalRes.value.nextState.players.human?.cash).toBe(
+      cashBeforeSell + expectedSellVal,
+    );
+
     // Hazard penalty with insufficient cash suspends into DEBT_LIQUIDATION (AFTER_HAZARD)
     const hazardState: GameState = {
       ...base,

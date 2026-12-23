@@ -20,8 +20,11 @@ export interface SelectedNodeDebtActions {
   readonly sellValue: number;
   readonly canMortgage: boolean;
   readonly isMortgaged: boolean;
+  readonly redeemCost?: number;
+  readonly canRedeem?: boolean;
   readonly onMortgage: () => void;
   readonly onSell: () => void;
+  readonly onRedeem?: () => void;
 }
 
 interface SelectedNodeCardProps {
@@ -262,7 +265,7 @@ export function SelectedNodeCard({
           </div>
         )}
 
-        {/* 地图抵债模式复用：在完整介绍下方直接提供即时抵押 / 长按永久抛售按钮 */}
+        {/* 地图处置模式复用（负债赎身 & 领地出售）：在完整介绍下方直接提供即时抵押 / 赎回 / 长按永久抛售按钮 */}
         {debtActions && (
           <div className="mt-3 flex items-center gap-2 border-t border-border-hairline/80 pt-3">
             {debtActions.canMortgage && (
@@ -273,6 +276,17 @@ export function SelectedNodeCard({
               >
                 <span>抵押</span>
                 <span className="font-numeric-badge">+{debtActions.mortgageValue}</span>
+              </button>
+            )}
+            {debtActions.isMortgaged && debtActions.onRedeem && debtActions.redeemCost !== undefined && (
+              <button
+                type="button"
+                disabled={!debtActions.canRedeem}
+                onClick={debtActions.onRedeem}
+                className="atlas-focus-ring flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border-bronze bg-surface-cloud px-3 text-label font-semibold text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <span>赎回</span>
+                <span className="font-numeric-badge">-{debtActions.redeemCost}</span>
               </button>
             )}
             {debtActions.sellValue > 0 && (

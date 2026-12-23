@@ -24,6 +24,7 @@ import {
   calculateBuyPrice,
   calculateMortgageValue,
   calculatePropertySellValue,
+  calculateRedeemCost,
   calculateUpgradeCost,
   countAdjacentSameOwner,
   FORTRESS_YIELD_MULTIPLIER,
@@ -87,6 +88,7 @@ export function PlayableBoardView() {
   const activeToast = toastQueue[0] ?? null;
 
   const [debtMapMode, setDebtMapMode] = useState(false);
+  const [estateMapMode, setEstateMapMode] = useState(false);
   const [pendingCollapsed, setPendingCollapsed] = useState(false);
   const [weatherInfoOpen, setWeatherInfoOpen] = useState(false);
   const [compendiumOpen, setCompendiumOpen] = useState(false);
@@ -303,6 +305,14 @@ export function PlayableBoardView() {
           }
           return;
         }
+        if (estateMapMode) {
+          if (useUiStore.getState().debtDisposalOverlay?.focusedNodeId) {
+            setDebtDisposalFocusedNode(null);
+          } else {
+            setEstateMapMode(false);
+          }
+          return;
+        }
         const ui = useUiStore.getState();
         const action = resolveEscapeAction({
           hasTargeting: ui.targetingState !== null,
@@ -347,6 +357,7 @@ export function PlayableBoardView() {
         if (
           !settingsOpen &&
           !compendiumOpen &&
+          !estateMapMode &&
           isHumanTurn &&
           !isPlaybackBusy &&
           !pending &&
@@ -366,7 +377,7 @@ export function PlayableBoardView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [clearTransientUi, compendiumOpen, debtMapMode, dispatch, gameState.activePlayerId, gameState.phase, isHumanTurn, isPlaybackBusy, pending, pendingCollapsed, setDebtDisposalFocusedNode, settingsOpen, showHumanPending, weatherInfoOpen]);
+  }, [clearTransientUi, compendiumOpen, debtMapMode, dispatch, estateMapMode, gameState.activePlayerId, gameState.phase, isHumanTurn, isPlaybackBusy, pending, pendingCollapsed, setDebtDisposalFocusedNode, settingsOpen, showHumanPending, weatherInfoOpen]);
 
   const debtKey =
     pending?.kind === 'DEBT_LIQUIDATION' ? `${pending.playerId}:${pending.amountDue}` : '';
@@ -386,11 +397,18 @@ export function PlayableBoardView() {
 
   useEffect(() => {
     if (!humanCanUseMarket) {
+      setEstateMapMode(false);
       const ui = useUiStore.getState();
       if (ui.activeDrawer !== null) ui.closeDrawer();
       if (ui.targetingState !== null) ui.exitTargeting();
     }
   }, [humanCanUseMarket]);
+
+  useEffect(() => {
+    if (estateMapMode && (activeDrawer !== null || activePopover !== null || settingsOpen || compendiumOpen)) {
+      setEstateMapMode(false);
+    }
+  }, [activeDrawer, activePopover, compendiumOpen, estateMapMode, settingsOpen]);
 
   useEffect(() => {
     if (pendingInstanceKey) {
@@ -431,10 +449,25 @@ export function PlayableBoardView() {
     }
   }, [debtKey]);
 
+  const humanOwnedEstateCount = useMemo(
+    () =>
+      Object.values(gameState.nodes).filter(
+        (n) => n.ownerId === 'human' && isBuyableTerrain(n.terrain),
+      ).length,
+    [gameState.nodes],
+  );
+
   useEffect(() => {
-    const isActiveMapDisposal =
+    if (estateMapMode && humanOwnedEstateCount === 0) {
+      setEstateMapMode(false);
+    }
+  }, [estateMapMode, humanOwnedEstateCount]);
+
+  useEffect(() => {
+    const isActiveDebtDisposal =
       debtMapMode && isCollapsiblePending && pending?.kind === 'DEBT_LIQUIDATION';
-    if (!isActiveMapDisposal) {
+    const isActiveEstateDisposal = estateMapMode && humanCanUseMarket && humanOwnedEstateCount > 0;
+    if (!isActiveDebtDisposal && !isActiveEstateDisposal) {
       if (useUiStore.getState().debtDisposalOverlay !== null) {
         setDebtDisposalOverlay(null);
       }
@@ -448,7 +481,16 @@ export function PlayableBoardView() {
     setDebtDisposalOverlay({
       focusedNodeId: stillOwned ? prevFocused : null,
     });
-  }, [debtMapMode, gameState.nodes, isCollapsiblePending, pending?.kind, setDebtDisposalOverlay]);
+  }, [
+    debtMapMode,
+    estateMapMode,
+    gameState.nodes,
+    humanCanUseMarket,
+    humanOwnedEstateCount,
+    isCollapsiblePending,
+    pending?.kind,
+    setDebtDisposalOverlay,
+  ]);
 
   const debtPreview = useMemo(() => {
     if (pending?.kind !== 'DEBT_LIQUIDATION') return null;
@@ -564,9 +606,24 @@ export function PlayableBoardView() {
     );
   }, [debtDisposalOverlay?.focusedNodeId, debtMapMode, debtPreview]);
 
+  const focusedEstateCandidate = useMemo(() => {
+    if (!estateMapMode || !humanCanUseMarket || !debtDisposalOverlay?.focusedNodeId) return null;
+    const rt = gameState.nodes[debtDisposalOverlay.focusedNodeId];
+    if (!rt || rt.ownerId !== 'human' || !isBuyableTerrain(rt.terrain)) return null;
+    const def = TERRAIN_DEFINITIONS[rt.terrain];
+    return {
+      nodeId: rt.nodeId,
+      mortgaged: rt.mortgaged,
+      mortgageValue: rt.mortgaged ? 0 : calculateMortgageValue(def.basePrice, rt.level, config),
+      sellValue: calculatePropertySellValue(def.basePrice, rt.level, rt.mortgaged, config),
+      redeemCost: rt.mortgaged ? calculateRedeemCost(def.basePrice, rt.level, config) : 0,
+    };
+  }, [config, debtDisposalOverlay?.focusedNodeId, estateMapMode, gameState.nodes, humanCanUseMarket]);
+
   const hasFloatingPrimaryAction =
     !activeDrawer &&
     !debtMapMode &&
+    !estateMapMode &&
     ((isHumanTurn &&
       !isPlaybackBusy &&
       !pending &&
@@ -651,6 +708,35 @@ export function PlayableBoardView() {
             className="atlas-focus-ring cursor-pointer rounded-full border border-border-bronze bg-surface-cloud px-2.5 py-0.5 text-[11px] font-semibold text-ink-primary hover:bg-surface-parchment-alt"
           >
             返回面板
+          </button>
+        </div>
+      );
+    }
+
+    if (estateMapMode && humanCanUseMarket) {
+      return (
+        <div
+          role="status"
+          className="pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-danger/70 bg-surface-parchment/96 pr-1.5 pl-3 text-caption text-ink-primary shadow-(--shadow-hud)"
+        >
+          <span className="font-semibold text-danger">领地处置</span>
+          <button
+            type="button"
+            onClick={() => {
+              setEstateMapMode(false);
+              useUiStore.getState().openDrawer('estates');
+            }}
+            className="atlas-focus-ring cursor-pointer rounded-full border border-border-bronze bg-surface-cloud px-2.5 py-0.5 text-[11px] font-semibold text-ink-primary hover:bg-surface-parchment-alt"
+          >
+            返回领地
+          </button>
+          <button
+            type="button"
+            aria-label="退出地图领地处置"
+            onClick={() => setEstateMapMode(false)}
+            className="atlas-focus-ring flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-secondary hover:bg-surface-cloud hover:text-ink-primary"
+          >
+            ×
           </button>
         </div>
       );
@@ -745,9 +831,9 @@ export function PlayableBoardView() {
 
       {/* 顶部双浮岛 HUD（左右独立悬浮胶囊，中央彻底敞开棋盘视野；层级高于 S12/S14 遮罩） */}
       <div className="safe-pad-top safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 top-0 z-[35] flex flex-col items-center px-2 pt-1.5 md:px-3 md:pt-2">
-        <header className="pointer-events-none flex w-full max-w-[1440px] items-center justify-between gap-2">
+        <header className="pointer-events-none flex w-full max-w-[1440px] items-center justify-between gap-2 xl:grid xl:grid-cols-[1fr_auto_1fr]">
           {/* 左浮岛：金币目标 + 建材/秘晶 + 可点击区域印章胶囊（图标 x/5） */}
-          <div className="hud-top-landscape-compact pointer-events-auto flex h-11 min-w-0 items-center gap-2 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-2.5 shadow-(--shadow-hud) md:h-12 md:gap-2.5 md:px-3.5">
+          <div className="hud-top-landscape-compact pointer-events-auto flex h-11 min-w-0 items-center gap-2 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-2.5 shadow-(--shadow-hud) md:h-12 md:gap-2.5 md:px-3.5 xl:justify-self-start">
             {/* 金币 + 桌面目标进度条 */}
             <div className="flex shrink-0 items-center gap-1.5" aria-label="当前净现金">
               <AtlasIcon id="badge_gold" size={16} />
@@ -820,13 +906,13 @@ export function PlayableBoardView() {
             </button>
           </div>
 
-          {/* 宽屏中央开放天窗：平时完全透明；岔路剩步 / 选目标 / 抵债返回 / AI行动时按需显示轻量胶囊 */}
-          <div className="pointer-events-none hidden min-w-0 flex-1 items-center justify-center px-2 xl:flex">
+          {/* 宽屏中央开放天窗：三列等权网格严格锁定视口 50% 正中心，不受左右浮岛宽度变化影响 */}
+          <div className="pointer-events-none hidden items-center justify-center justify-self-center px-2 xl:flex">
             {primaryCenterSlot}
           </div>
 
           {/* 右浮岛：变长项（局势）置最左，定宽项（R回合/天气/战况/设置）右锚定不抖动 */}
-          <div className="hud-top-landscape-compact pointer-events-auto flex h-11 shrink-0 items-center gap-1 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-2 shadow-(--shadow-hud) md:h-12 md:gap-1.5 md:px-3">
+          <div className="hud-top-landscape-compact pointer-events-auto flex h-11 shrink-0 items-center gap-1 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-2 shadow-(--shadow-hud) md:h-12 md:gap-1.5 md:px-3 xl:justify-self-end">
             {/* 局势排名入口（放在右侧岛最左端：名字与金额长度变化仅向左伸缩，不推挤 Rx 与天气） */}
             {leaderSummary && (
               <>
@@ -909,29 +995,6 @@ export function PlayableBoardView() {
               <span className="font-numeric-badge min-w-[22px] rounded-full bg-surface-cloud/90 px-1.5 py-0.5 text-center text-[10px] text-primary-deep">
                 {battleLogs.length}
               </span>
-            </button>
-
-            {/* 收藏图鉴入口（S15） */}
-            <button
-              type="button"
-              aria-expanded={compendiumOpen}
-              aria-label={compendiumUnseenCount > 0 ? '打开收藏图鉴（有新收录条目）' : '打开收藏图鉴'}
-              onClick={toggleCompendium}
-              className={`atlas-focus-ring relative inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-caption font-medium transition-colors md:h-9 md:px-2.5 ${
-                compendiumOpen
-                  ? 'bg-primary/25 text-ink-primary'
-                  : 'text-ink-primary hover:bg-surface-cloud/80'
-              }`}
-            >
-              <AtlasIcon id="badge_vault" size={14} />
-              <span className="hidden sm:inline">图鉴</span>
-              {compendiumUnseenCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  title="有新收录条目"
-                  className="h-1.5 w-1.5 rounded-full bg-danger"
-                />
-              )}
             </button>
 
             {/* 系统设置（含画布主题、BGM/SFX 与全局静音；静音时附极小提示红点） */}
@@ -1085,7 +1148,7 @@ export function PlayableBoardView() {
         onFitAll={() => rendererRef.current?.fitAll(true)}
         onZoomIn={() => rendererRef.current?.zoomBy(1.25)}
         onZoomOut={() => rendererRef.current?.zoomBy(0.8)}
-        onOpenCompendium={openCompendium}
+        onOpenCompendium={toggleCompendium}
         hasUnseenCompendium={compendiumUnseenCount > 0}
       />
 
@@ -1117,7 +1180,7 @@ export function PlayableBoardView() {
         />
       )}
 
-      {/* 底部居中详细地块信息介绍卡（普通浏览与地图抵债复用同一张详情卡，抵债时仅追加即时抵押/抛售按钮） */}
+      {/* 底部居中详细地块信息介绍卡（普通浏览、地图抵债、地图领地出售完全复用同一张详情卡） */}
       {debtMapMode &&
       isCollapsiblePending &&
       pending?.kind === 'DEBT_LIQUIDATION' &&
@@ -1148,9 +1211,49 @@ export function PlayableBoardView() {
             },
           }}
         />
+      ) : estateMapMode && humanCanUseMarket && focusedEstateCandidate ? (
+        <SelectedNodeCard
+          elevated={false}
+          overrideNodeId={focusedEstateCandidate.nodeId}
+          onCloseOverride={() => setDebtDisposalFocusedNode(null)}
+          debtActions={{
+            mortgageValue: focusedEstateCandidate.mortgageValue,
+            sellValue: focusedEstateCandidate.sellValue,
+            canMortgage:
+              !focusedEstateCandidate.mortgaged && focusedEstateCandidate.mortgageValue > 0,
+            isMortgaged: focusedEstateCandidate.mortgaged,
+            redeemCost: focusedEstateCandidate.redeemCost,
+            canRedeem:
+              focusedEstateCandidate.mortgaged &&
+              (human?.cash ?? 0) >= focusedEstateCandidate.redeemCost,
+            onMortgage: () => {
+              dispatch({
+                type: 'MORTGAGE_PROPERTY',
+                actorId: gameState.activePlayerId,
+                nodeId: focusedEstateCandidate.nodeId,
+              });
+            },
+            onRedeem: () => {
+              dispatch({
+                type: 'REDEEM_PROPERTY',
+                actorId: gameState.activePlayerId,
+                nodeId: focusedEstateCandidate.nodeId,
+              });
+            },
+            onSell: () => {
+              dispatch({
+                type: 'SELL_PROPERTY',
+                actorId: gameState.activePlayerId,
+                nodeId: focusedEstateCandidate.nodeId,
+              });
+              setDebtDisposalFocusedNode(null);
+            },
+          }}
+        />
       ) : (
         !activeDrawer &&
         !debtMapMode &&
+        !estateMapMode &&
         (!showHumanPending || pending?.kind === 'JUNCTION_CHOICE' || pendingCollapsed) && (
           <SelectedNodeCard elevated={hasFloatingPrimaryAction} />
         )
@@ -1301,7 +1404,14 @@ export function PlayableBoardView() {
       {activeDrawer === 'items' && humanCanUseMarket && <ItemsDrawer />}
       {activeDrawer === 'market' && humanCanUseMarket && <MarketDrawer />}
       {activeDrawer === 'estates' && humanCanUseMarket && (
-        <EstatesDrawer onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, 1.15)} />
+        <EstatesDrawer
+          onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, 1.15)}
+          onEnterSellMode={() => {
+            useUiStore.getState().closeDrawer();
+            selectNode(null);
+            setEstateMapMode(true);
+          }}
+        />
       )}
       {activeDrawer === 'talents' && humanCanUseMarket && <TalentsDrawer />}
 

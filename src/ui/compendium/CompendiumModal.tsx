@@ -183,7 +183,7 @@ export function CompendiumModal({
         }
       }}
     >
-      <div className="relative flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-2 border-border-bronze bg-surface-parchment shadow-(--shadow-modal)">
+      <div className="relative flex h-[min(680px,88dvh)] max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-2 border-border-bronze bg-surface-parchment shadow-(--shadow-modal)">
         {/* 精装航海日志四角极轻黄铜角饰（< 12px） */}
         <span
           aria-hidden="true"
@@ -562,7 +562,7 @@ export function CompendiumModal({
           )}
 
           {activeTab === 'career' && (
-            <div className="space-y-4">
+            <div className="flex min-h-full flex-col justify-between gap-4">
               {!hasAnyCareerRecord ? (
                 <div className="rounded-xl border border-border-bronze/75 bg-surface-cloud p-6 text-center">
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-border-bronze/60 bg-surface-parchment">
