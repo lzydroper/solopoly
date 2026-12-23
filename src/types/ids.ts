@@ -14,6 +14,7 @@ export const ITEM_IDS = Object.freeze([
   'harvest_surge',
   'buyout_coupon',
   'rps_robot',
+  'evolution_blueprint',
 ] as const);
 
 export const MYSTERY_EVENT_IDS = Object.freeze([

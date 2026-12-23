@@ -3,6 +3,7 @@ import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
 import { STORAGE_KEYS } from '../../src/config/constants.ts';
 import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
 import { createInitialGameState, type GameConfig } from '../../src/engine/state.ts';
+import { useUiStore } from '../../src/state/uiStore.ts';
 import { createPersistenceManager, type StorageLike } from '../../src/storage/persistence.ts';
 import {
   buildNewGameOptions,
@@ -53,6 +54,10 @@ describe('Story 4.2 — S01 开局航海日志大厅数据模型与续玩卡决�
     expect(normalizeHumanName('   ')).toBe('领主');
     expect(normalizeHumanName('  云海   船长  ')).toBe('云海 船长');
     expect(normalizeHumanName('这是一个非常非常长的浮空领主称号测试')).toHaveLength(12);
+    // 代理对字符按 Unicode 码点安全截断，不产生孤立代理码元
+    const astralName = normalizeHumanName('一二三四五六七八九十甲𠀀乙');
+    expect(Array.from(astralName)).toHaveLength(12);
+    expect(astralName.endsWith('𠀀')).toBe(true);
 
     expect(clampAiCount(0)).toBe(1);
     expect(clampAiCount(-3)).toBe(1);
@@ -82,6 +87,24 @@ describe('Story 4.2 — S01 开局航海日志大厅数据模型与续玩卡决�
     expect(dualState.options.cashGoal).toBe(25000);
     expect(dualState.options.pressureMode).toBe('relaxed');
     expect(dualState.options.endlessMode).toBe(false);
+
+    const eliminationOpts = buildNewGameOptions(
+      {
+        humanName: '远征者',
+        aiCount: 3,
+        victoryMode: 'elimination',
+        cashGoal: 15000,
+        pressureMode: 'standard',
+      },
+      'seed-elim',
+    );
+    const eliminationState = createInitialGameState(eliminationOpts, TEST_CONFIG);
+    expect(eliminationState.players.human?.name).toBe('远征者');
+    expect(eliminationState.playerOrder).toHaveLength(4);
+    expect(eliminationState.options.victoryMode).toBe('elimination');
+    expect(eliminationState.options.cashGoal).toBe(15000);
+    expect(eliminationState.options.pressureMode).toBe('standard');
+    expect(eliminationState.options.endlessMode).toBe(false);
 
     const sandboxOpts = buildNewGameOptions(
       {
@@ -157,5 +180,67 @@ describe('Story 4.2 — S01 开局航海日志大厅数据模型与续玩卡决�
     });
     expect(storage.map.has(STORAGE_KEYS.ACTIVE_RUN)).toBe(false);
     expect(notices.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('formatVictoryModeBadge 覆盖双轨/清场/无尽三种徽章格式', () => {
+    const baseSummary = {
+      turn: 8,
+      humanName: '领主',
+      humanCash: 4200,
+      stampsCount: 2,
+      aliveAiCount: 3,
+      totalAiCount: 4,
+      victoryMode: 'dual' as const,
+      cashGoal: 10000 as const,
+      pressureMode: 'standard' as const,
+      endlessMode: false,
+      hasPendingInteraction: false,
+    };
+    expect(formatVictoryModeBadge(baseSummary)).toBe('标准双轨 · 10,000 金');
+    expect(
+      formatVictoryModeBadge({ ...baseSummary, victoryMode: 'elimination', endlessMode: false }),
+    ).toBe('淘汰清场');
+    expect(
+      formatVictoryModeBadge({ ...baseSummary, victoryMode: 'sandbox', endlessMode: true }),
+    ).toBe('无尽模式');
+    expect(
+      formatVictoryModeBadge({ ...baseSummary, victoryMode: 'dual', endlessMode: true }),
+    ).toBe('无尽模式');
+  });
+
+  it('useUiStore 路由切屏严格清空抽屉/浮层/选目标等局内瞬态，且结案清理后不展示续玩卡', () => {
+    const ui = useUiStore.getState();
+    ui.enterGame();
+    expect(useUiStore.getState().activeScreen).toBe('game');
+    ui.openDrawer('items');
+    ui.setBridgePreview({
+      bridgeId: 'b1',
+      name: '冰穹桥',
+      fromIslandName: '破碎港湾',
+      toIslandName: '北境冰原',
+      isOpen: true,
+    });
+    expect(useUiStore.getState().activeDrawer).toBe('items');
+
+    ui.returnToLobby();
+    const afterReturn = useUiStore.getState();
+    expect(afterReturn.activeScreen).toBe('lobby');
+    expect(afterReturn.activeDrawer).toBeNull();
+    expect(afterReturn.activePopover).toBeNull();
+    expect(afterReturn.targetingState).toBeNull();
+    expect(afterReturn.bridgePreview).toBeNull();
+
+    // 模拟战局结案清空 active-run 后返回大厅不再展示续玩主卡
+    const storage = new InMemoryStorage();
+    const persistence = createPersistenceManager({ storage, onNotice: () => {} });
+    const state = createInitialGameState(buildNewGameOptions(DEFAULT_LOBBY_DRAFT, 's-end'), TEST_CONFIG);
+    persistence.saveActiveRun(state);
+    expect(resolveLobbyResumeCard(persistence).hasResume).toBe(true);
+    persistence.clearActiveRun();
+    expect(resolveLobbyResumeCard(persistence)).toEqual({
+      hasResume: false,
+      summary: null,
+      corruptedDetected: false,
+    });
   });
 });

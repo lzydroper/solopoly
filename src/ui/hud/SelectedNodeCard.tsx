@@ -10,26 +10,48 @@ import {
   evaluateDangerToll,
 } from '../../engine/economy.ts';
 import { useGameStore } from '../../state/gameStore.ts';
+import type { NodeId } from '../../types/ids.ts';
+import { AtlasButton } from '../primitives/AtlasButton.tsx';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 import { PlayerCrestIcon } from './PlayerCrestIcon.tsx';
 
+export interface SelectedNodeDebtActions {
+  readonly mortgageValue: number;
+  readonly sellValue: number;
+  readonly canMortgage: boolean;
+  readonly isMortgaged: boolean;
+  readonly onMortgage: () => void;
+  readonly onSell: () => void;
+}
+
 interface SelectedNodeCardProps {
-  /** S11 岔路提示条显示时略微上移，避免底部重影 */
+  /** 当底栏上方存在浮动主按钮或收起胶囊时略微上移，避免重影 */
   readonly elevated?: boolean;
+  /** 地图抵债模式复用同一张详情卡时传入目标节点 ID */
+  readonly overrideNodeId?: NodeId | null;
+  readonly onCloseOverride?: () => void;
+  /** 地图抵债模式下追加在卡片底部的即时抵押 / 永久抛售操作区 */
+  readonly debtActions?: SelectedNodeDebtActions | null;
 }
 
 /**
  * 底部居中地皮信息介绍卡（点击地图任意格呼出，点画布空白处或 × 关闭）：
  * - 展示地形/建筑图标、地块名、所属浮空岛标签、完整机制介绍
  * - 动态展示归属、等级/进化分支、购地价或实时过路费、强买价、回港产出、相邻连携、冷却与路障/猜拳机器人奖池
- * - 未勘探秘境保持云雾悬念，绝不提前剧透真实地貌
+ * - 地图抵债模式下完全复用本卡，仅在底部追加即时抵押 / 抛售按钮
  */
-export function SelectedNodeCard({ elevated = false }: SelectedNodeCardProps) {
+export function SelectedNodeCard({
+  elevated = false,
+  overrideNodeId,
+  onCloseOverride,
+  debtActions = null,
+}: SelectedNodeCardProps) {
   const config = useGameStore((s) => s.config);
   const gameState = useGameStore((s) => s.gameState);
-  const selectedNodeId = useGameStore((s) => s.selectedNodeId);
+  const storeSelectedNodeId = useGameStore((s) => s.selectedNodeId);
   const selectNode = useGameStore((s) => s.selectNode);
 
+  const selectedNodeId = overrideNodeId !== undefined ? overrideNodeId : storeSelectedNodeId;
   if (!selectedNodeId) return null;
 
   const meta = config.map.nodes.find((n) => n.id === selectedNodeId);
@@ -76,7 +98,7 @@ export function SelectedNodeCard({ elevated = false }: SelectedNodeCardProps) {
       role="region"
       aria-label="地块详情"
       className={`safe-pad-bottom pointer-events-none fixed inset-x-0 z-30 flex justify-center px-3 ${
-        elevated ? 'bottom-24' : 'bottom-20'
+        elevated ? 'bottom-[124px]' : 'bottom-[74px]'
       }`}
     >
       <div className="pointer-events-auto w-full max-w-lg rounded-2xl border border-border-bronze/90 bg-surface-parchment/95 px-4 py-3.5 backdrop-blur-md shadow-(--shadow-modal)">
@@ -111,7 +133,7 @@ export function SelectedNodeCard({ elevated = false }: SelectedNodeCardProps) {
           <button
             type="button"
             aria-label="关闭地块详情"
-            onClick={() => selectNode(null)}
+            onClick={() => (onCloseOverride ? onCloseOverride() : selectNode(null))}
             className="atlas-focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border-hairline bg-surface-cloud text-label text-ink-secondary hover:bg-surface-parchment-alt hover:text-ink-primary"
           >
             ×
@@ -147,6 +169,26 @@ export function SelectedNodeCard({ elevated = false }: SelectedNodeCardProps) {
             ) : (
               <span className="inline-flex items-center gap-1 rounded-lg border border-border-hairline bg-surface-cloud px-2.5 py-1 text-ink-secondary">
                 归属：公共设施
+              </span>
+            )}
+
+            {/* 区域检查点盖章状态 */}
+            {!buyable && rt.terrain === 'checkpoint' && human && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold ${
+                  human.stamps.includes(meta.islandId)
+                    ? 'border-success/55 bg-success-soft text-success'
+                    : 'border-danger/45 bg-danger-soft text-danger'
+                }`}
+              >
+                {human.stamps.includes(meta.islandId) ? (
+                  <>
+                    <AtlasIcon id="badge_checked" size={13} />
+                    <span>本轮已盖章</span>
+                  </>
+                ) : (
+                  <span>未盖章 · 经过即可采集</span>
+                )}
               </span>
             )}
 
@@ -216,6 +258,34 @@ export function SelectedNodeCard({ elevated = false }: SelectedNodeCardProps) {
               <span className="rounded-lg border border-warning bg-warning-soft px-2.5 py-1 text-warning">
                 猜拳机器人 · 奖池 {rt.rpsRobotPool} 金
               </span>
+            )}
+          </div>
+        )}
+
+        {/* 地图抵债模式复用：在完整介绍下方直接提供即时抵押 / 长按永久抛售按钮 */}
+        {debtActions && (
+          <div className="mt-3 flex items-center gap-2 border-t border-border-hairline/80 pt-3">
+            {debtActions.canMortgage && (
+              <button
+                type="button"
+                onClick={debtActions.onMortgage}
+                className="atlas-focus-ring flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border-bronze bg-primary px-3 text-label font-semibold text-ink-primary shadow-(--shadow-tile) hover:bg-primary-hover"
+              >
+                <span>抵押</span>
+                <span className="font-numeric-badge">+{debtActions.mortgageValue}</span>
+              </button>
+            )}
+            {debtActions.sellValue > 0 && (
+              <AtlasButton
+                variant="danger"
+                holdToConfirmMs={500}
+                holdHint="长按 0.5 秒永久抛售变现"
+                onClick={debtActions.onSell}
+                className="min-h-[42px] flex-1 rounded-xl px-3 text-label"
+              >
+                <span>{debtActions.isMortgaged ? '长按抛售补差' : '长按永久抛售'}</span>
+                <span className="font-numeric-badge">+{debtActions.sellValue}</span>
+              </AtlasButton>
             )}
           </div>
         )}

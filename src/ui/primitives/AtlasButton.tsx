@@ -169,7 +169,7 @@ export function AtlasButton({
         }
         rest.onKeyUp?.(e);
       }}
-      title={holdHint ?? rest.title}
+      aria-description={holdHint}
       className={`atlas-focus-ring relative inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center overflow-hidden rounded-md border px-4 text-label transition-transform active:translate-y-px disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted ${variantClasses} ${className}`}
     >
       {isHoldMode && holdProgress > 0 && (

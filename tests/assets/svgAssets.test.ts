@@ -28,13 +28,13 @@ const MAX_STATIC_VECTOR_BUDGET_BYTES = 3 * 1024 * 1024; // NFR6: <= 3 MB
 const EMOJI_PATTERN = /\p{Extended_Pictographic}/u;
 
 describe('Story 3.1 hand-drawn SVG asset pipeline', () => {
-  it('contains all 69 snake_case SVG files with 1:1 registry coverage and stays far under NFR6 3 MB budget', () => {
+  it('contains all 70 snake_case SVG files with 1:1 registry coverage and stays far under NFR6 3 MB budget', () => {
     const svgFiles = readdirSync(SVG_DIR)
       .filter((name) => name.endsWith('.svg'))
       .sort();
 
-    expect(svgFiles.length).toBe(69);
-    expect(ATLAS_ICON_IDS.length).toBe(69);
+    expect(svgFiles.length).toBe(70);
+    expect(ATLAS_ICON_IDS.length).toBe(70);
 
     const registeredFiles = ATLAS_ICON_IDS.map((id) => `${id}.svg`).sort();
     expect(svgFiles).toEqual(registeredFiles);

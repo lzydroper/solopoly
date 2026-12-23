@@ -443,6 +443,29 @@ export function calculateMortgageValue(
   return Math.round(raw * config.balance.mortgageReturnRatio);
 }
 
+/**
+ * 领地永久抛售变现金额（SSOT 绑定 config.balance.propertySellReturnRatio，严禁硬编码）：
+ * - 未抵押领地返还完整抛售价；
+ * - 已抵押领地仅补领差额 max(0, fullSell - mortgageValue)，防止先抵押再抛售重复套利。
+ */
+export function calculatePropertySellValue(
+  basePrice: number,
+  level: number,
+  mortgaged: boolean,
+  config: GameConfig,
+): number {
+  const lv = Math.max(1, Math.min(4, level));
+  const raw =
+    basePrice * (1 + (lv - 1) * config.balance.mortgageLevelStep) +
+    (lv === 4 ? config.balance.mortgageLv4Bonus : 0);
+  const fullSell = Math.round(raw * config.balance.propertySellReturnRatio);
+  if (!mortgaged) {
+    return fullSell;
+  }
+  const mortgageVal = calculateMortgageValue(basePrice, lv, config);
+  return Math.max(0, fullSell - mortgageVal);
+}
+
 export function calculateRedeemCost(
   basePrice: number,
   level: number,

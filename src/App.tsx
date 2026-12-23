@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { sharedAudioManager, type AudioSnapshot } from './audio/audioManager.ts';
 import { BGM_PLAYLIST } from './config/bgmPlaylist.ts';
 import { runtimeBus } from './runtime/eventBus.ts';
@@ -7,11 +7,6 @@ import { gamePersistence } from './storage/persistence.ts';
 import { LobbyView } from './ui/lobby/LobbyView.tsx';
 import { PlayableBoardView } from './ui/PlayableBoardView.tsx';
 
-interface RuntimeToastItem {
-  readonly message: string;
-  readonly tone: 'info' | 'warning' | 'danger' | 'success';
-}
-
 function makeAudioPersistKey(snap: AudioSnapshot): string {
   return `${snap.bgmVolume}|${snap.sfxVolume}|${String(snap.muted)}|${String(snap.bgmPaused)}|${snap.orderMode}|${snap.currentTrack?.id ?? ''}`;
 }
@@ -19,7 +14,8 @@ function makeAudioPersistKey(snap: AudioSnapshot): string {
 export function App() {
   const activeScreen = useUiStore((s) => s.activeScreen);
   const boardTheme = useUiStore((s) => s.boardTheme);
-  const [toastQueue, setToastQueue] = useState<readonly RuntimeToastItem[]>([]);
+  const toastQueue = useUiStore((s) => s.toastQueue);
+  const dismissToast = useUiStore((s) => s.dismissToast);
   const activeToast = toastQueue[0] ?? null;
 
   useEffect(() => {
@@ -29,21 +25,15 @@ export function App() {
   useEffect(() => {
     if (!activeToast) return;
     const timer = setTimeout(() => {
-      setToastQueue((prev) => prev.slice(1));
-    }, 5500);
+      useUiStore.getState().dismissToast();
+    }, 3800);
     return () => clearTimeout(timer);
   }, [activeToast]);
 
   useEffect(() => {
     // 1. 先订阅全局 ui:showToast 并冲刷启动期积压通知（坏档清理/无痕降级提示零丢失）
     const unsubToast = runtimeBus.on('ui:showToast', (payload) => {
-      setToastQueue((prev) => {
-        const last = prev[prev.length - 1];
-        if (last && last.message === payload.message && last.tone === payload.tone) {
-          return prev;
-        }
-        return [...prev, payload];
-      });
+      useUiStore.getState().pushToast(payload);
     });
     gamePersistence.flushPendingNotices();
 
@@ -121,13 +111,13 @@ export function App() {
     <div className="relative h-full w-full overflow-hidden">
       {activeScreen === 'lobby' ? <LobbyView /> : <PlayableBoardView />}
 
-      {/* 全局非阻塞系统 / 存储提示条（大厅与局内通用，不阻塞地图与表单交互） */}
-      {activeToast && (
+      {/* 大厅态全局轻提示（局内态由 PlayableBoardView 顶部中央统一消息槽承接，绝不互相遮挡） */}
+      {activeScreen === 'lobby' && activeToast && (
         <div className="safe-pad-top pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center px-3">
           <div
             role="status"
             aria-live="polite"
-            className={`pointer-events-auto flex items-center gap-3 rounded-full border px-4 py-1.5 text-caption shadow-(--shadow-modal) ${
+            className={`pointer-events-auto flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-caption shadow-(--shadow-modal) ${
               activeToast.tone === 'danger'
                 ? 'border-danger bg-danger-soft text-danger'
                 : activeToast.tone === 'warning'
@@ -138,10 +128,11 @@ export function App() {
             <span>{activeToast.message}</span>
             <button
               type="button"
-              onClick={() => setToastQueue((prev) => prev.slice(1))}
-              className="atlas-focus-ring min-h-[44px] min-w-[44px] cursor-pointer rounded px-2 font-semibold text-primary-deep"
+              aria-label="关闭提示"
+              onClick={dismissToast}
+              className="atlas-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-label font-semibold text-primary-deep hover:bg-black/5"
             >
-              知道了
+              ×
             </button>
           </div>
         </div>

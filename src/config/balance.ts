@@ -68,6 +68,8 @@ export interface BalanceConfig {
   readonly mortgageLevelStep: number;
   readonly mortgageLv4Bonus: number;
   readonly mortgageReturnRatio: number;
+  /** 领地永久抛售返现倍率（与抵押共用估值基数；已抵押领地抛售仅补领差额，后期平衡调参直接改此项） */
+  readonly propertySellReturnRatio: number;
   readonly redeemMultiplier: number;
   readonly killBountyGold: number;
 
@@ -220,6 +222,7 @@ export const DEFAULT_BALANCE_CONFIG: BalanceConfig = deepFreeze({
   mortgageLevelStep: 0.65,
   mortgageLv4Bonus: 450,
   mortgageReturnRatio: 0.58,
+  propertySellReturnRatio: 0.88,
   redeemMultiplier: 1.12,
   killBountyGold: 500,
 

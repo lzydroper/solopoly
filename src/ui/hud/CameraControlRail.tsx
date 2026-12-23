@@ -34,15 +34,14 @@ export function CameraControlRail({
           if (collapseAfterTap) setMobileExpanded(false);
         }}
         aria-pressed={cameraUi.autoFollow}
-        title="聚焦当前棋子并开启追踪 (F)"
-        className={`atlas-focus-ring flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-md border text-ink-primary transition-colors ${
+        aria-label="聚焦当前棋子并开启追踪"
+        className={`atlas-focus-ring flex h-11 w-11 cursor-pointer items-center justify-center rounded-md border text-ink-primary transition-colors ${
           cameraUi.autoFollow
             ? 'border-border-bronze bg-primary font-semibold'
             : 'border-border-hairline bg-surface-parchment hover:bg-surface-parchment-alt'
         }`}
       >
         <span className="text-caption leading-none font-semibold">聚焦</span>
-        <span className="font-numeric-badge text-[10px] opacity-75">F</span>
       </button>
 
       <button
@@ -51,11 +50,10 @@ export function CameraControlRail({
           onFitAll();
           if (collapseAfterTap) setMobileExpanded(false);
         }}
-        title="全图总览 (M)"
-        className="atlas-focus-ring flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-md border border-border-hairline bg-surface-parchment text-ink-primary transition-colors hover:bg-surface-parchment-alt"
+        aria-label="全图总览"
+        className="atlas-focus-ring flex h-11 w-11 cursor-pointer items-center justify-center rounded-md border border-border-hairline bg-surface-parchment text-ink-primary transition-colors hover:bg-surface-parchment-alt"
       >
         <span className="text-caption leading-none font-semibold">全图</span>
-        <span className="font-numeric-badge text-[10px] opacity-75">M</span>
       </button>
 
       <button
@@ -63,7 +61,6 @@ export function CameraControlRail({
         disabled={!cameraUi.canZoomIn}
         onClick={onZoomIn}
         aria-label="放大地图"
-        title="放大地图 (+)"
         className="atlas-focus-ring font-numeric-hud flex h-11 w-11 cursor-pointer items-center justify-center rounded-md border border-border-hairline bg-surface-parchment text-ink-primary transition-colors enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted"
       >
         +
@@ -74,7 +71,6 @@ export function CameraControlRail({
         disabled={!cameraUi.canZoomOut}
         onClick={onZoomOut}
         aria-label="缩小地图"
-        title="缩小地图 (-)"
         className="atlas-focus-ring font-numeric-hud flex h-11 w-11 cursor-pointer items-center justify-center rounded-md border border-border-hairline bg-surface-parchment text-ink-primary transition-colors enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted"
       >
         -
@@ -87,7 +83,6 @@ export function CameraControlRail({
           if (collapseAfterTap) setMobileExpanded(false);
         }}
         aria-label="航海收藏图鉴"
-        title="航海收藏图鉴"
         className="atlas-focus-ring flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-md border border-border-hairline bg-surface-parchment text-ink-primary transition-colors hover:bg-surface-parchment-alt"
       >
         <AtlasIcon id="relic_junction_compass" size={18} />
@@ -107,10 +102,10 @@ export function CameraControlRail({
         {renderButtons(false)}
       </aside>
 
-      {/* 移动端折叠镜头按钮（位于底栏上方右侧，不遮挡顶栏与中央地图） */}
+      {/* 移动端折叠镜头按钮（贴近单行底栏上方右侧，地图主视野完全敞亮） */}
       <aside
         aria-label="地图镜头控制"
-        style={{ bottom: 'calc(var(--safe-bottom, 0px) + 8.75rem)' }}
+        style={{ bottom: 'calc(var(--safe-bottom, 0px) + 5rem)' }}
         className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] z-20 flex flex-col items-end gap-1.5 md:hidden"
       >
         {mobileExpanded && (

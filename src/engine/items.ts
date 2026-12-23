@@ -1,8 +1,16 @@
 import { MAX_SHIELD_STACKS } from '../config/constants.ts';
-import { isBuyableTerrain, isPublicFacilityTerrain } from '../config/entities.ts';
+import {
+  isBuyableTerrain,
+  isPublicFacilityTerrain,
+  TERRAIN_DEFINITIONS,
+} from '../config/entities.ts';
 import type { BridgeId, ItemId, NodeId, PlayerId, TerrainId } from '../types/ids.ts';
 import { err, ok, type GameError, type GameErrorCode, type Result } from '../types/result.ts';
-import { activateMarketManipulator, calculateNodeYield } from './economy.ts';
+import {
+  activateMarketManipulator,
+  calculateNodeYield,
+  calculateUpgradeCost,
+} from './economy.ts';
 import type { DomainEvent } from './events.ts';
 import { applyLeylineCoreBonus, checkAndAdvanceBounties } from './progression.ts';
 import { nextInt } from './rng.ts';
@@ -142,6 +150,42 @@ export function computeTargetPreview(
     return preview;
   }
 
+  if (itemId === 'evolution_blueprint') {
+    for (const mapNode of config.map.nodes) {
+      const runtime = state.nodes[mapNode.id];
+      if (!runtime) continue;
+      if (
+        runtime.ownerId !== playerId ||
+        runtime.mortgaged ||
+        runtime.level < 1 ||
+        runtime.level >= 4 ||
+        !isBuyableTerrain(runtime.terrain)
+      ) {
+        preview[mapNode.id] = {
+          nodeId: mapNode.id,
+          valid: false,
+          reasonKey: 'not_upgradable_owned',
+        };
+        continue;
+      }
+      const cost = calculateUpgradeCost(
+        TERRAIN_DEFINITIONS[runtime.terrain].basePrice,
+        runtime.level,
+        player,
+        config,
+      );
+      const affordable =
+        cost !== null &&
+        player.cash >= cost.gold &&
+        player.timber >= cost.timber &&
+        player.crystal >= cost.crystal;
+      preview[mapNode.id] = affordable
+        ? { nodeId: mapNode.id, valid: true }
+        : { nodeId: mapNode.id, valid: false, reasonKey: 'insufficient_resources' };
+    }
+    return preview;
+  }
+
   return preview;
 }
 
@@ -270,6 +314,14 @@ export function evaluateItemUsability(
     }
     case 'harvest_surge':
       return { usable: true, requiresTargeting: false };
+    case 'evolution_blueprint': {
+      const preview = computeTargetPreview(state, playerId, 'evolution_blueprint', config);
+      const hasAny = Object.values(preview).some((item) => item.valid);
+      if (!hasAny) {
+        return { usable: false, requiresTargeting: false, reasonCode: 'NO_VALID_TARGET' };
+      }
+      return { usable: true, requiresTargeting: true };
+    }
   }
 }
 
@@ -638,6 +690,87 @@ export function executeUseItem(
         gold: goldEarned,
         timber: timberEarned,
         crystal: crystalEarned,
+      });
+      return ok(next);
+    }
+
+    case 'evolution_blueprint': {
+      const targetNodeId = payload.targetNodeId;
+      if (!targetNodeId) {
+        return failItem('INVALID_TARGET_NODE');
+      }
+      const targetNode = state.nodes[targetNodeId];
+      if (
+        !targetNode ||
+        targetNode.ownerId !== actorId ||
+        targetNode.mortgaged ||
+        targetNode.level < 1 ||
+        targetNode.level >= 4 ||
+        !isBuyableTerrain(targetNode.terrain)
+      ) {
+        return failItem('INVALID_TARGET_NODE');
+      }
+      const cost = calculateUpgradeCost(
+        TERRAIN_DEFINITIONS[targetNode.terrain].basePrice,
+        targetNode.level,
+        player,
+        config,
+      );
+      if (!cost) {
+        return failItem('INVALID_TARGET_NODE');
+      }
+      if (player.cash < cost.gold) {
+        return failItem('INSUFFICIENT_CASH', { shortfall: cost.gold - player.cash });
+      }
+      if (player.timber < cost.timber) {
+        return failItem('INSUFFICIENT_TIMBER', { shortfall: cost.timber - player.timber });
+      }
+      if (player.crystal < cost.crystal) {
+        return failItem('INSUFFICIENT_CRYSTAL', { shortfall: cost.crystal - player.crystal });
+      }
+      const consumed = consumeItem(state, actorId, 'evolution_blueprint');
+      if (!consumed) return failItem('ITEM_NOT_OWNED');
+      events.push({
+        type: 'item:used',
+        playerId: actorId,
+        itemId: 'evolution_blueprint',
+        targetNodeId,
+      });
+
+      if (targetNode.level === 3) {
+        return ok({
+          ...consumed,
+          pendingInteraction: {
+            kind: 'LV4_EVOLUTION',
+            playerId: actorId,
+            nodeId: targetNodeId,
+            isRemote: true,
+          },
+        });
+      }
+
+      const fromLevel = targetNode.level;
+      const toLevel = fromLevel + 1;
+      let next = withPlayer(consumed, actorId, (p) => ({
+        ...p,
+        cash: p.cash - cost.gold,
+        timber: p.timber - cost.timber,
+        crystal: p.crystal - cost.crystal,
+      }));
+      next = withNode(next, targetNodeId, (n) => ({
+        ...n,
+        level: toLevel,
+      }));
+      events.push({
+        type: 'property:upgraded',
+        playerId: actorId,
+        nodeId: targetNodeId,
+        fromLevel,
+        toLevel,
+        isRemote: true,
+        goldPaid: cost.gold,
+        timberPaid: cost.timber,
+        crystalPaid: cost.crystal,
       });
       return ok(next);
     }

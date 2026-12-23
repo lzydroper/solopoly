@@ -192,7 +192,7 @@ describe('Story 1.4 resources, harbor settlement, synergy & remote upgrade limit
       ...base,
       players: {
         ...base.players,
-        human: { ...base.players.human!, position: 'harbor_02', cash: 2000, timber: 10, crystal: 5 },
+        human: { ...base.players.human!, position: 'harbor_02', cash: 2000, timber: 15, crystal: 5 },
       },
     };
     const landed = settleLanding(state, 'human', config, []);
@@ -217,46 +217,89 @@ describe('Story 1.4 resources, harbor settlement, synergy & remote upgrade limit
     if (!isOk(freeUp)) return;
     expect(freeUp.value.nextState.players.human?.remoteUpgradeUsedThisTurn).toBe(false);
 
-    // Upgrade insufficient timber / crystal checks
-    const noTimber: GameState = {
-      ...freeUp.value.nextState,
-      players: {
-        ...freeUp.value.nextState.players,
-        human: { ...freeUp.value.nextState.players.human!, timber: 0 },
-      },
-    };
-    const errTimber = executeCommand(
-      noTimber,
-      { type: 'UPGRADE_PROPERTY', actorId: 'human', clientSeq: 3, nodeId: 'harbor_02', isRemote: true },
-      config,
-    );
-    expect(errTimber.ok).toBe(false);
-    if (!errTimber.ok) expect(errTimber.error.code).toBe('INSUFFICIENT_TIMBER');
-
-    const noCrystal: GameState = {
-      ...freeUp.value.nextState,
-      players: {
-        ...freeUp.value.nextState.players,
-        human: { ...freeUp.value.nextState.players.human!, crystal: 0 },
-      },
-    };
-    const errCrystal = executeCommand(
-      noCrystal,
-      { type: 'UPGRADE_PROPERTY', actorId: 'human', clientSeq: 3, nodeId: 'harbor_02', isRemote: true },
-      config,
-    );
-    expect(errCrystal.ok).toBe(false);
-    if (!errCrystal.ok) expect(errCrystal.error.code).toBe('INSUFFICIENT_CRYSTAL');
-
-    const remote1 = executeCommand(
+    // Free remote upgrade is disabled; must use evolution_blueprint (远程敕建卷)
+    const blockedFreeRemote = executeCommand(
       freeUp.value.nextState,
       { type: 'UPGRADE_PROPERTY', actorId: 'human', clientSeq: 3, nodeId: 'harbor_02', isRemote: true },
       config,
     );
+    expect(blockedFreeRemote.ok).toBe(false);
+    if (!blockedFreeRemote.ok) {
+      expect(blockedFreeRemote.error.code).toBe('REMOTE_EVOLUTION_REQUIRES_BLUEPRINT');
+    }
+
+    const withScroll: GameState = {
+      ...freeUp.value.nextState,
+      players: {
+        ...freeUp.value.nextState.players,
+        human: {
+          ...freeUp.value.nextState.players.human!,
+          items: ['evolution_blueprint', 'evolution_blueprint'],
+        },
+      },
+    };
+
+    // Upgrade via evolution_blueprint checks insufficient timber / crystal properly
+    const noTimber: GameState = {
+      ...withScroll,
+      players: {
+        ...withScroll.players,
+        human: { ...withScroll.players.human!, timber: 0 },
+      },
+    };
+    const errTimber = executeCommand(
+      noTimber,
+      {
+        type: 'USE_ITEM',
+        actorId: 'human',
+        clientSeq: 3,
+        itemId: 'evolution_blueprint',
+        targetNodeId: 'harbor_02',
+      },
+      config,
+    );
+    expect(errTimber.ok).toBe(false);
+    if (!errTimber.ok) expect(errTimber.error.code).toBe('NO_VALID_TARGET');
+
+    const noCrystal: GameState = {
+      ...withScroll,
+      players: {
+        ...withScroll.players,
+        human: { ...withScroll.players.human!, crystal: 0 },
+      },
+    };
+    const errCrystal = executeCommand(
+      noCrystal,
+      {
+        type: 'USE_ITEM',
+        actorId: 'human',
+        clientSeq: 3,
+        itemId: 'evolution_blueprint',
+        targetNodeId: 'harbor_02',
+      },
+      config,
+    );
+    expect(errCrystal.ok).toBe(false);
+    if (!errCrystal.ok) expect(errCrystal.error.code).toBe('NO_VALID_TARGET');
+
+    // Consuming 1 evolution_blueprint upgrades Lv.2 -> Lv.3 remotely
+    const remote1 = executeCommand(
+      withScroll,
+      {
+        type: 'USE_ITEM',
+        actorId: 'human',
+        clientSeq: 3,
+        itemId: 'evolution_blueprint',
+        targetNodeId: 'harbor_02',
+      },
+      config,
+    );
     expect(isOk(remote1)).toBe(true);
     if (!isOk(remote1)) return;
-    expect(remote1.value.nextState.players.human?.remoteUpgradeUsedThisTurn).toBe(true);
+    expect(remote1.value.nextState.nodes.harbor_02?.level).toBe(3);
+    expect(remote1.value.nextState.players.human?.items).toEqual(['evolution_blueprint']);
 
+    // Consuming a second scroll in the same turn works for another owned land (1 scroll = 1 remote upgrade)
     const withSecondLand: GameState = {
       ...remote1.value.nextState,
       nodes: {
@@ -266,15 +309,23 @@ describe('Story 1.4 resources, harbor settlement, synergy & remote upgrade limit
     };
     const remote2 = executeCommand(
       withSecondLand,
-      { type: 'UPGRADE_PROPERTY', actorId: 'human', clientSeq: 4, nodeId: 'harbor_03', isRemote: true },
+      {
+        type: 'USE_ITEM',
+        actorId: 'human',
+        clientSeq: 4,
+        itemId: 'evolution_blueprint',
+        targetNodeId: 'harbor_03',
+      },
       config,
     );
-    expect(remote2.ok).toBe(false);
-    if (!remote2.ok) expect(remote2.error.code).toBe('REMOTE_UPGRADE_EXHAUSTED');
+    expect(isOk(remote2)).toBe(true);
+    if (!isOk(remote2)) return;
+    expect(remote2.value.nextState.nodes.harbor_03?.level).toBe(2);
+    expect(remote2.value.nextState.players.human?.items).toEqual([]);
 
-    // Full round END_TURN resets remoteUpgradeUsedThisTurn
+    // Full round END_TURN transitions cleanly
     const endH = executeCommand(
-      withSecondLand,
+      remote2.value.nextState,
       { type: 'END_TURN', actorId: 'human', clientSeq: 5 },
       config,
     );
@@ -287,7 +338,7 @@ describe('Story 1.4 resources, harbor settlement, synergy & remote upgrade limit
     );
     expect(isOk(endAi)).toBe(true);
     if (!isOk(endAi)) return;
-    expect(endAi.value.nextState.players.human?.remoteUpgradeUsedThisTurn).toBe(false);
+    expect(endAi.value.nextState.activePlayerId).toBe('human');
 
     // Titan wrench single-round discount & island sovereignty free Lv.4 crystal
     const wrenchPlayer = {

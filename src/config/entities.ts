@@ -317,6 +317,13 @@ export const ITEM_DEFINITIONS: Readonly<Record<ItemId, ItemDefinition>> = {
     description:
       '仅可部署于当前脚下；任何路过或停留者比骰，平局机器人赢；输者反向缴 42 金币入奖池，赢者摧毁并独吞。',
   },
+  evolution_blueprint: {
+    id: 'evolution_blueprint',
+    name: '远程敕建卷',
+    marketPrice: 380,
+    description:
+      '消耗 1 张，选定名下任意未抵押的 Lv.1–Lv.3 领地远程升 1 级或开启 Lv.4 进化（仍需支付升级费用；Lv.4 取消时原样退还）。',
+  },
 };
 
 export type MysteryEffect =

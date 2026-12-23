@@ -4,7 +4,7 @@ baseline_commit: 8a2ee03dcbd3071314e6aff6a811f87af4ecb533
 
 # Story 4.2: 羊皮纸航海日志开局大厅与全项自定义新局配置（S01）
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -64,6 +64,22 @@ so that 无论是快速重返未完战局，还是想体验高压冲线、纯粹
   - [x] Subtask 4.1: 新建 `tests/ui/lobbyModel.test.ts`，覆盖默认值、昵称规范化、1–5 AI 钳制与映射、3 胜利模式/3 现金目标/2 压力档位与 `sandbox` 无尽联动、无存档/有效存档/坏档续玩卡显隐决策。
   - [x] Subtask 4.2: 运行 `pnpm test` 与 `pnpm build` 验证 100% 零错误通过。
 
+### Review Findings
+
+- [x] [Review][Patch] P1：`GAME_OVER` 结案战局在 `gameStore` 与 `handleReturnToLobby` 自动清理 `active-run`，避免返回大厅误显终局续玩卡 [`src/state/gameStore.ts:263`, `src/ui/PlayableBoardView.tsx:142`]
+- [x] [Review][Patch] P2：`restartGame()` 继承当前局自定义配置（昵称、AI 列表、规则、胜利模式、现金目标、压力档位）并生成新随机种子 [`src/ui/PlayableBoardView.tsx:123`]
+- [x] [Review][Patch] P3：大厅 S16 设置弹窗对齐 BGM 状态标签、`isBgmLoading` 播放/暂停判定、补齐 `data-audio-ignore-unlock="true"` 与画布主题开关 [`src/ui/lobby/LobbyView.tsx:164,578`]
+- [x] [Review][Patch] P4：移除 `useMemo` 内带存储副作用的 `loadMetaCompendium()`，改为打开图鉴弹窗时按需刷新 [`src/ui/lobby/LobbyView.tsx:59,97`]
+- [x] [Review][Patch] P5：为大厅 S15/S16 与局内 S16/S17 弹窗补齐 `safe-pad-*` 与 `max-h-[90dvh] overflow-y-auto atlas-scrollbar` 防横屏裁切 [`src/ui/lobby/LobbyView.tsx:467,561`, `src/ui/PlayableBoardView.tsx:1686,1890`]
+- [x] [Review][Patch] P6：补齐大厅与局内 S16 音量滑块 `min-h-[44px]` 触控热区，以及 S17 弹窗 ARIA 对话框属性与 `atlas-focus-ring` [`src/ui/lobby/LobbyView.tsx:644`, `src/ui/PlayableBoardView.tsx:1790,1886`]
+- [x] [Review][Patch] P7：`PlayableBoardView` 卸载时调用 `cancelRuntime()` 防止后台 AI 调度残留；大厅开局/续玩提交增加防重入锁 `submittingRef` [`src/ui/PlayableBoardView.tsx:194`, `src/ui/lobby/LobbyView.tsx:65,107`]
+- [x] [Review][Patch] P8：数字格式化统一显式指定 `'en-US'` 防止区域漂移，昵称截断改用 `Array.from(trimmed)` 避免代理对劈裂 [`src/ui/lobby/lobbyModel.ts:86,157`, `src/ui/lobby/LobbyView.tsx:221,402`]
+- [x] [Review][Patch] P9：局内顶栏为「无尽」与「清场」自定义开局模式补齐单行紧凑模式徽章 [`src/ui/PlayableBoardView.tsx:491`]
+- [x] [Review][Patch] P10：补全 `elimination` 模式、`15,000` 目标、代理对昵称截断、`formatVictoryModeBadge` 全分支、`useUiStore` 切屏清空瞬态与结案清理续玩卡回归单测 [`tests/ui/lobbyModel.test.ts:56`]
+- [x] [Review][Defer] D1：局内顶栏 5 枚快捷按钮 `h-8 / md:h-9` 紧凑高度与 `≥ 44×44px` 热区规范冲突 [`src/ui/PlayableBoardView.tsx:584`] — deferred（用户确认采用 D1-B：当前保留紧凑单行视觉特例，后续统一评估）
+- [x] [Review][Defer] DF1：`gameStore` 模块导入期同步执行全量 `loadActiveRun()` 校验 [`src/state/gameStore.ts:137`] — deferred, pre-existing（Story 4.1 遗留，建议于 Story 5.2 首屏性能优化阶段改为惰性水合）
+- [x] [Review][Defer] DF2：`tests/ai/agent.test.ts:858` 3ms P95 性能断言与 `pnpm build` 并行时因 CPU 争抢偶发波动 [`tests/ai/agent.test.ts:858`] — deferred, pre-existing（串行 `pnpm test` 稳定通过）
+
 ## Dev Notes
 
 - **单向依赖与 UI 纪律**：
@@ -106,8 +122,8 @@ Gemini
 
 ### Debug Log References
 
-- `pnpm test`：24/24 测试文件、146/146 测试用例全部通过（新增 `tests/ui/lobbyModel.test.ts` 4 项单测，含 `boundaries.test.ts` 零 Emoji 与单向依赖守卫）。
-- `pnpm build`：`tsc --noEmit && vite build` 零错误通过（built in 940ms）。
+- `pnpm test`：24/24 测试文件、148/148 测试用例全部通过（`tests/ui/lobbyModel.test.ts` 扩展至 6 项单测，含 `boundaries.test.ts` 零 Emoji 与单向依赖守卫）。
+- `pnpm build`：`tsc --noEmit && vite build` 零错误通过（built in 899ms）。
 
 ### Completion Notes List
 
@@ -120,9 +136,11 @@ Gemini
 
 - `src/ui/lobby/lobbyModel.ts`
 - `src/ui/lobby/LobbyView.tsx`
+- `src/state/gameStore.ts`
 - `src/state/uiStore.ts`
 - `src/App.tsx`
 - `src/ui/PlayableBoardView.tsx`
 - `tests/ui/lobbyModel.test.ts`
 - `_bmad-output/implementation-artifacts/4-2-parchment-lobby-custom-new-game.md`
+- `_bmad-output/implementation-artifacts/deferred-work.md`
 - `_bmad-output/implementation-artifacts/sprint-status.yaml`

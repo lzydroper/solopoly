@@ -5,6 +5,7 @@ import {
   calculateMortgageValue,
   calculateNodeToll,
   calculateNodeYield,
+  calculatePropertySellValue,
   getVaultSettlementBonusRatio,
 } from '../engine/economy.ts';
 import type { GameConfig, GameState, PlayerState } from '../engine/state.ts';
@@ -236,17 +237,16 @@ export function createAiBoardContext(
     if (!rt) continue;
     if (rt.ownerId === aiId && isBuyableTerrain(rt.terrain)) {
       ownLandIds.push(meta.id);
+      const basePrice = TERRAIN_DEFINITIONS[rt.terrain].basePrice;
+      const mortVal = rt.mortgaged ? 0 : calculateMortgageValue(basePrice, rt.level, config);
+      const sellVal = calculatePropertySellValue(basePrice, rt.level, rt.mortgaged, config);
+      maxLiquidCash += Math.max(mortVal, sellVal);
       if (!rt.mortgaged) {
         ownUnmortgagedCount += 1;
         const y = calculateNodeYield(state, meta.id, config);
         ownBaseYieldGold += y.gold;
         ownBaseYieldTimber += y.timber;
         ownBaseYieldCrystal += y.crystal;
-        maxLiquidCash += calculateMortgageValue(
-          TERRAIN_DEFINITIONS[rt.terrain].basePrice,
-          rt.level,
-          config,
-        );
       }
     } else if (rt.ownerId !== null && rt.ownerId !== aiId && !rt.mortgaged && isBuyableTerrain(rt.terrain)) {
       const toll = calculateNodeToll(state, meta.id, aiId, config).total;

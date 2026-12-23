@@ -260,7 +260,11 @@ export const useGameStore = create<GameStoreState>()(
         battleLogs: nextLogs,
         warnedAiIds: nextWarnedAiIds,
       }));
-      gamePersistence.scheduleActiveRunSave(nextState);
+      if (nextState.phase === 'GAME_OVER') {
+        gamePersistence.clearActiveRun();
+      } else {
+        gamePersistence.scheduleActiveRunSave(nextState);
+      }
 
       playbackController.enqueue(events, {
         isHumanActor: (pid) =>
@@ -301,27 +305,112 @@ export const useGameStore = create<GameStoreState>()(
                 tone: 'gold',
               });
             }
-          } else if (ev.type === 'robot:duelResolved') {
-            runtimeBus.emit('audio:playSfx', { sfxId: 'robot_duel' });
-            if (!ev.won && ev.penaltyGold > 0) {
+          } else if (ev.type === 'barricade:triggered') {
+            runtimeBus.emit('camera:focusNode', { nodeId: ev.nodeId, source: 'auto' });
+            runtimeBus.emit('audio:playSfx', { sfxId: 'danger_gong' });
+            runtimeBus.emit('vfx:burst', { nodeId: ev.nodeId, colorHex: 0xe06055, count: 18 });
+            runtimeBus.emit('vfx:floatingText', {
+              nodeId: ev.nodeId,
+              text: '路障拦截!',
+              tone: 'danger',
+            });
+          } else if (ev.type === 'item:used') {
+            const bridge = ev.bridgeId
+              ? get().config.map.bridges.find((b) => b.id === ev.bridgeId)
+              : undefined;
+            const pos =
+              ev.targetNodeId ??
+              bridge?.from ??
+              get().visualTokenOverrides[ev.playerId] ??
+              nextState.players[ev.playerId]?.position;
+            if (pos) {
+              runtimeBus.emit('camera:focusNode', { nodeId: pos, source: 'auto' });
+              const itemDef = ITEM_DEFINITIONS[ev.itemId];
+              const itemColor =
+                ev.itemId === 'damage_shield'
+                  ? 0x4db5f0
+                  : ev.itemId === 'plunder_drone' || ev.itemId === 'quantum_teleport' || ev.itemId === 'evolution_blueprint'
+                    ? 0x9d74eb
+                    : ev.itemId === 'terraform_scroll'
+                      ? 0x1f6e4a
+                      : 0xd4942a;
+              runtimeBus.emit('audio:playSfx', {
+                sfxId: ev.itemId === 'plunder_drone' ? 'danger_gong' : 'wax_stamp',
+              });
+              runtimeBus.emit('vfx:burst', { nodeId: pos, colorHex: itemColor, count: 16 });
               runtimeBus.emit('vfx:floatingText', {
-                nodeId: ev.nodeId,
-                text: `-${ev.penaltyGold}`,
+                nodeId: pos,
+                text: itemDef?.name ?? ev.itemId,
+                tone:
+                  ev.itemId === 'damage_shield' || ev.itemId === 'quantum_teleport'
+                    ? 'info'
+                    : ev.itemId === 'terraform_scroll'
+                      ? 'success'
+                      : 'gold',
+              });
+            }
+          } else if (ev.type === 'plunder:executed') {
+            const targetPos =
+              get().visualTokenOverrides[ev.targetId] ?? nextState.players[ev.targetId]?.position;
+            if (targetPos) {
+              runtimeBus.emit('camera:focusNode', { nodeId: targetPos, source: 'auto' });
+              runtimeBus.emit('vfx:burst', { nodeId: targetPos, colorHex: 0x9d74eb, count: 22 });
+              runtimeBus.emit('vfx:floatingText', {
+                nodeId: targetPos,
+                text: ev.goldStolen > 0 ? `被掠 -${ev.goldStolen}` : '遭到掠夺!',
                 tone: 'danger',
               });
             }
+          } else if (ev.type === 'plunder:blockedByShield') {
+            const targetPos =
+              get().visualTokenOverrides[ev.targetId] ?? nextState.players[ev.targetId]?.position;
+            if (targetPos) {
+              runtimeBus.emit('camera:focusNode', { nodeId: targetPos, source: 'auto' });
+              runtimeBus.emit('vfx:burst', { nodeId: targetPos, colorHex: 0x4db5f0, count: 18 });
+              runtimeBus.emit('vfx:floatingText', {
+                nodeId: targetPos,
+                text: '护盾格挡!',
+                tone: 'info',
+              });
+            }
+          } else if (ev.type === 'terrain:terraformed') {
+            runtimeBus.emit('camera:focusNode', { nodeId: ev.nodeId, source: 'auto' });
+            runtimeBus.emit('audio:playSfx', { sfxId: 'wax_stamp' });
+            runtimeBus.emit('vfx:burst', { nodeId: ev.nodeId, colorHex: 0x1f6e4a, count: 18 });
+            runtimeBus.emit('vfx:floatingText', {
+              nodeId: ev.nodeId,
+              text: '地貌重塑!',
+              tone: 'success',
+            });
+          } else if (ev.type === 'robot:duelResolved') {
+            runtimeBus.emit('camera:focusNode', { nodeId: ev.nodeId, source: 'auto' });
+            runtimeBus.emit('audio:playSfx', { sfxId: 'robot_duel' });
+            runtimeBus.emit('vfx:burst', {
+              nodeId: ev.nodeId,
+              colorHex: ev.won ? 0x1f6e4a : 0xb52b24,
+              count: 16,
+            });
+            const duelText = ev.won
+              ? `猜拳 ${ev.challengerRoll}:${ev.robotRoll} 胜!`
+              : ev.penaltyGold > 0
+                ? `猜拳 ${ev.challengerRoll}:${ev.robotRoll} -${ev.penaltyGold}`
+                : `猜拳 ${ev.challengerRoll}:${ev.robotRoll} 败`;
+            runtimeBus.emit('vfx:floatingText', {
+              nodeId: ev.nodeId,
+              text: duelText,
+              tone: ev.won ? 'success' : 'danger',
+            });
           } else if (ev.type === 'robot:destroyed') {
+            runtimeBus.emit('camera:focusNode', { nodeId: ev.nodeId, source: 'auto' });
             if (ev.poolWon > 0) {
               runtimeBus.emit('audio:playSfx', { sfxId: 'coin_cascade' });
             }
-            runtimeBus.emit('vfx:burst', { nodeId: ev.nodeId, colorHex: 0xe2a63c, count: 24 });
-            if (ev.poolWon > 0) {
-              runtimeBus.emit('vfx:floatingText', {
-                nodeId: ev.nodeId,
-                text: `+${ev.poolWon}`,
-                tone: 'success',
-              });
-            }
+            runtimeBus.emit('vfx:burst', { nodeId: ev.nodeId, colorHex: 0xe2a63c, count: 26 });
+            runtimeBus.emit('vfx:floatingText', {
+              nodeId: ev.nodeId,
+              text: ev.poolWon > 0 ? `爆奖 +${ev.poolWon}` : '击碎机器人!',
+              tone: ev.poolWon > 0 ? 'gold' : 'success',
+            });
           } else if (ev.type === 'toll:paid') {
             const payerCash = Math.max(1, prevState.players[ev.payerId]?.cash ?? 1);
             const payerIsHuman = nextState.players[ev.payerId]?.isHuman === true;

@@ -67,6 +67,21 @@ export function resolveEventPlaybackDurationMs(
     case 'stamp:collected':
       baseMs = FIXED_PLAYBACK_MS.STAMP_BOUNCE;
       break;
+    case 'barricade:triggered':
+      baseMs = FIXED_PLAYBACK_MS.BARRICADE_HIT;
+      break;
+    case 'robot:duelResolved':
+      baseMs = FIXED_PLAYBACK_MS.ROBOT_DUEL;
+      break;
+    case 'robot:destroyed':
+      baseMs = FIXED_PLAYBACK_MS.ROBOT_DESTROYED;
+      break;
+    case 'item:used':
+      baseMs = FIXED_PLAYBACK_MS.ITEM_ACTION;
+      break;
+    case 'terrain:terraformed':
+      baseMs = FIXED_PLAYBACK_MS.TERRAFORM;
+      break;
     default:
       baseMs = 0;
       break;

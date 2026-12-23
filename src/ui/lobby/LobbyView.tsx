@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { sharedAudioManager, type AudioSnapshot } from '../../audio/audioManager.ts';
 import { APP_COPY } from '../../config/copyTemplates.ts';
 import {
@@ -13,7 +13,10 @@ import { runtimeBus } from '../../runtime/eventBus.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import { gamePersistence } from '../../storage/persistence.ts';
-import { createDefaultMetaCompendium } from '../../storage/schemas.ts';
+import {
+  createDefaultMetaCompendium,
+  type MetaCompendiumRecord,
+} from '../../storage/schemas.ts';
 import { PlayerCrestIcon } from '../hud/PlayerCrestIcon.tsx';
 import { AtlasButton } from '../primitives/AtlasButton.tsx';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
@@ -56,19 +59,18 @@ export function LobbyView() {
   const [resumeState, setResumeState] = useState(() => resolveLobbyResumeCard(gamePersistence));
   const [draft, setDraft] = useState<LobbyDraftConfig>(DEFAULT_LOBBY_DRAFT);
   const [activeModal, setActiveModal] = useState<LobbyModalId | null>(null);
+  const [compendiumRecord, setCompendiumRecord] = useState<MetaCompendiumRecord>(() =>
+    createDefaultMetaCompendium(),
+  );
   const [audioSnap, setAudioSnap] = useState<AudioSnapshot>(() =>
     sharedAudioManager.getSnapshot(),
   );
+  const submittingRef = useRef(false);
 
   const selectedAiProfiles = useMemo(
     () => getSelectedAiProfileDefs(draft.aiCount),
     [draft.aiCount],
   );
-
-  const compendiumRecord = useMemo(() => {
-    const res = gamePersistence.loadMetaCompendium();
-    return res.ok ? res.value : createDefaultMetaCompendium();
-  }, [activeModal]);
 
   useEffect(() => {
     const unsubAudio = sharedAudioManager.subscribe(setAudioSnap);
@@ -91,12 +93,22 @@ export function LobbyView() {
 
   const handleOpenModal = (modal: LobbyModalId): void => {
     runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
-    setActiveModal((prev) => (prev === modal ? null : modal));
+    setActiveModal((prev) => {
+      const next = prev === modal ? null : modal;
+      if (next === 'compendium') {
+        const res = gamePersistence.loadMetaCompendium();
+        setCompendiumRecord(res.ok ? res.value : createDefaultMetaCompendium());
+      }
+      return next;
+    });
   };
 
   const handleResumeRun = (): void => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     const loaded = gamePersistence.loadActiveRun();
     if (!loaded.ok || loaded.value === null) {
+      submittingRef.current = false;
       setResumeState({
         hasResume: false,
         summary: null,
@@ -110,6 +122,8 @@ export function LobbyView() {
   };
 
   const handleStartNewVoyage = (): void => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
     const options = buildNewGameOptions(draft);
     startNewGame(options);
@@ -158,6 +172,7 @@ export function LobbyView() {
 
           <button
             type="button"
+            data-audio-ignore-unlock="true"
             onClick={() => handleOpenModal('settings')}
             aria-expanded={activeModal === 'settings'}
             className="atlas-focus-ring inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-border-bronze bg-surface-parchment px-3.5 text-caption font-semibold text-ink-primary shadow-(--shadow-tile) hover:bg-surface-parchment-alt"
@@ -210,7 +225,7 @@ export function LobbyView() {
                       <AtlasIcon id="badge_gold" size={15} />
                       净现金
                       <strong className="font-numeric-hud text-primary-deep">
-                        {resumeState.summary.humanCash.toLocaleString()}
+                        {resumeState.summary.humanCash.toLocaleString('en-US')}
                       </strong>
                     </span>
                     <span className="inline-flex items-center gap-1">
@@ -391,7 +406,7 @@ export function LobbyView() {
                             }`}
                           >
                             <AtlasIcon id="badge_gold" size={14} />
-                            {goal.toLocaleString()}
+                            {goal.toLocaleString('en-US')}
                           </button>
                         );
                       })}
@@ -459,12 +474,12 @@ export function LobbyView() {
           role="dialog"
           aria-modal="true"
           aria-label="收藏图鉴与生涯战绩"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/55 p-4"
+          className="safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/55 p-4"
           onClick={(ev) => {
             if (ev.target === ev.currentTarget) setActiveModal(null);
           }}
         >
-          <div className="w-full max-w-lg rounded-2xl border-2 border-border-bronze bg-surface-parchment p-5 shadow-(--shadow-modal)">
+          <div className="atlas-scrollbar max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border-2 border-border-bronze bg-surface-parchment p-5 shadow-(--shadow-modal)">
             <div className="flex items-center justify-between gap-2 border-b border-border-hairline pb-3">
               <h2 className="text-heading text-ink-primary">收藏图鉴与生涯纪录</h2>
               <AtlasButton variant="secondary" onClick={() => setActiveModal(null)}>
@@ -511,13 +526,13 @@ export function LobbyView() {
                     <div className="rounded-lg bg-surface-parchment p-2.5">
                       <span className="text-ink-secondary">最高现金储备</span>
                       <div className="font-numeric-hud mt-0.5 text-primary-deep">
-                        {compendiumRecord.career.highestCash.toLocaleString()}
+                        {compendiumRecord.career.highestCash.toLocaleString('en-US')}
                       </div>
                     </div>
                     <div className="rounded-lg bg-surface-parchment p-2.5">
                       <span className="text-ink-secondary">单次最高清算</span>
                       <div className="font-numeric-hud mt-0.5 text-primary-deep">
-                        {compendiumRecord.career.highestSingleSettlement.toLocaleString()}
+                        {compendiumRecord.career.highestSingleSettlement.toLocaleString('en-US')}
                       </div>
                     </div>
                     <div className="rounded-lg bg-surface-parchment p-2.5">
@@ -548,12 +563,12 @@ export function LobbyView() {
           role="dialog"
           aria-modal="true"
           aria-label="系统设置"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/55 p-4"
+          className="safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/55 p-4"
           onClick={(ev) => {
             if (ev.target === ev.currentTarget) setActiveModal(null);
           }}
         >
-          <div className="w-full max-w-md rounded-2xl border-2 border-border-bronze bg-surface-parchment p-5 shadow-(--shadow-modal)">
+          <div className="atlas-scrollbar max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-border-bronze bg-surface-parchment p-5 shadow-(--shadow-modal)">
             <div className="flex items-center justify-between gap-2 border-b border-border-hairline pb-3">
               <h2 className="text-heading text-ink-primary">系统设置</h2>
               <AtlasButton variant="secondary" onClick={() => setActiveModal(null)}>
@@ -563,10 +578,33 @@ export function LobbyView() {
 
             <div className="mt-4 space-y-3 text-body text-ink-secondary">
               <div className="space-y-2 rounded-xl border border-border-hairline bg-surface-cloud p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-label text-ink-primary">背景音乐歌单</div>
-                    <div className="text-caption text-ink-secondary">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-label text-ink-primary">背景音乐歌单</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                          audioSnap.muted
+                            ? 'bg-danger-soft text-danger'
+                            : audioSnap.isBgmPlaying
+                              ? 'bg-success-soft text-success'
+                              : audioSnap.isBgmLoading
+                                ? 'bg-warning-soft text-warning'
+                                : 'bg-surface-parchment-alt text-ink-secondary'
+                        }`}
+                      >
+                        {audioSnap.muted
+                          ? '已静音'
+                          : audioSnap.bgmPaused
+                            ? '已暂停'
+                            : audioSnap.isBgmPlaying
+                              ? '播放中'
+                              : audioSnap.isBgmLoading
+                                ? '加载中'
+                                : '待播放'}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate text-caption text-ink-secondary">
                       {audioSnap.currentTrack?.title ?? '暂无曲目'}
                       {audioSnap.autoplayBlocked ? '（点击任意键解锁播放）' : ''}
                     </div>
@@ -574,7 +612,7 @@ export function LobbyView() {
                   <button
                     type="button"
                     onClick={() => sharedAudioManager.toggleOrderMode()}
-                    className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-3 text-caption text-ink-primary hover:bg-surface-parchment-alt"
+                    className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-3 text-caption text-ink-primary hover:bg-surface-parchment-alt"
                   >
                     {audioSnap.orderMode === 'sequential' ? '顺序播放' : '随机播放'}
                   </button>
@@ -591,9 +629,15 @@ export function LobbyView() {
                   <button
                     type="button"
                     onClick={() => sharedAudioManager.toggleBgmPause()}
-                    className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment text-caption text-ink-primary hover:bg-surface-parchment-alt"
+                    className={`atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border text-caption ${
+                      audioSnap.bgmPaused || (!audioSnap.isBgmPlaying && !audioSnap.isBgmLoading)
+                        ? 'border-border-bronze bg-primary font-semibold text-ink-primary hover:bg-primary-hover'
+                        : 'border-border-bronze bg-surface-parchment text-ink-primary hover:bg-surface-parchment-alt'
+                    }`}
                   >
-                    {audioSnap.bgmPaused || !audioSnap.isBgmPlaying ? '播放' : '暂停'}
+                    {audioSnap.bgmPaused || (!audioSnap.isBgmPlaying && !audioSnap.isBgmLoading)
+                      ? '播放'
+                      : '暂停'}
                   </button>
                   <button
                     type="button"
@@ -615,7 +659,7 @@ export function LobbyView() {
                   </button>
                 </div>
 
-                <label className="flex items-center justify-between gap-3 text-caption text-ink-primary">
+                <label className="flex min-h-[44px] items-center justify-between gap-3 text-caption text-ink-primary">
                   <span className="w-16 shrink-0">音乐音量</span>
                   <input
                     type="range"
@@ -625,14 +669,14 @@ export function LobbyView() {
                     onChange={(ev) =>
                       sharedAudioManager.setBgmVolume(Number(ev.target.value) / 100)
                     }
-                    className="flex-1 accent-primary"
+                    className="min-h-[44px] flex-1 accent-primary"
                   />
                   <span className="font-numeric-badge w-10 text-right">
                     {Math.round(audioSnap.bgmVolume * 100)}%
                   </span>
                 </label>
 
-                <label className="flex items-center justify-between gap-3 text-caption text-ink-primary">
+                <label className="flex min-h-[44px] items-center justify-between gap-3 text-caption text-ink-primary">
                   <span className="w-16 shrink-0">音效音量</span>
                   <input
                     type="range"
@@ -642,12 +686,31 @@ export function LobbyView() {
                     onChange={(ev) =>
                       sharedAudioManager.setSfxVolume(Number(ev.target.value) / 100)
                     }
-                    className="flex-1 accent-primary"
+                    className="min-h-[44px] flex-1 accent-primary"
                   />
                   <span className="font-numeric-badge w-10 text-right">
                     {Math.round(audioSnap.sfxVolume * 100)}%
                   </span>
                 </label>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border-hairline bg-surface-cloud p-3">
+                <div>
+                  <div className="text-label text-ink-primary">画布主题</div>
+                  <div className="text-caption text-ink-secondary">
+                    切换星海星象仪与奇幻古卷云海双主题
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
+                    toggleBoardTheme();
+                  }}
+                  className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-3 text-caption font-semibold text-primary-deep hover:bg-surface-parchment-alt"
+                >
+                  {boardTheme === 'astral' ? '星海星象仪' : '古卷云海'}
+                </button>
               </div>
 
               <div className="flex items-center justify-between gap-3 rounded-xl border border-border-hairline bg-surface-cloud p-3">

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
+import { TERRAIN_DEFINITIONS } from '../../src/config/entities.ts';
 import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
 import {
   calculateBuyoutCost,
@@ -7,6 +8,7 @@ import {
   calculateExpeditionTax,
   calculateMortgageValue,
   calculateNodeToll,
+  calculatePropertySellValue,
   calculateRedeemCost,
 } from '../../src/engine/economy.ts';
 import { executeCommand } from '../../src/engine/reducer.ts';
@@ -296,5 +298,143 @@ describe('Story 1.5 additive toll, hostile buyout, tax, suspendable debt & bankr
     );
     expect(bankrupt.value.events.some((e) => e.type === 'player:bankrupt')).toBe(true);
     expect(bankrupt.value.nextState.pendingInteraction?.kind).toBe('VICTORY_PROMPT');
+  });
+
+  it('supports configurable permanent property selling (including mortgaged diff-only anti-arbitrage) in RESOLVE_DEBT', () => {
+    const base = makeState();
+    const harbor02Base = TERRAIN_DEFINITIONS[base.nodes.harbor_02!.terrain].basePrice;
+    const harbor03Base = TERRAIN_DEFINITIONS[base.nodes.harbor_03!.terrain].basePrice;
+    const unmortSell = calculatePropertySellValue(harbor02Base, 2, false, config);
+    const mortVal = calculateMortgageValue(harbor03Base, 2, config);
+    const fullSell03 = calculatePropertySellValue(harbor03Base, 2, false, config);
+    const mortSellDiff = calculatePropertySellValue(harbor03Base, 2, true, config);
+    expect(fullSell03).toBeGreaterThan(mortVal);
+    expect(mortSellDiff).toBe(Math.max(0, fullSell03 - mortVal));
+
+    // Selling an already-mortgaged land + an unmortgaged land resolves debt and resets both to unowned Lv.0
+    const debtState: GameState = {
+      ...base,
+      phase: 'LANDING_SETTLEMENT',
+      players: {
+        ...base.players,
+        human: { ...base.players.human!, cash: 0, timber: 0, crystal: 0 },
+      },
+      nodes: {
+        ...base.nodes,
+        harbor_02: { ...base.nodes.harbor_02!, ownerId: 'human', level: 2, mortgaged: false },
+        harbor_03: { ...base.nodes.harbor_03!, ownerId: 'human', level: 2, mortgaged: true },
+      },
+      pendingInteraction: {
+        kind: 'DEBT_LIQUIDATION',
+        playerId: 'human',
+        creditorId: 'crimson',
+        amountDue: unmortSell + mortSellDiff,
+        resumeStep: { kind: 'AFTER_EXPEDITION_TAX' },
+      },
+    };
+
+    // Passing harbor_02 in both mortgageNodeIds and sellNodeIds must NOT double-count it
+    const resolved = executeCommand(
+      debtState,
+      {
+        type: 'RESOLVE_DEBT',
+        actorId: 'human',
+        clientSeq: 1,
+        sellTimber: 0,
+        sellCrystal: 0,
+        mortgageNodeIds: ['harbor_02'],
+        sellNodeIds: ['harbor_02', 'harbor_03'],
+      },
+      config,
+    );
+    expect(isOk(resolved)).toBe(true);
+    if (!isOk(resolved)) return;
+    expect(resolved.value.nextState.players.human?.cash).toBe(0);
+    expect(resolved.value.nextState.nodes.harbor_02?.ownerId).toBeNull();
+    expect(resolved.value.nextState.nodes.harbor_02?.level).toBe(0);
+    expect(resolved.value.nextState.nodes.harbor_03?.ownerId).toBeNull();
+    expect(resolved.value.nextState.nodes.harbor_03?.mortgaged).toBe(false);
+    expect(resolved.value.events.filter((e) => e.type === 'property:sold')).toHaveLength(2);
+    expect(resolved.value.events.filter((e) => e.type === 'property:mortgaged')).toHaveLength(0);
+  });
+
+  it('supports immediate single-step LIQUIDATE_RESOURCE, MORTGAGE_PROPERTY, and SELL_PROPERTY during DEBT_LIQUIDATION', () => {
+    const base = makeState('standard');
+    const timberPrice = base.marketPrices.timber;
+    const mortVal = calculateMortgageValue(TERRAIN_DEFINITIONS.gold.basePrice, 1, config);
+    const sellVal = calculatePropertySellValue(TERRAIN_DEFINITIONS.timber.basePrice, 1, false, config);
+
+    const debtState: GameState = {
+      ...base,
+      phase: 'LANDING_SETTLEMENT',
+      players: {
+        ...base.players,
+        human: { ...base.players.human!, cash: 20, timber: 3, crystal: 1 },
+      },
+      nodes: {
+        ...base.nodes,
+        harbor_02: { ...base.nodes.harbor_02!, ownerId: 'human', level: 1, mortgaged: false },
+        harbor_03: { ...base.nodes.harbor_03!, ownerId: 'human', level: 1, mortgaged: false },
+      },
+      pendingInteraction: {
+        kind: 'DEBT_LIQUIDATION',
+        playerId: 'human',
+        creditorId: 'crimson',
+        amountDue: 20 + timberPrice + mortVal + sellVal,
+        resumeStep: { kind: 'AFTER_EXPEDITION_TAX' },
+      },
+    };
+
+    // 1. Sell 1 timber immediately
+    const r1 = executeCommand(
+      debtState,
+      { type: 'LIQUIDATE_RESOURCE', actorId: 'human', clientSeq: 1, resource: 'timber', quantity: 1 },
+      config,
+    );
+    expect(isOk(r1)).toBe(true);
+    if (!isOk(r1)) return;
+    expect(r1.value.nextState.players.human?.timber).toBe(2);
+    expect(r1.value.nextState.players.human?.cash).toBe(20 + timberPrice);
+    expect(r1.value.nextState.pendingInteraction?.kind).toBe('DEBT_LIQUIDATION');
+
+    // 2. Mortgage harbor_02 immediately
+    const r2 = executeCommand(
+      r1.value.nextState,
+      { type: 'MORTGAGE_PROPERTY', actorId: 'human', clientSeq: 2, nodeId: 'harbor_02' },
+      config,
+    );
+    expect(isOk(r2)).toBe(true);
+    if (!isOk(r2)) return;
+    expect(r2.value.nextState.nodes.harbor_02?.mortgaged).toBe(true);
+    expect(r2.value.nextState.players.human?.cash).toBe(20 + timberPrice + mortVal);
+
+    // 3. Permanently sell harbor_03 immediately
+    const r3 = executeCommand(
+      r2.value.nextState,
+      { type: 'SELL_PROPERTY', actorId: 'human', clientSeq: 3, nodeId: 'harbor_03' },
+      config,
+    );
+    expect(isOk(r3)).toBe(true);
+    if (!isOk(r3)) return;
+    expect(r3.value.nextState.nodes.harbor_03?.ownerId).toBeNull();
+    expect(r3.value.nextState.players.human?.cash).toBe(20 + timberPrice + mortVal + sellVal);
+
+    // 4. Confirm debt settlement with 0 additional disposals
+    const r4 = executeCommand(
+      r3.value.nextState,
+      {
+        type: 'RESOLVE_DEBT',
+        actorId: 'human',
+        clientSeq: 4,
+        sellTimber: 0,
+        sellCrystal: 0,
+        mortgageNodeIds: [],
+      },
+      config,
+    );
+    expect(isOk(r4)).toBe(true);
+    if (!isOk(r4)) return;
+    expect(r4.value.nextState.pendingInteraction).toBeNull();
+    expect(r4.value.nextState.players.human?.cash).toBe(0);
   });
 });

@@ -1,10 +1,15 @@
 import { Application, Container, type Ticker } from 'pixi.js';
-import { ISLAND_DEFINITIONS } from '../config/entities.ts';
+import { ISLAND_DEFINITIONS, isBuyableTerrain } from '../config/entities.ts';
 import type { MapNode } from '../config/mapArchipelagoV2.ts';
 import type { GameState } from '../engine/state.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { useGameStore } from '../state/gameStore.ts';
-import { useUiStore, type BoardTheme, type TargetingState } from '../state/uiStore.ts';
+import {
+  useUiStore,
+  type BoardTheme,
+  type DebtDisposalOverlayState,
+  type TargetingState,
+} from '../state/uiStore.ts';
 import type { NodeId, PlayerId } from '../types/ids.ts';
 import { buildJunctionHighlightMap } from './boardVisualModel.ts';
 import { CameraController } from './CameraController.ts';
@@ -19,7 +24,6 @@ import { TextureAtlasCache, type TextureAtlasCacheStats } from './TextureAtlasCa
 
 const SKY_COLOR_PARCHMENT = 0xdceef8;
 const SKY_COLOR_ASTRAL = 0x070c1b;
-const DESKTOP_HOVER_DELAY_MS = 120;
 
 /**
  * 命令式 PixiJS v8 7 层手绘羊皮纸云海地图渲染器（WebGPU 优先 / WebGL2 自动回退，严禁 @pixi/react）。
@@ -48,8 +52,6 @@ export class BoardRenderer {
   private unsubscribeBusReset: (() => void) | null = null;
   private reducedMotionQuery: MediaQueryList | null = null;
   private reducedMotion = false;
-  private hoverTimer: ReturnType<typeof setTimeout> | null = null;
-  private hoverPendingNodeId: NodeId | null = null;
   private autoFollowPaused = true;
   private lastTrackedActivePlayerId: PlayerId | null = null;
   private destroyed = false;
@@ -97,6 +99,7 @@ export class BoardRenderer {
         game.visualTokenOverrides,
         ui.hoveredJunctionOptionIndex,
         ui.boardTheme,
+        ui.debtDisposalOverlay,
       );
     });
   }
@@ -108,14 +111,6 @@ export class BoardRenderer {
       ...snap,
       autoFollow: !this.autoFollowPaused,
     });
-  }
-
-  private clearHoverTimer(): void {
-    if (this.hoverTimer !== null) {
-      clearTimeout(this.hoverTimer);
-      this.hoverTimer = null;
-    }
-    this.hoverPendingNodeId = null;
   }
 
   async mount(container: HTMLElement): Promise<void> {
@@ -164,6 +159,9 @@ export class BoardRenderer {
     app.stage.on('pointertap', (ev) => {
       if (ev.target !== app.stage) return;
       if (this.camera?.wasDragGesture()) return;
+      if (useUiStore.getState().debtDisposalOverlay?.focusedNodeId) {
+        useUiStore.getState().setDebtDisposalFocusedNode(null);
+      }
       if (useGameStore.getState().selectedNodeId !== null) {
         useGameStore.getState().selectNode(null);
       }
@@ -178,17 +176,9 @@ export class BoardRenderer {
       app.canvas,
       () => {
         this.autoFollowPaused = true;
-        this.clearHoverTimer();
-        if (useUiStore.getState().hoveredNode !== null) {
-          useUiStore.getState().setHoveredNode(null);
-        }
         this.syncCameraUi();
       },
       () => {
-        this.clearHoverTimer();
-        if (useUiStore.getState().hoveredNode !== null) {
-          useUiStore.getState().setHoveredNode(null);
-        }
         this.syncCameraUi();
       },
     );
@@ -209,6 +199,7 @@ export class BoardRenderer {
       initialStore.visualTokenOverrides,
       useUiStore.getState().hoveredJunctionOptionIndex,
       useUiStore.getState().boardTheme,
+      useUiStore.getState().debtDisposalOverlay,
     );
 
     this.unsubscribe = useGameStore.subscribe(
@@ -240,16 +231,23 @@ export class BoardRenderer {
     this.unsubscribeUi = useUiStore.subscribe(
       (s) => ({
         targetingState: s.targetingState,
+        debtDisposalOverlay: s.debtDisposalOverlay,
         hoveredJunctionOptionIndex: s.hoveredJunctionOptionIndex,
         boardTheme: s.boardTheme,
       }),
       (next, prev) => {
         if (next.targetingState !== prev.targetingState) {
-          if (next.targetingState?.itemId === 'quantum_teleport') {
+          if (
+            next.targetingState?.itemId === 'quantum_teleport' ||
+            next.targetingState?.itemId === 'evolution_blueprint'
+          ) {
             this.fitAll(true);
           } else if (next.targetingState?.itemId === 'bridge_decree') {
             this.focusPlayer(useGameStore.getState().gameState.activePlayerId);
           }
+        }
+        if (next.debtDisposalOverlay !== null && prev.debtDisposalOverlay === null) {
+          this.fitAll(true);
         }
         if (next.boardTheme !== prev.boardTheme && this.app) {
           this.app.renderer.background.color =
@@ -261,6 +259,7 @@ export class BoardRenderer {
       {
         equalityFn: (a, b) =>
           a.targetingState === b.targetingState &&
+          a.debtDisposalOverlay === b.debtDisposalOverlay &&
           a.hoveredJunctionOptionIndex === b.hoveredJunctionOptionIndex &&
           a.boardTheme === b.boardTheme,
       },
@@ -358,12 +357,10 @@ export class BoardRenderer {
 
   dispose(): void {
     this.destroyed = true;
-    this.clearHoverTimer();
     if (this.reducedMotionQuery) {
       this.reducedMotionQuery.removeEventListener('change', this.onReducedMotionChange);
       this.reducedMotionQuery = null;
     }
-    useUiStore.getState().setHoveredNode(null);
     useUiStore.getState().setBridgePreview(null);
     this.unsubscribe?.();
     this.unsubscribe = null;
@@ -390,12 +387,22 @@ export class BoardRenderer {
   }
 
   private readonly handleNodeTap = (nodeId: NodeId): void => {
-    this.clearHoverTimer();
-    useUiStore.getState().setHoveredNode(null);
     useUiStore.getState().setBridgePreview(null);
 
-    const activeTarget = useUiStore.getState().targetingState;
+    const uiState = useUiStore.getState();
     const game = useGameStore.getState();
+
+    if (uiState.debtDisposalOverlay !== null) {
+      const rt = game.gameState.nodes[nodeId];
+      if (rt && rt.ownerId === 'human' && isBuyableTerrain(rt.terrain)) {
+        uiState.setDebtDisposalFocusedNode(nodeId);
+      } else {
+        uiState.setDebtDisposalFocusedNode(null);
+      }
+      return;
+    }
+
+    const activeTarget = uiState.targetingState;
 
     if (activeTarget) {
       const evalInfo = activeTarget.preview[nodeId];
@@ -433,29 +440,6 @@ export class BoardRenderer {
     game.selectNode(nodeId);
   };
 
-  private readonly handleNodeHoverStart = (
-    nodeId: NodeId,
-    clientX: number,
-    clientY: number,
-  ): void => {
-    if (this.camera?.wasDragGesture()) return;
-    this.clearHoverTimer();
-    this.hoverPendingNodeId = nodeId;
-    this.hoverTimer = setTimeout(() => {
-      if (this.destroyed || this.hoverPendingNodeId !== nodeId) return;
-      useUiStore.getState().setHoveredNode({ nodeId, clientX, clientY });
-    }, DESKTOP_HOVER_DELAY_MS);
-  };
-
-  private readonly handleNodeHoverEnd = (nodeId: NodeId): void => {
-    if (this.hoverPendingNodeId === nodeId) {
-      this.clearHoverTimer();
-    }
-    if (useUiStore.getState().hoveredNode?.nodeId === nodeId) {
-      useUiStore.getState().setHoveredNode(null);
-    }
-  };
-
   private readonly handleBridgeTap = (info: BridgeClickInfo): void => {
     useUiStore.getState().setBridgePreview({
       bridgeId: info.bridge.id,
@@ -473,6 +457,7 @@ export class BoardRenderer {
     visualTokenOverrides: Readonly<Record<PlayerId, NodeId>>,
     hoveredJunctionOptionIndex: number | null,
     theme: BoardTheme,
+    debtDisposalOverlay: DebtDisposalOverlayState | null = null,
   ): void {
     const config = useGameStore.getState().config;
     const map = config.map;
@@ -504,11 +489,10 @@ export class BoardRenderer {
       this.textureCache,
       {
         onNodeTap: this.handleNodeTap,
-        onNodeHoverStart: this.handleNodeHoverStart,
-        onNodeHoverEnd: this.handleNodeHoverEnd,
         wasDragGesture: () => this.camera?.wasDragGesture() ?? false,
       },
       theme,
+      debtDisposalOverlay,
     );
     this.fogSecretLayer.render(map, state, this.textureCache, theme);
     this.tokenLayer.render(nodeLookup, state, visualTokenOverrides, this.textureCache);
@@ -518,6 +502,8 @@ export class BoardRenderer {
       targetingState,
       junctionMap,
       hoveredJunctionOptionIndex,
+      state,
+      debtDisposalOverlay,
     );
   }
 }

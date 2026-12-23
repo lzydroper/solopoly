@@ -8,6 +8,7 @@ import {
   calculateMortgageValue,
   calculateNodeToll,
   calculateNodeYield,
+  calculatePropertySellValue,
   computeVaultLevel,
   countAdjacentSameOwner,
   getVaultSettlementBonusRatio,
@@ -182,21 +183,66 @@ export function grantRandomRelic(
 /**
  * 完整 0–5 章起锚港爆发清算：清空印章、结算全部未抵押领地基准产出、发额外金/晶/道具/遗物并推进宝库阶数。
  */
-export function settleHarbor(
+export interface PlayerHarborSettlementPreview {
+  readonly stampCount: number;
+  readonly ownedUnmortgagedCount: number;
+  readonly baseGold: number;
+  readonly baseTimber: number;
+  readonly baseCrystal: number;
+  readonly goldEarned: number;
+  readonly timberEarned: number;
+  readonly crystalEarned: number;
+  readonly bonusItems: number;
+  readonly bonusRelics: number;
+  readonly stampMultiplier: number;
+  readonly settlementMultiplier: number;
+}
+
+/**
+ * 精确预估玩家携指定印章数回港清算收益（settleHarbor 唯一事实源）。
+ */
+export function previewPlayerHarborSettlement(
   state: GameState,
   playerId: PlayerId,
   config: GameConfig,
-  events: DomainEvent[],
-  promptOverflowForHuman = false,
-): GameState {
+  overrideStampCount?: number,
+): PlayerHarborSettlementPreview {
   const player = state.players[playerId];
   if (!player) {
-    return state;
+    return {
+      stampCount: 0,
+      ownedUnmortgagedCount: 0,
+      baseGold: 0,
+      baseTimber: 0,
+      baseCrystal: 0,
+      goldEarned: 0,
+      timberEarned: 0,
+      crystalEarned: 0,
+      bonusItems: 0,
+      bonusRelics: 0,
+      stampMultiplier: 0,
+      settlementMultiplier: 1,
+    };
   }
-  const stampCount = Math.min(player.stamps.length, MAX_STAMPS);
+
+  const rawStamps = overrideStampCount ?? player.stamps.length;
+  const stampCount = Math.max(0, Math.min(rawStamps, MAX_STAMPS));
   const tier = config.balance.stampSettlementTiers[stampCount];
   if (!tier) {
-    return state;
+    return {
+      stampCount,
+      ownedUnmortgagedCount: 0,
+      baseGold: 0,
+      baseTimber: 0,
+      baseCrystal: 0,
+      goldEarned: 0,
+      timberEarned: 0,
+      crystalEarned: 0,
+      bonusItems: 0,
+      bonusRelics: 0,
+      stampMultiplier: 0,
+      settlementMultiplier: 1,
+    };
   }
 
   let totalBaseGold = 0;
@@ -241,6 +287,40 @@ export function settleHarbor(
     astralPrismCrystal +
     endlessGranaryCrystal;
 
+  return {
+    stampCount,
+    ownedUnmortgagedCount,
+    baseGold: totalBaseGold,
+    baseTimber: totalTimber,
+    baseCrystal: totalBaseCrystal,
+    goldEarned,
+    timberEarned,
+    crystalEarned,
+    bonusItems: tier.bonusItems,
+    bonusRelics: tier.bonusRelics,
+    stampMultiplier: tier.multiplier,
+    settlementMultiplier: settlementMul,
+  };
+}
+
+export function settleHarbor(
+  state: GameState,
+  playerId: PlayerId,
+  config: GameConfig,
+  events: DomainEvent[],
+  promptOverflowForHuman = false,
+): GameState {
+  const player = state.players[playerId];
+  if (!player) {
+    return state;
+  }
+  const preview = previewPlayerHarborSettlement(state, playerId, config);
+  const { stampCount, goldEarned, timberEarned, crystalEarned, bonusItems, bonusRelics } = preview;
+  const tier = config.balance.stampSettlementTiers[stampCount];
+  if (!tier) {
+    return state;
+  }
+
   const rawNextCumulative = player.cumulativeSettledGold + goldEarned;
   const nextCumulative = Number.isFinite(rawNextCumulative) ? Math.max(0, rawNextCumulative) : Math.max(0, player.cumulativeSettledGold);
   const prevVaultLevel = player.vaultLevel;
@@ -275,14 +355,14 @@ export function settleHarbor(
     });
   }
 
-  for (let i = 0; i < tier.bonusItems; i += 1) {
+  for (let i = 0; i < bonusItems; i += 1) {
     next = grantRandomItem(next, playerId, events, {
       promptOverflowForHuman,
       source: 'harbor',
       resumePhase: 'POST_ROLL_ACTION',
     });
   }
-  for (let i = 0; i < tier.bonusRelics; i += 1) {
+  for (let i = 0; i < bonusRelics; i += 1) {
     next = grantRandomRelic(next, playerId, events);
   }
 
@@ -1230,6 +1310,47 @@ export function settlePaymentOrDebt(
         type: 'property:mortgaged',
         playerId: payerId,
         nodeId: candidate.nodeId,
+        goldReceived: candidate.value,
+      });
+    }
+  }
+
+  if (cash < safeDue) {
+    const sellCandidates = Object.values(next.nodes)
+      .filter((n) => n.ownerId === payerId && isBuyableTerrain(n.terrain))
+      .map((n) => {
+        const sellVal = calculatePropertySellValue(
+          TERRAIN_DEFINITIONS[n.terrain].basePrice,
+          n.level,
+          n.mortgaged,
+          config,
+        );
+        return {
+          nodeId: n.nodeId,
+          wasMortgaged: n.mortgaged,
+          level: n.level,
+          value: sellVal,
+        };
+      })
+      .filter((c) => c.value > 0)
+      .sort((a, b) => a.level - b.level || a.value - b.value || a.nodeId.localeCompare(b.nodeId));
+
+    for (const candidate of sellCandidates) {
+      if (cash >= safeDue) break;
+      cash += candidate.value;
+      next = withNode(next, candidate.nodeId, (n) => ({
+        ...n,
+        ownerId: null,
+        level: 0,
+        evolution: null,
+        mortgaged: false,
+      }));
+      next = withPlayer(next, payerId, (p) => ({ ...p, cash: p.cash + candidate.value }));
+      events.push({
+        type: 'property:sold',
+        playerId: payerId,
+        nodeId: candidate.nodeId,
+        wasMortgaged: candidate.wasMortgaged,
         goldReceived: candidate.value,
       });
     }

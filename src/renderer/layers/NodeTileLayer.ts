@@ -7,9 +7,10 @@ import {
 } from '../../assets/svg/index.ts';
 import { getPlayerColorHex } from '../../config/aiProfiles.ts';
 import { CAMERA_ZOOM_MAX } from '../../config/constants.ts';
+import { isBuyableTerrain } from '../../config/entities.ts';
 import type { MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { GameConfig, GameState } from '../../engine/state.ts';
-import type { BoardTheme, TargetingState } from '../../state/uiStore.ts';
+import type { BoardTheme, DebtDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
 import type { IslandId, NodeId } from '../../types/ids.ts';
 import { evaluateDangerToll } from '../../engine/economy.ts';
 import type { TextureAtlasCache } from '../TextureAtlasCache.ts';
@@ -47,8 +48,6 @@ const SUCCESS_COLOR = 0x1f6e4a;
 
 export interface NodeTileInteractionHandlers {
   readonly onNodeTap: (nodeId: NodeId) => void;
-  readonly onNodeHoverStart: (nodeId: NodeId, clientX: number, clientY: number) => void;
-  readonly onNodeHoverEnd: (nodeId: NodeId) => void;
   readonly wasDragGesture: () => boolean;
 }
 
@@ -114,6 +113,7 @@ export class NodeTileLayer {
     textureCache: TextureAtlasCache,
     handlers: NodeTileInteractionHandlers,
     theme: BoardTheme = 'parchment',
+    debtDisposalOverlay: DebtDisposalOverlayState | null = null,
   ): void {
     this.animatedAuras.length = 0;
     const removed = this.container.removeChildren();
@@ -133,6 +133,7 @@ export class NodeTileLayer {
         handlers,
         theme,
         textResolution,
+        debtDisposalOverlay,
       );
     }
   }
@@ -207,6 +208,7 @@ export class NodeTileLayer {
     handlers: NodeTileInteractionHandlers,
     theme: BoardTheme,
     textResolution: number,
+    debtDisposalOverlay: DebtDisposalOverlayState | null = null,
   ): void {
     const isAstral = theme === 'astral';
     const runtime = state.nodes[node.id];
@@ -215,12 +217,26 @@ export class NodeTileLayer {
 
     const targetEval = targetingState ? targetingState.preview[node.id] : undefined;
     const isValidTarget = targetEval?.valid === true;
+    const isDebtOwnedTarget =
+      debtDisposalOverlay !== null &&
+      runtime?.ownerId === 'human' &&
+      isBuyableTerrain(runtime.terrain);
     const isFoggedSecret = node.isSecret && !(runtime?.secretDiscovered ?? false);
 
     nodeContainer.eventMode = 'static';
-    nodeContainer.cursor = targetingState ? (isValidTarget ? 'pointer' : 'not-allowed') : 'pointer';
+    nodeContainer.cursor = debtDisposalOverlay
+      ? isDebtOwnedTarget
+        ? 'pointer'
+        : 'default'
+      : targetingState
+        ? isValidTarget
+          ? 'pointer'
+          : 'not-allowed'
+        : 'pointer';
 
-    if (targetingState && !isValidTarget) {
+    if (debtDisposalOverlay && !isDebtOwnedTarget) {
+      nodeContainer.alpha = 0.32;
+    } else if (targetingState && !isValidTarget) {
       nodeContainer.alpha = 0.36;
     }
 
@@ -230,23 +246,85 @@ export class NodeTileLayer {
       handlers.onNodeTap(node.id);
     });
 
-    nodeContainer.on('pointerover', (event) => {
-      if (event.pointerType !== 'mouse') return;
-      handlers.onNodeHoverStart(node.id, event.clientX, event.clientY);
-    });
-
-    nodeContainer.on('pointerout', (event) => {
-      if (event.pointerType !== 'mouse') return;
-      handlers.onNodeHoverEnd(node.id);
-    });
-
     const radius = node.terrain === 'start' ? 28 : node.terrain === 'checkpoint' ? 25 : 22;
+    const human = state.players.human;
+    const humanStampCount = human && !human.bankrupt ? human.stamps.length : 0;
+    const isCheckpoint = node.terrain === 'checkpoint';
+    const isCheckpointStamped =
+      isCheckpoint && human !== undefined && !human.bankrupt && human.stamps.includes(node.islandId);
+    const isHarborReadyToSettle = node.terrain === 'start' && humanStampCount >= 3;
+    const isHarborFullStamps = node.terrain === 'start' && humanStampCount >= 5;
     const danger = evaluateDangerToll(state, node.id, config);
     const ownerColor =
       runtime?.ownerId !== null && runtime?.ownerId !== undefined
         ? getPlayerColorHex(runtime.ownerId)
         : null;
     const gfx = new Graphics();
+
+    // 0. 检查点未盖章呼吸信标 & 起锚港湾高印章（>=3 / 5/5）回港清算金环
+    if (isCheckpoint && !isCheckpointStamped && !debtDisposalOverlay) {
+      const beaconColor = isAstral ? 0xf06b65 : DANGER_COLOR;
+      const outerGlow = new Graphics();
+      outerGlow.circle(0, 0, radius + 12);
+      outerGlow.fill({ color: beaconColor, alpha: isAstral ? 0.16 : 0.14 });
+      nodeContainer.addChild(outerGlow);
+
+      const orbitRing = new Graphics();
+      const ringR = radius + 8.5;
+      const segments = 10;
+      const arcSpan = (Math.PI * 2) / segments;
+      for (let i = 0; i < segments; i += 1) {
+        const startAng = i * arcSpan;
+        const endAng = startAng + arcSpan * 0.52;
+        orbitRing.moveTo(Math.cos(startAng) * ringR, Math.sin(startAng) * ringR);
+        orbitRing.arc(0, 0, ringR, startAng, endAng);
+      }
+      orbitRing.stroke({
+        color: beaconColor,
+        width: 1.7,
+        alpha: isAstral ? 0.8 : 0.72,
+        cap: 'round',
+      });
+      nodeContainer.addChild(orbitRing);
+
+      this.animatedAuras.push({
+        outerGlow,
+        orbitRing,
+        phase: node.x * 0.011 + node.y * 0.015,
+        isAstral,
+        spinSpeed: 0.24,
+      });
+    } else if (isHarborReadyToSettle && !debtDisposalOverlay) {
+      const goldColor = isAstral ? 0xf7cc66 : GOLD_PRIMARY;
+      const outerGlow = new Graphics();
+      outerGlow.circle(0, 0, radius + (isHarborFullStamps ? 19 : 15));
+      outerGlow.fill({ color: goldColor, alpha: isHarborFullStamps ? 0.24 : 0.16 });
+      outerGlow.circle(0, 0, radius + 10);
+      outerGlow.fill({ color: goldColor, alpha: isHarborFullStamps ? 0.3 : 0.2 });
+      nodeContainer.addChild(outerGlow);
+
+      const orbitRing = new Graphics();
+      const ringR = radius + (isHarborFullStamps ? 13 : 10.5);
+      orbitRing.circle(0, 0, ringR);
+      orbitRing.stroke({
+        color: goldColor,
+        width: isHarborFullStamps ? 2.4 : 1.8,
+        alpha: isHarborFullStamps ? 0.92 : 0.76,
+      });
+      if (isHarborFullStamps) {
+        orbitRing.circle(0, 0, ringR + 5);
+        orbitRing.stroke({ color: goldColor, width: 1.2, alpha: 0.52 });
+      }
+      nodeContainer.addChild(orbitRing);
+
+      this.animatedAuras.push({
+        outerGlow,
+        orbitRing,
+        phase: 0,
+        isAstral: false,
+        spinSpeed: 0,
+      });
+    }
 
     // 1. 底层「势力光晕 / 水彩晕染盘」（拆出独立动效节点：呼吸光晕 + 缓慢旋转星象轨道环）
     if (ownerColor !== null) {
@@ -303,18 +381,22 @@ export class NodeTileLayer {
       gfx.fill({ color: INK_PRIMARY, alpha: 0.14 });
     }
 
-    // 2. 节点基底 + 有主地块领主色轻着色 + 中心建筑干净衬底
+    // 2. 节点基底 + 有主地块领主色轻着色 + 检查点已盖章绿金沉淀底 + 中心建筑干净衬底
     const baseFill = runtime?.mortgaged
       ? isAstral
         ? 0x262e42
         : MORTGAGE_TINT
-      : isAstral
-        ? runtime?.ownerId
-          ? 0x16223d
-          : 0x152039
-        : runtime?.ownerId
-          ? SURFACE_CLOUD
-          : ISLAND_COLORS[node.islandId];
+      : isCheckpointStamped
+        ? isAstral
+          ? 0x132b29
+          : 0xd9ecde
+        : isAstral
+          ? runtime?.ownerId
+            ? 0x16223d
+            : 0x152039
+          : runtime?.ownerId
+            ? SURFACE_CLOUD
+            : ISLAND_COLORS[node.islandId];
     gfx.circle(0, 0, radius);
     gfx.fill({ color: baseFill, alpha: isAstral ? 0.96 : 0.98 });
 
@@ -346,26 +428,47 @@ export class NodeTileLayer {
           : GOLD_PRIMARY
         : ownerColor !== null
           ? ownerColor
-          : node.isChokepoint
-            ? isAstral
-              ? 0xe0a238
-              : WARNING_COLOR
-            : isAstral
-              ? 0x5d76a6
-              : 0x6f5a44;
+          : isCheckpoint
+            ? isCheckpointStamped
+              ? isAstral
+                ? 0x45c98e
+                : SUCCESS_COLOR
+              : isAstral
+                ? 0xf06b65
+                : DANGER_COLOR
+            : isHarborReadyToSettle
+              ? isAstral
+                ? 0xf7cc66
+                : GOLD_PRIMARY
+              : node.isChokepoint
+                ? isAstral
+                  ? 0xe0a238
+                  : WARNING_COLOR
+                : isAstral
+                  ? 0x5d76a6
+                  : 0x6f5a44;
     const strokeWidth = isValidTarget
       ? 4.5
       : selectedNodeId === node.id
         ? 4.2
         : ownerColor !== null
           ? 4.2
-          : 1.8;
+          : isCheckpoint || isHarborReadyToSettle
+            ? 3.2
+            : 1.8;
 
     gfx.circle(0, 0, radius);
     gfx.stroke({
       color: strokeColor,
       width: strokeWidth,
-      alpha: ownerColor || selectedNodeId === node.id || isValidTarget ? 1 : 0.78,
+      alpha:
+        ownerColor ||
+        selectedNodeId === node.id ||
+        isValidTarget ||
+        isCheckpoint ||
+        isHarborReadyToSettle
+          ? 1
+          : 0.78,
     });
 
     // 有主地块增加精致内衬高亮环，让领主色环更立体
@@ -410,8 +513,51 @@ export class NodeTileLayer {
           : getTerrainIconId(effectiveTerrain);
       const centerSprite = this.createSprite(textureCache, centerIconId, radius * 1.18);
       if (centerSprite) {
+        if (isCheckpointStamped) {
+          centerSprite.alpha = 0.66;
+        }
         nodeContainer.addChild(centerSprite);
       }
+    }
+
+    // 检查点已盖章绿金勾角标（右上角，使用预加载 badge_checked 矢量图章）
+    if (isCheckpointStamped) {
+      const sealX = radius * 0.72;
+      const sealY = -radius * 0.72;
+      const sealBackdrop = new Graphics();
+      sealBackdrop.circle(sealX, sealY, 10.5);
+      sealBackdrop.fill({ color: isAstral ? 0x0b1624 : SURFACE_CLOUD, alpha: 0.96 });
+      sealBackdrop.stroke({ color: isAstral ? 0x45c98e : SUCCESS_COLOR, width: 1.8 });
+      nodeContainer.addChild(sealBackdrop);
+
+      const checkedSprite = this.createSprite(textureCache, 'badge_checked', 18);
+      if (checkedSprite) {
+        checkedSprite.position.set(sealX, sealY);
+        nodeContainer.addChild(checkedSprite);
+      }
+    }
+
+    // 起锚港湾高印章（>=3 枚）顶部轻量清算提示牌
+    if (isHarborReadyToSettle && !debtDisposalOverlay) {
+      const labelStr = isHarborFullStamps ? '5/5 满印清算' : `${humanStampCount}/5 可清算`;
+      const pillW = isHarborFullStamps ? 76 : 62;
+      const pillBg = new Graphics();
+      pillBg.roundRect(-pillW / 2, -radius - 23, pillW, 17, 6);
+      pillBg.fill({ color: isHarborFullStamps ? GOLD_PRIMARY : WARNING_SOFT, alpha: 0.96 });
+      pillBg.stroke({
+        color: isHarborFullStamps ? SURFACE_CLOUD : GOLD_PRIMARY,
+        width: 1.5,
+      });
+      nodeContainer.addChild(pillBg);
+
+      const pillText = new Text({
+        text: labelStr,
+        style: isHarborFullStamps ? this.numericWhiteStyle : this.numericWarningStyle,
+        resolution: textResolution,
+      });
+      pillText.anchor.set(0.5);
+      pillText.position.set(0, -radius - 14.5);
+      nodeContainer.addChild(pillText);
     }
 
     // 归属玩家色盲安全实体纹章盾徽（左上角探出，带领主色圆盾底与清晰描边）

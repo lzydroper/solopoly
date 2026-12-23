@@ -201,6 +201,7 @@ describe('Story 2.3 relics, vault, Lv.4 evolution, 3x3 talents & 5-step bounties
           cash: 5000,
           timber: 20,
           crystal: 15,
+          items: ['evolution_blueprint'],
           relics: ['titan_wrench'],
         },
         crimson: {
@@ -217,39 +218,110 @@ describe('Story 2.3 relics, vault, Lv.4 evolution, 3x3 talents & 5-step bounties
       },
     };
 
-    // Upgrade Lv.3 remotely -> opens LV4_EVOLUTION without consuming quota yet
-    const openEvo = executeCommand(
+    // Regular remote upgrade is capped at Lv.3 and rejects Lv.3 -> Lv.4 without blueprint item
+    const directRemoteEvo = executeCommand(
       state,
       { type: 'UPGRADE_PROPERTY', actorId: 'human', clientSeq: 1, nodeId: 'harbor_04', isRemote: true },
       config,
     );
+    expect(directRemoteEvo.ok).toBe(false);
+    if (!directRemoteEvo.ok) {
+      expect(directRemoteEvo.error.code).toBe('REMOTE_EVOLUTION_REQUIRES_BLUEPRINT');
+    }
+
+    // Use evolution_blueprint -> opens LV4_EVOLUTION remotely; cancelling refunds the blueprint
+    const openEvoForCancel = executeCommand(
+      state,
+      {
+        type: 'USE_ITEM',
+        actorId: 'human',
+        clientSeq: 1,
+        itemId: 'evolution_blueprint',
+        targetNodeId: 'harbor_04',
+      },
+      config,
+    );
+    expect(isOk(openEvoForCancel)).toBe(true);
+    if (!isOk(openEvoForCancel)) return;
+    expect(openEvoForCancel.value.nextState.pendingInteraction?.kind).toBe('LV4_EVOLUTION');
+    expect(openEvoForCancel.value.nextState.players.human?.items).toEqual([]);
+
+    const cancelledRemote = executeCommand(
+      openEvoForCancel.value.nextState,
+      { type: 'RESOLVE_LV4_EVOLUTION', actorId: 'human', clientSeq: 2, cancel: true },
+      config,
+    );
+    expect(isOk(cancelledRemote)).toBe(true);
+    if (!isOk(cancelledRemote)) return;
+    expect(cancelledRemote.value.nextState.pendingInteraction).toBeNull();
+    expect(cancelledRemote.value.nextState.players.human?.items).toEqual(['evolution_blueprint']);
+
+    // Use evolution_blueprint again and confirm fortress evolution -> deducts 80% cost (titan_wrench),
+    // sets level=4 evolution='fortress', and does NOT consume the per-turn remote upgrade quota
+    const openEvo = executeCommand(
+      cancelledRemote.value.nextState,
+      {
+        type: 'USE_ITEM',
+        actorId: 'human',
+        clientSeq: 3,
+        itemId: 'evolution_blueprint',
+        targetNodeId: 'harbor_04',
+      },
+      config,
+    );
     expect(isOk(openEvo)).toBe(true);
     if (!isOk(openEvo)) return;
-    expect(openEvo.value.nextState.pendingInteraction?.kind).toBe('LV4_EVOLUTION');
-    expect(openEvo.value.nextState.players.human?.remoteUpgradeUsedThisTurn).toBe(false);
 
-    // Confirm fortress evolution -> deducts 80% cost (titan_wrench), sets level=4 evolution='fortress', consumes remote quota
     const expectedCost = calculateUpgradeCost(280, 3, state.players.human!, config)!;
     const evolved = executeCommand(
       openEvo.value.nextState,
-      { type: 'RESOLVE_LV4_EVOLUTION', actorId: 'human', clientSeq: 2, branch: 'fortress' },
+      { type: 'RESOLVE_LV4_EVOLUTION', actorId: 'human', clientSeq: 4, branch: 'fortress' },
       config,
     );
     expect(isOk(evolved)).toBe(true);
     if (!isOk(evolved)) return;
     expect(evolved.value.nextState.nodes.harbor_04?.level).toBe(4);
     expect(evolved.value.nextState.nodes.harbor_04?.evolution).toBe('fortress');
-    expect(evolved.value.nextState.players.human?.remoteUpgradeUsedThisTurn).toBe(true);
+    expect(evolved.value.nextState.players.human?.remoteUpgradeUsedThisTurn).toBe(false);
     expect(evolved.value.nextState.players.human?.cash).toBe(5000 - expectedCost.gold);
 
-    // Attempting second remote upgrade same turn is rejected (shared remote quota!)
-    const secondRemote = executeCommand(
+    // Free remote upgrade (even Lv.1 -> Lv.2) is rejected without evolution_blueprint
+    const freeRemoteAttempt = executeCommand(
       evolved.value.nextState,
-      { type: 'UPGRADE_PROPERTY', actorId: 'human', clientSeq: 3, nodeId: 'harbor_06', isRemote: true },
+      { type: 'UPGRADE_PROPERTY', actorId: 'human', clientSeq: 5, nodeId: 'harbor_06', isRemote: true },
       config,
     );
-    expect(secondRemote.ok).toBe(false);
-    if (!secondRemote.ok) expect(secondRemote.error.code).toBe('REMOTE_UPGRADE_EXHAUSTED');
+    expect(freeRemoteAttempt.ok).toBe(false);
+    if (!freeRemoteAttempt.ok) {
+      expect(freeRemoteAttempt.error.code).toBe('REMOTE_EVOLUTION_REQUIRES_BLUEPRINT');
+    }
+
+    // With another evolution_blueprint scroll, Lv.1 -> Lv.2 upgrades remotely and consumes 1 scroll
+    const withAnotherScroll: GameState = {
+      ...evolved.value.nextState,
+      players: {
+        ...evolved.value.nextState.players,
+        human: {
+          ...evolved.value.nextState.players.human!,
+          items: ['evolution_blueprint'],
+        },
+      },
+    };
+    const remoteLv2 = executeCommand(
+      withAnotherScroll,
+      {
+        type: 'USE_ITEM',
+        actorId: 'human',
+        clientSeq: 5,
+        itemId: 'evolution_blueprint',
+        targetNodeId: 'harbor_06',
+      },
+      config,
+    );
+    expect(isOk(remoteLv2)).toBe(true);
+    if (!isOk(remoteLv2)) return;
+    expect(remoteLv2.value.nextState.nodes.harbor_06?.level).toBe(2);
+    expect(remoteLv2.value.nextState.players.human?.items).toEqual([]);
 
     // Enemy landing on Lv.4 fortress and surviving gets siphoned 1 crystal
     const siphonEvents: import('../../src/engine/events.ts').DomainEvent[] = [];
@@ -566,10 +638,26 @@ describe('Story 2.3 relics, vault, Lv.4 evolution, 3x3 talents & 5-step bounties
       'bounty_terraform_or_bridge',
     ]);
 
-    // Ring 4: Lv.4 evolution on harbor_06 -> grants 1 relic
+    // Ring 4: Lv.4 evolution on harbor_06 via evolution_blueprint -> grants 1 relic
+    const preR4State: GameState = {
+      ...r3.value.nextState,
+      players: {
+        ...r3.value.nextState.players,
+        human: {
+          ...r3.value.nextState.players.human!,
+          items: [...r3.value.nextState.players.human!.items, 'evolution_blueprint'],
+        },
+      },
+    };
     const preR4 = executeCommand(
-      r3.value.nextState,
-      { type: 'UPGRADE_PROPERTY', actorId: 'human', clientSeq: 4, nodeId: 'harbor_06', isRemote: true },
+      preR4State,
+      {
+        type: 'USE_ITEM',
+        actorId: 'human',
+        clientSeq: 4,
+        itemId: 'evolution_blueprint',
+        targetNodeId: 'harbor_06',
+      },
       config,
     );
     expect(isOk(preR4)).toBe(true);

@@ -259,9 +259,9 @@ function expectEmptyExcept(summary: AtomicSummary, keys: readonly (keyof AtomicS
 }
 
 describe('Story 2.1 SSOT registries and rules', () => {
-  it('exposes canonical 12-item and 12-event registries with complete metadata', () => {
-    expect(ITEM_IDS).toHaveLength(12);
-    expect(new Set(ITEM_IDS).size).toBe(12);
+  it('exposes canonical 13-item and 12-event registries with complete metadata', () => {
+    expect(ITEM_IDS).toHaveLength(13);
+    expect(new Set(ITEM_IDS).size).toBe(13);
     expect([...ITEM_IDS].sort()).toEqual(Object.keys(ITEM_DEFINITIONS).sort());
 
     expect(MYSTERY_EVENT_IDS).toHaveLength(12);
@@ -288,6 +288,7 @@ describe('Story 2.1 SSOT registries and rules', () => {
       harvest_surge: 380,
       buyout_coupon: 350,
       rps_robot: 440,
+      evolution_blueprint: 380,
     });
 
     const emojiPattern = /\p{Extended_Pictographic}/u;

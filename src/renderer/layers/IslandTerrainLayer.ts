@@ -1,5 +1,6 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { CAMERA_ZOOM_MAX } from '../../config/constants.ts';
+import { APP_COPY } from '../../config/copyTemplates.ts';
 import { ISLAND_DEFINITIONS } from '../../config/entities.ts';
 import type { MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { BoardTheme } from '../../state/uiStore.ts';
@@ -108,7 +109,10 @@ export class IslandTerrainLayer {
 
     if (!isAstral) {
       this.drawNauticalCompass(terrainGfx);
+    } else {
+      this.drawAstralCompass(terrainGfx);
     }
+    this.addCartographicCartouche(terrainGfx, isAstral);
 
     let islandIndex = 1;
     for (const [islandId, nodes] of byIsland) {
@@ -259,6 +263,84 @@ export class IslandTerrainLayer {
     gfx.poly(points, true);
     gfx.fill({ color: 0xf6ebd4, alpha: 0.62 });
     gfx.stroke({ color: INK_PRIMARY, width: 1.4, alpha: 0.36 });
+  }
+
+  private drawAstralCompass(gfx: Graphics): void {
+    const cx = -630;
+    const cy = 505;
+    gfx.circle(cx, cy, 48);
+    gfx.stroke({ color: GOLD_BRIGHT, width: 1.2, alpha: 0.26 });
+    gfx.circle(cx, cy, 34);
+    gfx.stroke({ color: 0x6ea8e5, width: 0.9, alpha: 0.2 });
+
+    const points = [
+      cx, cy - 40,
+      cx + 7, cy - 7,
+      cx + 40, cy,
+      cx + 7, cy + 7,
+      cx, cy + 40,
+      cx - 7, cy + 7,
+      cx - 40, cy,
+      cx - 7, cy - 7,
+    ];
+    gfx.poly(points, true);
+    gfx.fill({ color: 0x162447, alpha: 0.55 });
+    gfx.stroke({ color: GOLD_BRIGHT, width: 1.2, alpha: 0.38 });
+  }
+
+  /**
+   * 藏于左下角开阔云海处的古典海图题铭（随缩放自然显隐，替代顶栏游戏名）。
+   */
+  private addCartographicCartouche(gfx: Graphics, isAstral: boolean): void {
+    const x = -562;
+    const y = 504;
+    const lineColor = isAstral ? GOLD_BRIGHT : BORDER_BRONZE;
+    const inkColor = isAstral ? GOLD_BRIGHT : INK_PRIMARY;
+    const subColor = isAstral ? 0x9bb7e0 : 0x5c4734;
+
+    // 上下精致双装饰线
+    gfx.moveTo(x, y - 34).lineTo(x + 228, y - 34);
+    gfx.moveTo(x, y + 32).lineTo(x + 228, y + 32);
+    gfx.stroke({ color: lineColor, width: 1.2, alpha: isAstral ? 0.3 : 0.38 });
+
+    gfx.moveTo(x + 6, y - 30).lineTo(x + 196, y - 30);
+    gfx.moveTo(x + 6, y + 28).lineTo(x + 196, y + 28);
+    gfx.stroke({ color: lineColor, width: 0.7, alpha: isAstral ? 0.18 : 0.24 });
+
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const textResolution = Math.min(4, Math.max(3, Math.ceil(dpr * CAMERA_ZOOM_MAX)));
+
+    const title = new Text({
+      text: APP_COPY.gameTitle,
+      style: new TextStyle({
+        fontFamily: '"Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif',
+        fontSize: 30,
+        fontWeight: '700',
+        fill: inkColor,
+        letterSpacing: 8,
+      }),
+      resolution: textResolution,
+    });
+    title.anchor.set(0, 0.5);
+    title.position.set(x + 4, y - 8);
+    title.alpha = isAstral ? 0.34 : 0.32;
+    this.container.addChild(title);
+
+    const subtitle = new Text({
+      text: 'ARCHIPELAGO II · 云端航海图',
+      style: new TextStyle({
+        fontFamily: '"SF Mono", "Cascadia Mono", Consolas, ui-monospace, monospace',
+        fontSize: 10.5,
+        fontWeight: '600',
+        fill: subColor,
+        letterSpacing: 1.8,
+      }),
+      resolution: textResolution,
+    });
+    subtitle.anchor.set(0, 0.5);
+    subtitle.position.set(x + 6, y + 16);
+    subtitle.alpha = isAstral ? 0.34 : 0.36;
+    this.container.addChild(subtitle);
   }
 
   dispose(): void {

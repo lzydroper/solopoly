@@ -17,7 +17,7 @@ export const MAX_REMOTE_UPGRADES_PER_TURN = 1 as const;
 export const MAX_AI_OPPONENTS = 5 as const;
 export const MIN_AI_OPPONENTS = 1 as const;
 export const TOTAL_RELIC_COUNT = 10 as const;
-export const TOTAL_ITEM_COUNT = 12 as const;
+export const TOTAL_ITEM_COUNT = 13 as const;
 
 export const CAMERA_ZOOM_MIN = 0.22 as const;
 export const CAMERA_ZOOM_MAX = 2.0 as const;
@@ -37,6 +37,11 @@ export const FIXED_PLAYBACK_MS = {
   DICE_ROLL: 480,
   BRIDGE_TOGGLE: 560,
   STAMP_BOUNCE: 340,
+  BARRICADE_HIT: 520,
+  ROBOT_DUEL: 620,
+  ROBOT_DESTROYED: 480,
+  ITEM_ACTION: 440,
+  TERRAFORM: 420,
   REDUCED_MOTION: 120,
 } as const;
 

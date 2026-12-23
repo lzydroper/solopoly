@@ -347,7 +347,8 @@ export function applyPeriodicTurnTriggers(
 
 /**
  * 结算 LV4_EVOLUTION 双分支进化弹窗（确认或取消）。
- * 远程进化严格与常规远程升级共享每回合 1 次 remoteUpgradeUsedThisTurn 额度。
+ * 远程进化由战术道具「敕建进化蓝图（evolution_blueprint）」触发，不占用每回合远程升级额度；
+ * 若玩家取消远程进化，原样退还该蓝图。
  */
 export function resolveLv4Evolution(
   state: GameState,
@@ -375,11 +376,19 @@ export function resolveLv4Evolution(
         },
       });
     }
-    return ok({
-      ...state,
-      phase: state.phase === 'LANDING_SETTLEMENT' ? 'POST_ROLL_ACTION' : state.phase,
-      pendingInteraction: null,
-    });
+    const refunded = withPlayer(
+      {
+        ...state,
+        phase: state.phase === 'LANDING_SETTLEMENT' ? 'POST_ROLL_ACTION' : state.phase,
+        pendingInteraction: null,
+      },
+      actorId,
+      (p) => ({
+        ...p,
+        items: [...p.items, 'evolution_blueprint'],
+      }),
+    );
+    return ok(refunded);
   }
 
   if (branch !== 'fortress' && branch !== 'wonder') {
@@ -390,9 +399,6 @@ export function resolveLv4Evolution(
   const node = state.nodes[pending.nodeId];
   if (!player || !node || node.ownerId !== actorId || node.mortgaged || node.level !== 3) {
     return failProg('INVALID_TARGET_NODE');
-  }
-  if (pending.isRemote && player.remoteUpgradeUsedThisTurn) {
-    return failProg('REMOTE_UPGRADE_EXHAUSTED', { limit: 1 });
   }
 
   const cost = calculateUpgradeCost(
@@ -426,7 +432,6 @@ export function resolveLv4Evolution(
       cash: p.cash - cost.gold,
       timber: p.timber - cost.timber,
       crystal: p.crystal - cost.crystal,
-      remoteUpgradeUsedThisTurn: pending.isRemote ? true : p.remoteUpgradeUsedThisTurn,
     }),
   );
 

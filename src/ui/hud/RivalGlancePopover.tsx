@@ -88,7 +88,7 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
       role="dialog"
       data-popover-root="true"
       aria-label="全员局势一览"
-      className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.85rem)] top-[calc(var(--safe-top,0px)+4.6rem)] z-40 flex max-h-[calc(100dvh-6rem)] w-[min(410px,calc(100vw-var(--safe-right,0px)-1.7rem))] flex-col overflow-hidden rounded-2xl border border-border-bronze bg-surface-cloud shadow-(--shadow-modal) [contain:layout_paint]"
+      className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] top-[calc(var(--safe-top,0px)+3.85rem)] z-40 flex max-h-[calc(100dvh-5.5rem)] w-[min(410px,calc(100vw-var(--safe-right,0px)-1.5rem))] flex-col overflow-hidden rounded-2xl border border-border-bronze bg-surface-cloud shadow-(--shadow-modal) [contain:layout_paint]"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-parchment px-3.5 py-2.5">
         <div>

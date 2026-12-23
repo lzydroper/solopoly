@@ -48,12 +48,19 @@ export type GameCommand =
   | (CommandBase & { readonly type: 'RESOLVE_SHIELD_CHOICE'; readonly useShield: boolean })
   | (CommandBase & { readonly type: 'HOSTILE_BUYOUT'; readonly nodeId: NodeId })
   | (CommandBase & { readonly type: 'MORTGAGE_PROPERTY'; readonly nodeId: NodeId })
+  | (CommandBase & { readonly type: 'SELL_PROPERTY'; readonly nodeId: NodeId })
+  | (CommandBase & {
+      readonly type: 'LIQUIDATE_RESOURCE';
+      readonly resource: MarketResource;
+      readonly quantity: number;
+    })
   | (CommandBase & { readonly type: 'REDEEM_PROPERTY'; readonly nodeId: NodeId })
   | (CommandBase & {
       readonly type: 'RESOLVE_DEBT';
       readonly sellTimber: number;
       readonly sellCrystal: number;
       readonly mortgageNodeIds: readonly NodeId[];
+      readonly sellNodeIds?: readonly NodeId[];
       readonly declareBankrupt?: boolean;
     })
   | (CommandBase & { readonly type: 'RESOLVE_VICTORY_PROMPT'; readonly enterEndless: boolean })

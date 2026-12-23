@@ -5,9 +5,14 @@ import { runtimeBus } from '../runtime/eventBus.ts';
 import type { BridgeId, ItemId, NodeId } from '../types/ids.ts';
 
 export type DrawerId = 'items' | 'market' | 'estates' | 'talents';
-export type PopoverId = 'rivals' | 'ticker';
+export type PopoverId = 'stamps' | 'rivals' | 'ticker';
 export type BoardTheme = 'astral' | 'parchment';
 export type AppScreen = 'lobby' | 'game';
+
+export interface RuntimeToastItem {
+  readonly message: string;
+  readonly tone: 'info' | 'warning' | 'danger' | 'success';
+}
 
 export interface TargetingState {
   readonly itemId: ItemId;
@@ -15,10 +20,8 @@ export interface TargetingState {
   readonly bridgeOptions?: readonly BridgeTargetOption[];
 }
 
-export interface HoveredNodePreview {
-  readonly nodeId: NodeId;
-  readonly clientX: number;
-  readonly clientY: number;
+export interface DebtDisposalOverlayState {
+  readonly focusedNodeId: NodeId | null;
 }
 
 export interface BridgePreviewState {
@@ -48,12 +51,13 @@ interface UiStoreState {
   readonly activeDrawer: DrawerId | null;
   readonly activePopover: PopoverId | null;
   readonly targetingState: TargetingState | null;
-  readonly hoveredNode: HoveredNodePreview | null;
+  readonly debtDisposalOverlay: DebtDisposalOverlayState | null;
   readonly bridgePreview: BridgePreviewState | null;
   readonly hoveredJunctionOptionIndex: number | null;
   readonly cameraUi: CameraUiState;
   readonly reducedMotionOverride: boolean | null;
   readonly boardTheme: BoardTheme;
+  readonly toastQueue: readonly RuntimeToastItem[];
   readonly enterGame: () => void;
   readonly returnToLobby: () => void;
   readonly openDrawer: (drawer: DrawerId) => void;
@@ -64,13 +68,16 @@ interface UiStoreState {
   readonly togglePopover: (popover: PopoverId) => void;
   readonly enterTargeting: (targeting: TargetingState) => void;
   readonly exitTargeting: () => void;
-  readonly setHoveredNode: (preview: HoveredNodePreview | null) => void;
+  readonly setDebtDisposalOverlay: (overlay: DebtDisposalOverlayState | null) => void;
+  readonly setDebtDisposalFocusedNode: (nodeId: NodeId | null) => void;
   readonly setBridgePreview: (preview: BridgePreviewState | null) => void;
   readonly setHoveredJunctionOptionIndex: (index: number | null) => void;
   readonly setCameraUi: (next: CameraUiState) => void;
   readonly setReducedMotionOverride: (value: boolean | null) => void;
   readonly setBoardTheme: (theme: BoardTheme) => void;
   readonly toggleBoardTheme: () => void;
+  readonly pushToast: (toast: RuntimeToastItem) => void;
+  readonly dismissToast: () => void;
   readonly clearTransientUi: () => void;
 }
 
@@ -84,19 +91,20 @@ export const useUiStore = create<UiStoreState>()(
     activeDrawer: null,
     activePopover: null,
     targetingState: null,
-    hoveredNode: null,
+    debtDisposalOverlay: null,
     bridgePreview: null,
     hoveredJunctionOptionIndex: null,
     cameraUi: DEFAULT_CAMERA_UI,
     reducedMotionOverride: null,
     boardTheme: 'astral',
+    toastQueue: [],
     enterGame: () =>
       set({
         activeScreen: 'game',
         activeDrawer: null,
         activePopover: null,
         targetingState: null,
-        hoveredNode: null,
+        debtDisposalOverlay: null,
         bridgePreview: null,
         hoveredJunctionOptionIndex: null,
       }),
@@ -106,7 +114,7 @@ export const useUiStore = create<UiStoreState>()(
         activeDrawer: null,
         activePopover: null,
         targetingState: null,
-        hoveredNode: null,
+        debtDisposalOverlay: null,
         bridgePreview: null,
         hoveredJunctionOptionIndex: null,
       }),
@@ -148,7 +156,13 @@ export const useUiStore = create<UiStoreState>()(
     enterTargeting: (targeting) =>
       set({ activeDrawer: null, activePopover: null, targetingState: targeting, bridgePreview: null }),
     exitTargeting: () => set({ targetingState: null }),
-    setHoveredNode: (hoveredNode) => set({ hoveredNode }),
+    setDebtDisposalOverlay: (debtDisposalOverlay) => set({ debtDisposalOverlay }),
+    setDebtDisposalFocusedNode: (focusedNodeId) =>
+      set((state) =>
+        state.debtDisposalOverlay
+          ? { debtDisposalOverlay: { ...state.debtDisposalOverlay, focusedNodeId } }
+          : state,
+      ),
     setBridgePreview: (bridgePreview) => set({ bridgePreview }),
     setHoveredJunctionOptionIndex: (hoveredJunctionOptionIndex) =>
       set({ hoveredJunctionOptionIndex }),
@@ -159,12 +173,24 @@ export const useUiStore = create<UiStoreState>()(
       set((state) => ({
         boardTheme: state.boardTheme === 'astral' ? 'parchment' : 'astral',
       })),
+    pushToast: (toast) =>
+      set((state) => {
+        const last = state.toastQueue[state.toastQueue.length - 1];
+        if (last && last.message === toast.message && last.tone === toast.tone) {
+          return state;
+        }
+        return { toastQueue: [...state.toastQueue, toast] };
+      }),
+    dismissToast: () =>
+      set((state) => ({
+        toastQueue: state.toastQueue.slice(1),
+      })),
     clearTransientUi: () =>
       set({
         activeDrawer: null,
         activePopover: null,
         targetingState: null,
-        hoveredNode: null,
+        debtDisposalOverlay: null,
         bridgePreview: null,
         hoveredJunctionOptionIndex: null,
       }),

@@ -113,6 +113,23 @@ export function estimateItemValue(
       return Math.round(base * 1.05 * weights.chokepointFortressWeight + (ctx.enemyTollByNode.size > 0 ? 60 : 0));
     case 'rps_robot':
       return Math.round(base * 0.85 * weights.disruptionWeight);
+    case 'evolution_blueprint': {
+      let hasLv3 = false;
+      let hasUpgradable = false;
+      for (let i = 0; i < ctx.ownLandIds.length; i += 1) {
+        const nid = ctx.ownLandIds[i];
+        const rt = nid ? state.nodes[nid] : undefined;
+        if (rt && !rt.mortgaged && rt.level >= 1 && rt.level <= 3) {
+          hasUpgradable = true;
+          if (rt.level === 3) {
+            hasLv3 = true;
+            break;
+          }
+        }
+      }
+      const mult = hasLv3 ? 1.28 : hasUpgradable ? 1.05 : 0.78;
+      return Math.round(base * mult * weights.chokepointFortressWeight);
+    }
   }
 }
 

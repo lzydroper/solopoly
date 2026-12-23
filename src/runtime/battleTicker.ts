@@ -486,6 +486,21 @@ export function extractBattleLogEntries(
         break;
       }
 
+      case 'property:sold': {
+        const actor = resolvePlayerName(nextState, ev.playerId);
+        const node = resolveNodeName(config, ev.nodeId);
+        logs.push({
+          id: makeId(`ev${i}_sell`),
+          turn,
+          tone: 'warning',
+          major: false,
+          message: `${actor} 永久抛售「${node}」变现 +${ev.goldReceived} 金`,
+          actorId: ev.playerId,
+          focusNodeId: ev.nodeId,
+        });
+        break;
+      }
+
       case 'property:redeemed': {
         const actor = resolvePlayerName(nextState, ev.playerId);
         const node = resolveNodeName(config, ev.nodeId);

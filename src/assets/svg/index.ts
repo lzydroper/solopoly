@@ -67,7 +67,7 @@ export const ATLAS_ICON_IDS: readonly AtlasIconId[] = Object.freeze([
   'building_lv3_citadel',
   'building_lv4_fortress',
   'building_lv4_wonder',
-  // 12 Tactical Items
+  // 13 Tactical Items
   'item_remote_dice',
   'item_double_dice',
   'item_quantum_teleport',
@@ -80,6 +80,7 @@ export const ATLAS_ICON_IDS: readonly AtlasIconId[] = Object.freeze([
   'item_harvest_surge',
   'item_buyout_coupon',
   'item_rps_robot',
+  'item_evolution_blueprint',
   // 10 Permanent Relics
   'relic_golden_abacus',
   'relic_astral_prism',

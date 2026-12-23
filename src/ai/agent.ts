@@ -21,10 +21,10 @@ import {
   decideTileAction,
   evaluateBridgeDecreeAction,
   evaluateCrisisMortgageAction,
+  evaluateEvolutionBlueprintAction,
   evaluateMarketTradeAction,
   evaluateQuantumTeleportAction,
   evaluateRedeemAction,
-  evaluateRemoteUpgradeAction,
   evaluateTalentUnlockAction,
   evaluateUtilityItemAction,
   shouldActivateMarketManipulator,
@@ -156,15 +156,15 @@ function decideSharedFreeActions(
     };
   }
 
-  // 7. 每回合限 1 次的远程升级 / Lv.3->Lv.4 进化
-  const upgradeNodeId = evaluateRemoteUpgradeAction(state, aiId, config, ctx, weights);
-  if (upgradeNodeId) {
+  // 7. 持有远程敕建卷时消耗 1 张，对名下高价值 Lv.1–Lv.3 领地发起远程升级或 Lv.4 进化
+  const blueprintTargetId = evaluateEvolutionBlueprintAction(state, aiId, config, ctx, weights);
+  if (blueprintTargetId) {
     return {
-      type: 'UPGRADE_PROPERTY',
+      type: 'USE_ITEM',
       actorId: aiId,
       clientSeq,
-      nodeId: upgradeNodeId,
-      isRemote: true,
+      itemId: 'evolution_blueprint',
+      targetNodeId: blueprintTargetId,
     };
   }
 
@@ -334,6 +334,7 @@ export function decideAiCommand(
           sellTimber: plan.sellTimber,
           sellCrystal: plan.sellCrystal,
           mortgageNodeIds: plan.mortgageNodeIds,
+          sellNodeIds: plan.sellNodeIds,
         };
       }
       case 'TILE_ACTION': {

@@ -83,7 +83,7 @@ export function normalizeHumanName(raw: string): string {
   if (trimmed.length === 0) {
     return DEFAULT_HUMAN_NAME;
   }
-  return trimmed.slice(0, MAX_HUMAN_NAME_LENGTH);
+  return Array.from(trimmed).slice(0, MAX_HUMAN_NAME_LENGTH).join('');
 }
 
 export function clampAiCount(count: number): number {
@@ -154,5 +154,5 @@ export function formatVictoryModeBadge(summary: ActiveRunSummary): string {
   if (summary.victoryMode === 'elimination') {
     return '淘汰清场';
   }
-  return `标准双轨 · ${summary.cashGoal.toLocaleString()} 金`;
+  return `标准双轨 · ${summary.cashGoal.toLocaleString('en-US')} 金`;
 }

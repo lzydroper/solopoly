@@ -1,7 +1,9 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { CAMERA_ZOOM_MAX } from '../../config/constants.ts';
+import { isBuyableTerrain } from '../../config/entities.ts';
 import type { MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
-import type { TargetingState } from '../../state/uiStore.ts';
+import type { GameState } from '../../engine/state.ts';
+import type { DebtDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
 import type { NodeId } from '../../types/ids.ts';
 import type { JunctionHighlightMap } from '../boardVisualModel.ts';
 
@@ -38,12 +40,28 @@ interface PooledFloatingText {
   vy: number;
 }
 
+interface AnimatedTargetRing {
+  readonly gfx: Graphics;
+  readonly phase: number;
+  readonly baseAlpha: number;
+}
+
+interface AnimatedJunctionArrow {
+  readonly gfx: Graphics;
+  readonly baseX: number;
+  readonly baseY: number;
+  readonly ux: number;
+  readonly uy: number;
+  readonly phase: number;
+  readonly baseAlpha: number;
+}
+
 const MAX_FLOATING_TEXTS = 16;
 
 /**
  * Z-6 表现高亮与固定容量对象池动效层（热路径 update() 零分配、零日志）：
- * - S13 选目标合法格翡翠高亮环
- * - S11 多岔路分支前方 3–6 步路径与可达落点高亮
+ * - S13 选目标合法格翡翠呼吸高亮环
+ * - S11 多岔路分支动态方向箭头与目标呼吸脉冲环
  * - 固定容量金币瀑布/爆奖粒子池与等宽数字上浮飘字池
  */
 export class VfxLayer {
@@ -53,6 +71,9 @@ export class VfxLayer {
   private readonly floatingTextHost = new Container();
   private readonly particles: PooledParticle[] = [];
   private readonly floatingTexts: PooledFloatingText[] = [];
+  private readonly animatedRings: AnimatedTargetRing[] = [];
+  private readonly animatedArrows: AnimatedJunctionArrow[] = [];
+  private highlightElapsed = 0;
   private readonly textStyle = new TextStyle({
     fontFamily: '"SF Mono", "Cascadia Mono", Consolas, ui-monospace, monospace',
     fontSize: 15,
@@ -230,6 +251,38 @@ export class VfxLayer {
       f.label.position.y += f.vy * dt;
       f.label.alpha = 1 - Math.max(0, (f.life - f.maxLife * 0.45) / (f.maxLife * 0.55));
     }
+
+    if (this.animatedRings.length > 0 || this.animatedArrows.length > 0) {
+      if (reducedMotion) {
+        for (let i = 0; i < this.animatedRings.length; i += 1) {
+          const item = this.animatedRings[i]!;
+          item.gfx.scale.set(1);
+          item.gfx.alpha = item.baseAlpha;
+        }
+        for (let i = 0; i < this.animatedArrows.length; i += 1) {
+          const arrow = this.animatedArrows[i]!;
+          arrow.gfx.position.set(arrow.baseX, arrow.baseY);
+          arrow.gfx.scale.set(1);
+          arrow.gfx.alpha = arrow.baseAlpha;
+        }
+      } else {
+        this.highlightElapsed += dt;
+        for (let i = 0; i < this.animatedRings.length; i += 1) {
+          const item = this.animatedRings[i]!;
+          const wave = Math.sin(this.highlightElapsed * 4.4 + item.phase);
+          item.gfx.scale.set(1 + wave * 0.085);
+          item.gfx.alpha = item.baseAlpha * (0.76 + wave * 0.24);
+        }
+        for (let i = 0; i < this.animatedArrows.length; i += 1) {
+          const arrow = this.animatedArrows[i]!;
+          const nudge = Math.sin(this.highlightElapsed * 5.2 + arrow.phase) * 5.5;
+          const pulse = 1 + Math.sin(this.highlightElapsed * 5.2 + arrow.phase) * 0.08;
+          arrow.gfx.position.set(arrow.baseX + arrow.ux * nudge, arrow.baseY + arrow.uy * nudge);
+          arrow.gfx.scale.set(pulse);
+          arrow.gfx.alpha = arrow.baseAlpha;
+        }
+      }
+    }
   }
 
   renderHighlights(
@@ -238,7 +291,11 @@ export class VfxLayer {
     targetingState: TargetingState | null,
     junctionMap: JunctionHighlightMap | null,
     hoveredJunctionOptionIndex: number | null,
+    state?: GameState,
+    debtDisposalOverlay: DebtDisposalOverlayState | null = null,
   ): void {
+    this.animatedRings.length = 0;
+    this.animatedArrows.length = 0;
     const removed = this.overlayContainer.removeChildren();
     for (const child of removed) {
       child.destroy({ children: true, texture: false, textureSource: false });
@@ -247,20 +304,38 @@ export class VfxLayer {
     const gfx = new Graphics();
     let hasDraw = false;
 
-    if (targetingState) {
+    if (debtDisposalOverlay && state) {
+      for (const node of map.nodes) {
+        const rt = state.nodes[node.id];
+        if (!rt || rt.ownerId !== 'human' || !isBuyableTerrain(rt.terrain)) continue;
+        hasDraw = true;
+        const isFocused = debtDisposalOverlay.focusedNodeId === node.id;
+        const ringColor = rt.mortgaged ? CRYSTAL_COLOR : SUCCESS_COLOR;
+        const r = 29;
+        gfx.circle(node.x, node.y, r);
+        gfx.stroke({ color: ringColor, width: isFocused ? 4.2 : 3.2, alpha: 0.95 });
+        gfx.circle(node.x, node.y, r + 5.5);
+        gfx.stroke({ color: ringColor, width: isFocused ? 2.4 : 1.5, alpha: isFocused ? 0.72 : 0.44 });
+      }
+    } else if (targetingState) {
+      let targetIdx = 0;
       for (const node of map.nodes) {
         if (targetingState.preview[node.id]?.valid) {
-          hasDraw = true;
           const r = node.terrain === 'start' ? 35 : 29;
-          gfx.circle(node.x, node.y, r);
-          gfx.stroke({ color: SUCCESS_COLOR, width: 3.2, alpha: 0.9 });
-          gfx.circle(node.x, node.y, r + 5);
-          gfx.stroke({ color: SUCCESS_COLOR, width: 1.5, alpha: 0.42 });
+          const ring = new Graphics();
+          ring.position.set(node.x, node.y);
+          ring.circle(0, 0, r);
+          ring.stroke({ color: SUCCESS_COLOR, width: 3.4, alpha: 0.95 });
+          ring.circle(0, 0, r + 5.5);
+          ring.stroke({ color: GOLD_PRIMARY, width: 1.8, alpha: 0.65 });
+          this.overlayContainer.addChild(ring);
+          this.animatedRings.push({ gfx: ring, phase: targetIdx * 0.45, baseAlpha: 1 });
+          targetIdx += 1;
         }
       }
     }
 
-    // 2. S11 多岔路分支：仅在紧邻首步航线绘制清爽鎏金/翡翠方向箭头与目标脉冲环（去掉杂乱全岛蜘蛛网线）
+    // 2. S11 多岔路分支：动态方向箭头沿航线律动 + 首步目标呼吸脉冲环
     if (junctionMap) {
       const originNode = nodeLookup.get(junctionMap.originNodeId);
 
@@ -280,54 +355,78 @@ export class VfxLayer {
           const uy = dy / dist;
           const startX = originNode.x + ux * 28;
           const startY = originNode.y + uy * 28;
-          const endX = firstNode.x - ux * 28;
-          const endY = firstNode.y - uy * 28;
+          const endX = firstNode.x - ux * 31;
+          const endY = firstNode.y - uy * 31;
 
           // 清爽单段引导线
           gfx.moveTo(startX, startY).lineTo(endX, endY);
           gfx.stroke({
             color: GOLD_PRIMARY,
             width: isFocused ? 5.5 : 3.5,
-            alpha: 0.92 * alphaScale,
+            alpha: 0.9 * alphaScale,
             cap: 'round',
           });
 
-          // 清晰方向箭头三角形（指向首步节点）
-          const arrowLen = 13;
-          const arrowWidth = 8.5;
+          // 独立动态方向箭头（沿航线往复轻推）
+          const arrowLen = 14;
+          const arrowWidth = 9;
           const px = -uy;
           const py = ux;
-          gfx.poly(
+          const arrowGfx = new Graphics();
+          arrowGfx.position.set(endX, endY);
+          arrowGfx.poly(
             [
-              endX,
-              endY,
-              endX - ux * arrowLen + px * arrowWidth,
-              endY - uy * arrowLen + py * arrowWidth,
-              endX - ux * arrowLen - px * arrowWidth,
-              endY - uy * arrowLen - py * arrowWidth,
+              0,
+              0,
+              -ux * arrowLen + px * arrowWidth,
+              -uy * arrowLen + py * arrowWidth,
+              -ux * arrowLen - px * arrowWidth,
+              -uy * arrowLen - py * arrowWidth,
             ],
             true,
           );
-          gfx.fill({ color: SUCCESS_COLOR, alpha: 0.96 * alphaScale });
-          gfx.stroke({ color: 0x3a2b1f, width: 1.5, alpha: 0.9 * alphaScale });
+          arrowGfx.fill({ color: SUCCESS_COLOR, alpha: 0.98 });
+          arrowGfx.stroke({ color: 0x3a2b1f, width: 1.6, alpha: 0.92 });
+          arrowGfx.alpha = alphaScale;
+          this.overlayContainer.addChild(arrowGfx);
+          this.animatedArrows.push({
+            gfx: arrowGfx,
+            baseX: endX,
+            baseY: endY,
+            ux,
+            uy,
+            phase: branch.optionIndex * 0.7,
+            baseAlpha: alphaScale,
+          });
 
-          // 首步可点击目标节点醒目翡翠金双环
-          gfx.circle(firstNode.x, firstNode.y, 28);
-          gfx.stroke({ color: SUCCESS_COLOR, width: 3.4, alpha: 0.95 * alphaScale });
-          gfx.circle(firstNode.x, firstNode.y, 33);
-          gfx.stroke({ color: GOLD_PRIMARY, width: 1.8, alpha: 0.8 * alphaScale });
+          // 首步可点击目标节点呼吸翡翠金双环
+          const targetRing = new Graphics();
+          targetRing.position.set(firstNode.x, firstNode.y);
+          targetRing.circle(0, 0, 28);
+          targetRing.stroke({ color: SUCCESS_COLOR, width: 3.6, alpha: 0.96 });
+          targetRing.circle(0, 0, 34);
+          targetRing.stroke({ color: GOLD_PRIMARY, width: 2.2, alpha: 0.85 });
+          targetRing.alpha = alphaScale;
+          this.overlayContainer.addChild(targetRing);
+          this.animatedRings.push({
+            gfx: targetRing,
+            phase: branch.optionIndex * 0.7,
+            baseAlpha: alphaScale,
+          });
         }
       }
     }
 
     if (hasDraw) {
-      this.overlayContainer.addChild(gfx);
+      this.overlayContainer.addChildAt(gfx, 0);
     } else {
       gfx.destroy();
     }
   }
 
   dispose(): void {
+    this.animatedRings.length = 0;
+    this.animatedArrows.length = 0;
     this.container.destroy({ children: true, texture: false, textureSource: false });
     this.particles.length = 0;
     this.floatingTexts.length = 0;

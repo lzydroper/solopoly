@@ -151,6 +151,13 @@ export type DomainEvent =
       readonly goldReceived: number;
     }
   | {
+      readonly type: 'property:sold';
+      readonly playerId: PlayerId;
+      readonly nodeId: NodeId;
+      readonly wasMortgaged: boolean;
+      readonly goldReceived: number;
+    }
+  | {
       readonly type: 'property:redeemed';
       readonly playerId: PlayerId;
       readonly nodeId: NodeId;

@@ -41,58 +41,54 @@ export function BattleAnnouncementBanner({ onFocusNode }: BattleAnnouncementBann
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 top-[calc(var(--safe-top,0px)+4.6rem)] z-30 flex justify-center px-3"
+      className={`pointer-events-auto flex w-full max-w-md items-center justify-between gap-2 rounded-full border px-3.5 py-1.5 backdrop-blur-md shadow-(--shadow-hud) transition-all ${
+        isDanger
+          ? 'border-danger bg-danger-soft/95 text-danger'
+          : isWarning
+            ? 'border-warning bg-warning-soft/95 text-warning'
+            : 'border-border-bronze bg-surface-parchment/95 text-ink-primary'
+      }`}
     >
-      <div
-        className={`pointer-events-auto flex w-full max-w-xl items-center justify-between gap-2 rounded-xl border px-3.5 py-2 backdrop-blur-md shadow-(--shadow-modal) transition-all ${
-          isDanger
-            ? 'border-danger bg-danger-soft/95 text-danger'
-            : isWarning
-              ? 'border-warning bg-warning-soft/95 text-warning'
-              : 'border-border-bronze bg-surface-parchment/95 text-ink-primary'
-        }`}
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={`font-numeric-badge shrink-0 rounded-full px-2 py-0.5 text-[11px] ${
-              isDanger
-                ? 'bg-danger text-ink-inverse'
-                : isWarning
-                  ? 'bg-warning text-ink-inverse'
-                  : 'bg-primary text-ink-primary'
-            }`}
-          >
-            急报 · R{latest.turn}
-          </span>
-          <span className="truncate text-caption font-semibold tabular-nums">
-            {latest.message}
-          </span>
-        </div>
+      <div className="flex min-w-0 items-center gap-2">
+        <span
+          className={`font-numeric-badge shrink-0 rounded-full px-2 py-0.5 text-[11px] ${
+            isDanger
+              ? 'bg-danger text-ink-inverse'
+              : isWarning
+                ? 'bg-warning text-ink-inverse'
+                : 'bg-primary text-ink-primary'
+          }`}
+        >
+          急报 · R{latest.turn}
+        </span>
+        <span className="truncate text-caption font-semibold tabular-nums">
+          {latest.message}
+        </span>
+      </div>
 
-        <div className="flex shrink-0 items-center gap-1">
-          {latest.focusNodeId && onFocusNode && (
-            <button
-              type="button"
-              onClick={() => {
-                if (latest.focusNodeId) {
-                  onFocusNode(latest.focusNodeId);
-                }
-                setDismissedId(latest.id);
-              }}
-              className="atlas-focus-ring min-h-[36px] cursor-pointer rounded-md border border-current/30 bg-surface-cloud/80 px-2.5 text-caption font-semibold hover:bg-surface-cloud"
-            >
-              定位
-            </button>
-          )}
+      <div className="flex shrink-0 items-center gap-1">
+        {latest.focusNodeId && onFocusNode && (
           <button
             type="button"
-            aria-label="关闭公告"
-            onClick={() => setDismissedId(latest.id)}
-            className="atlas-focus-ring flex h-9 w-9 cursor-pointer items-center justify-center rounded-md text-label font-bold opacity-80 hover:bg-black/5 hover:opacity-100"
+            onClick={() => {
+              if (latest.focusNodeId) {
+                onFocusNode(latest.focusNodeId);
+              }
+              setDismissedId(latest.id);
+            }}
+            className="atlas-focus-ring min-h-[30px] cursor-pointer rounded-full border border-current/30 bg-surface-cloud/85 px-2.5 text-[11px] font-semibold hover:bg-surface-cloud"
           >
-            ×
+            定位
           </button>
-        </div>
+        )}
+        <button
+          type="button"
+          aria-label="关闭公告"
+          onClick={() => setDismissedId(latest.id)}
+          className="atlas-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-label font-bold opacity-80 hover:bg-black/5 hover:opacity-100"
+        >
+          ×
+        </button>
       </div>
     </div>
   );
@@ -129,7 +125,7 @@ export function BattleLogPopover({ onFocusNode }: BattleLogPopoverProps) {
       role="dialog"
       data-popover-root="true"
       aria-label="实时战况日志"
-      className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.85rem)] top-[calc(var(--safe-top,0px)+4.6rem)] z-40 flex max-h-[calc(100dvh-6.2rem)] w-[min(440px,calc(100vw-var(--safe-right,0px)-1.7rem))] flex-col overflow-hidden rounded-2xl border border-border-bronze bg-surface-cloud shadow-(--shadow-modal) [contain:layout_paint]"
+      className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] top-[calc(var(--safe-top,0px)+3.85rem)] z-40 flex max-h-[calc(100dvh-5.5rem)] w-[min(440px,calc(100vw-var(--safe-right,0px)-1.5rem))] flex-col overflow-hidden rounded-2xl border border-border-bronze bg-surface-cloud shadow-(--shadow-modal) [contain:layout_paint]"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-parchment/90 px-4 py-3">
         <div>

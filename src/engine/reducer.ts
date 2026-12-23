@@ -13,6 +13,7 @@ import {
   calculateBuyoutCost,
   calculateBuyPrice,
   calculateMortgageValue,
+  calculatePropertySellValue,
   calculateRedeemCost,
   calculateUpgradeCost,
   getMarketQuote,
@@ -190,8 +191,11 @@ function computeMaxLiquidCash(
     player.timber * state.marketPrices.timber +
     player.crystal * state.marketPrices.crystal;
   for (const node of Object.values(state.nodes)) {
-    if (node.ownerId === playerId && !node.mortgaged && isBuyableTerrain(node.terrain)) {
-      total += calculateMortgageValue(TERRAIN_DEFINITIONS[node.terrain].basePrice, node.level, config);
+    if (node.ownerId === playerId && isBuyableTerrain(node.terrain)) {
+      const basePrice = TERRAIN_DEFINITIONS[node.terrain].basePrice;
+      const mortVal = node.mortgaged ? 0 : calculateMortgageValue(basePrice, node.level, config);
+      const sellVal = calculatePropertySellValue(basePrice, node.level, node.mortgaged, config);
+      total += Math.max(mortVal, sellVal);
     }
   }
   return total;
@@ -831,15 +835,7 @@ export function executeCommand(
       }
 
       if (command.isRemote) {
-        if (
-          (state.phase !== 'PRE_ROLL_ACTION' && state.phase !== 'POST_ROLL_ACTION') ||
-          state.pendingInteraction !== null
-        ) {
-          return fail('INVALID_PHASE');
-        }
-        if (player.remoteUpgradeUsedThisTurn) {
-          return fail('REMOTE_UPGRADE_EXHAUSTED', { limit: 1 });
-        }
+        return fail('REMOTE_EVOLUTION_REQUIRES_BLUEPRINT');
       } else {
         const pending = state.pendingInteraction;
         if (
@@ -1019,10 +1015,14 @@ export function executeCommand(
     }
 
     case 'MORTGAGE_PROPERTY': {
-      if (
-        (state.phase !== 'PRE_ROLL_ACTION' && state.phase !== 'POST_ROLL_ACTION') ||
-        state.pendingInteraction !== null
-      ) {
+      const isDebtMode =
+        state.phase === 'LANDING_SETTLEMENT' &&
+        state.pendingInteraction?.kind === 'DEBT_LIQUIDATION' &&
+        state.pendingInteraction.playerId === command.actorId;
+      const isNormalActionPhase =
+        (state.phase === 'PRE_ROLL_ACTION' || state.phase === 'POST_ROLL_ACTION') &&
+        state.pendingInteraction === null;
+      if (!isNormalActionPhase && !isDebtMode) {
         return fail('INVALID_PHASE');
       }
       const node = nextState.nodes[command.nodeId];
@@ -1044,6 +1044,93 @@ export function executeCommand(
         playerId: command.actorId,
         nodeId: command.nodeId,
         goldReceived,
+      });
+      return ok({ nextState, events });
+    }
+
+    case 'SELL_PROPERTY': {
+      const pending = state.pendingInteraction;
+      if (
+        state.phase !== 'LANDING_SETTLEMENT' ||
+        !pending ||
+        pending.kind !== 'DEBT_LIQUIDATION' ||
+        pending.playerId !== command.actorId
+      ) {
+        return fail('INVALID_PHASE');
+      }
+      const node = nextState.nodes[command.nodeId];
+      if (!node || !isBuyableTerrain(node.terrain) || node.ownerId !== command.actorId) {
+        return fail('INVALID_TARGET_NODE');
+      }
+      const wasMortgaged = node.mortgaged;
+      const goldReceived = calculatePropertySellValue(
+        TERRAIN_DEFINITIONS[node.terrain].basePrice,
+        node.level,
+        wasMortgaged,
+        config,
+      );
+      nextState = withNode(nextState, command.nodeId, (n) => ({
+        ...n,
+        ownerId: null,
+        level: 0,
+        evolution: null,
+        mortgaged: false,
+      }));
+      nextState = withPlayer(nextState, command.actorId, (p) => ({
+        ...p,
+        cash: p.cash + goldReceived,
+      }));
+      events.push({
+        type: 'property:sold',
+        playerId: command.actorId,
+        nodeId: command.nodeId,
+        wasMortgaged,
+        goldReceived,
+      });
+      return ok({ nextState, events });
+    }
+
+    case 'LIQUIDATE_RESOURCE': {
+      const pending = state.pendingInteraction;
+      if (
+        state.phase !== 'LANDING_SETTLEMENT' ||
+        !pending ||
+        pending.kind !== 'DEBT_LIQUIDATION' ||
+        pending.playerId !== command.actorId
+      ) {
+        return fail('INVALID_PHASE');
+      }
+      const player = nextState.players[command.actorId];
+      if (!player) {
+        return fail('INVALID_ACTOR');
+      }
+      if (!Number.isFinite(command.quantity) || command.quantity <= 0) {
+        return fail('INVALID_COMMAND');
+      }
+      const owned = command.resource === 'timber' ? player.timber : player.crystal;
+      const qty = Math.min(owned, Math.trunc(command.quantity));
+      if (qty <= 0) {
+        return fail(
+          command.resource === 'timber' ? 'INSUFFICIENT_TIMBER' : 'INSUFFICIENT_CRYSTAL',
+          { shortfall: 1 },
+        );
+      }
+      const unitPrice = nextState.marketPrices[command.resource];
+      const total = qty * unitPrice;
+      nextState = withPlayer(nextState, command.actorId, (p) => ({
+        ...p,
+        timber: command.resource === 'timber' ? p.timber - qty : p.timber,
+        crystal: command.resource === 'crystal' ? p.crystal - qty : p.crystal,
+        cash: p.cash + total,
+      }));
+      events.push({
+        type: 'market:traded',
+        playerId: command.actorId,
+        resource: command.resource,
+        side: 'SELL',
+        quantity: qty,
+        unitPrice,
+        total,
       });
       return ok({ nextState, events });
     }
@@ -1162,11 +1249,32 @@ export function executeCommand(
 
       let raisedCash =
         sellTimber * nextState.marketPrices.timber + sellCrystal * nextState.marketPrices.crystal;
+      const validSellEntries: Array<{
+        readonly nodeId: string;
+        readonly wasMortgaged: boolean;
+        readonly goldReceived: number;
+      }> = [];
+      const seenSell = new Set<string>();
+      for (const nodeId of command.sellNodeIds ?? []) {
+        if (seenSell.has(nodeId)) continue;
+        seenSell.add(nodeId);
+        const node = nextState.nodes[nodeId];
+        if (node && isBuyableTerrain(node.terrain) && node.ownerId === command.actorId) {
+          const goldReceived = calculatePropertySellValue(
+            TERRAIN_DEFINITIONS[node.terrain].basePrice,
+            node.level,
+            node.mortgaged,
+            config,
+          );
+          raisedCash += goldReceived;
+          validSellEntries.push({ nodeId, wasMortgaged: node.mortgaged, goldReceived });
+        }
+      }
+
       const validMortgageIds: string[] = [];
       const seenMortgage = new Set<string>();
-
       for (const nodeId of command.mortgageNodeIds) {
-        if (seenMortgage.has(nodeId)) continue;
+        if (seenSell.has(nodeId) || seenMortgage.has(nodeId)) continue;
         seenMortgage.add(nodeId);
         const node = nextState.nodes[nodeId];
         if (node && isBuyableTerrain(node.terrain) && node.ownerId === command.actorId && !node.mortgaged) {
@@ -1184,7 +1292,7 @@ export function executeCommand(
         return fail('INSUFFICIENT_CASH', { shortfall: pending.amountDue - totalCash });
       }
 
-      // 原子执行抛售、抵押与偿债
+      // 原子执行抛售资源、抵押/永久抛售领地与偿债
       nextState = withPlayer(nextState, command.actorId, (p) => ({
         ...p,
         timber: p.timber - sellTimber,
@@ -1205,6 +1313,22 @@ export function executeCommand(
           playerId: command.actorId,
           nodeId,
           goldReceived,
+        });
+      }
+      for (const entry of validSellEntries) {
+        nextState = withNode(nextState, entry.nodeId, (n) => ({
+          ...n,
+          ownerId: null,
+          level: 0,
+          evolution: null,
+          mortgaged: false,
+        }));
+        events.push({
+          type: 'property:sold',
+          playerId: command.actorId,
+          nodeId: entry.nodeId,
+          wasMortgaged: entry.wasMortgaged,
+          goldReceived: entry.goldReceived,
         });
       }
       if (pending.creditorId && pending.creditorId !== command.actorId) {

@@ -17,6 +17,7 @@ import {
   calculateMortgageValue,
   calculateNodeToll,
   calculateNodeYield,
+  calculatePropertySellValue,
   calculateRedeemCost,
   calculateUpgradeCost,
   getMarketQuote,
@@ -71,6 +72,7 @@ export interface CrisisLiquidationPlan {
   readonly sellTimber: number;
   readonly sellCrystal: number;
   readonly mortgageNodeIds: readonly NodeId[];
+  readonly sellNodeIds: readonly NodeId[];
 }
 
 export interface MarketTradeSuggestion {
@@ -171,13 +173,14 @@ export function buildCrisisLiquidationPlan(
 ): CrisisLiquidationPlan {
   const player = state.players[aiId];
   if (!player) {
-    return { canCover: false, sellTimber: 0, sellCrystal: 0, mortgageNodeIds: [] };
+    return { canCover: false, sellTimber: 0, sellCrystal: 0, mortgageNodeIds: [], sellNodeIds: [] };
   }
 
   let cash = player.cash;
   let sellTimber = 0;
   let sellCrystal = 0;
   const mortgageNodeIds: NodeId[] = [];
+  const sellNodeIds: NodeId[] = [];
 
   if (cash < amountDue && player.timber > 0 && state.marketPrices.timber > 0) {
     const needed = Math.ceil((amountDue - cash) / state.marketPrices.timber);
@@ -191,11 +194,11 @@ export function buildCrisisLiquidationPlan(
     cash += sellCrystal * state.marketPrices.crystal;
   }
 
+  const rankedUnmortgaged = rankLandsForMortgage(state, aiId, config, ctx, weights);
   if (cash < amountDue) {
-    const ranked = rankLandsForMortgage(state, aiId, config, ctx, weights);
-    for (let i = 0; i < ranked.length; i += 1) {
+    for (let i = 0; i < rankedUnmortgaged.length; i += 1) {
       if (cash >= amountDue) break;
-      const nodeId = ranked[i];
+      const nodeId = rankedUnmortgaged[i];
       if (!nodeId) continue;
       const node = state.nodes[nodeId];
       if (!node || node.mortgaged) continue;
@@ -209,11 +212,61 @@ export function buildCrisisLiquidationPlan(
     }
   }
 
+  // 若全部未抵押领地抵押完毕仍不足，按低效优先永久抛售领地（含已抵押领地补领差额）
+  if (cash < amountDue) {
+    const mortgagedSet = new Set<NodeId>(mortgageNodeIds);
+    const alreadyMortgaged: NodeId[] = [];
+    for (let i = 0; i < ctx.ownLandIds.length; i += 1) {
+      const nid = ctx.ownLandIds[i];
+      if (!nid) continue;
+      const node = state.nodes[nid];
+      if (node && node.mortgaged) {
+        alreadyMortgaged.push(nid);
+      }
+    }
+    alreadyMortgaged.sort(
+      (a, b) =>
+        evaluatePropertyEfficiency(state, a, aiId, config, ctx, weights) -
+        evaluatePropertyEfficiency(state, b, aiId, config, ctx, weights),
+    );
+    const sellOrder = [...alreadyMortgaged, ...rankedUnmortgaged];
+    for (let i = 0; i < sellOrder.length; i += 1) {
+      if (cash >= amountDue) break;
+      const nodeId = sellOrder[i];
+      if (!nodeId) continue;
+      const node = state.nodes[nodeId];
+      if (!node) continue;
+      const basePrice = TERRAIN_DEFINITIONS[node.terrain].basePrice;
+      const fullOrDiffSell = calculatePropertySellValue(basePrice, node.level, node.mortgaged, config);
+      if (mortgagedSet.has(nodeId)) {
+        const prevMort = calculateMortgageValue(basePrice, node.level, config);
+        const extra = fullOrDiffSell - prevMort;
+        if (extra > 0) {
+          mortgagedSet.delete(nodeId);
+          sellNodeIds.push(nodeId);
+          cash += extra;
+        }
+      } else if (fullOrDiffSell > 0) {
+        sellNodeIds.push(nodeId);
+        cash += fullOrDiffSell;
+      }
+    }
+    const finalMortgages = mortgageNodeIds.filter((id) => mortgagedSet.has(id));
+    return {
+      canCover: cash >= amountDue,
+      sellTimber,
+      sellCrystal,
+      mortgageNodeIds: finalMortgages,
+      sellNodeIds,
+    };
+  }
+
   return {
     canCover: cash >= amountDue,
     sellTimber,
     sellCrystal,
     mortgageNodeIds,
+    sellNodeIds,
   };
 }
 
@@ -983,9 +1036,9 @@ export function evaluateTalentUnlockAction(
 }
 
 /**
- * 每回合限 1 次的远程升级 / Lv.3→Lv.4 进化决策。
+ * 消耗 1 张「远程敕建卷（evolution_blueprint）」对名下未抵押 Lv.1–Lv.3 领地发起远程升级或 Lv.4 进化决策。
  */
-export function evaluateRemoteUpgradeAction(
+export function evaluateEvolutionBlueprintAction(
   state: GameState,
   aiId: PlayerId,
   config: GameConfig,
@@ -993,9 +1046,18 @@ export function evaluateRemoteUpgradeAction(
   weights: AiPersonalityWeights,
 ): NodeId | null {
   const player = state.players[aiId];
-  if (!player || player.remoteUpgradeUsedThisTurn) return null;
+  if (
+    !player ||
+    player.bankrupt ||
+    state.activePlayerId !== aiId ||
+    state.pendingInteraction !== null ||
+    (state.phase !== 'PRE_ROLL_ACTION' && state.phase !== 'POST_ROLL_ACTION') ||
+    ctx.ownLandIds.length === 0 ||
+    !player.items.includes('evolution_blueprint')
+  ) {
+    return null;
+  }
 
-  // 若已接近净现金胜利线，保留现金冲线而非大额消耗升级
   if (
     state.options.victoryMode === 'dual' &&
     !state.options.endlessMode &&
@@ -1012,7 +1074,7 @@ export function evaluateRemoteUpgradeAction(
     if (!nodeId) continue;
     const node = state.nodes[nodeId];
     const meta = ctx.nodeMetaById.get(nodeId);
-    if (!node || !meta || node.mortgaged || node.level >= 4) continue;
+    if (!node || !meta || node.mortgaged || node.level < 1 || node.level >= 4) continue;
 
     const def = TERRAIN_DEFINITIONS[node.terrain];
     const cost = calculateUpgradeCost(def.basePrice, node.level, player, config);
@@ -1026,16 +1088,16 @@ export function evaluateRemoteUpgradeAction(
     }
 
     const synergy = countAdjacentOwnedFast(state, nodeId, aiId, ctx);
-    const chokeBonus = meta.isChokepoint ? 200 * weights.chokepointFortressWeight : 0;
-    const crystalBonus = def.baseCrystalYield > 0 ? 120 * weights.crystalTalentWeight : 0;
-    const lv4Bonus = node.level === 3 ? 280 : 0;
+    const chokeBonus = meta.isChokepoint ? 220 * weights.chokepointFortressWeight : 0;
+    const crystalBonus = def.baseCrystalYield > 0 ? 130 * weights.crystalTalentWeight : 0;
+    const levelBonus = node.level === 3 ? 320 : node.level === 2 ? 120 : 0;
     const score =
-      def.baseToll * 0.9 +
-      def.baseGoldYield * 2.5 +
-      synergy * 150 +
+      def.baseToll * 1.0 +
+      def.baseGoldYield * 2.6 +
+      synergy * 160 +
       chokeBonus +
       crystalBonus +
-      lv4Bonus -
+      levelBonus -
       cost.gold * 0.15;
 
     if (score > bestScore) {
