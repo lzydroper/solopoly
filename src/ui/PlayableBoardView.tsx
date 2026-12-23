@@ -238,28 +238,35 @@ export function PlayableBoardView() {
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent): void => {
-      if (
-        ev.repeat ||
+      const isTextInput =
         ev.target instanceof HTMLInputElement ||
         ev.target instanceof HTMLTextAreaElement ||
         ev.target instanceof HTMLSelectElement ||
+        (ev.target instanceof HTMLElement && ev.target.isContentEditable);
+      if (ev.repeat || isTextInput) {
+        return;
+      }
+      const isButtonLikeFocus =
         ev.target instanceof HTMLButtonElement ||
         (ev.target instanceof HTMLElement &&
-          (ev.target.isContentEditable ||
-            ev.target.closest('button, a, [role="button"]') !== null))
-      ) {
+          ev.target.closest('button, a, [role="button"]') !== null);
+      if (ev.key !== 'Escape' && isButtonLikeFocus) {
         return;
       }
       if (ev.key === 'f' || ev.key === 'F') {
+        if (settingsOpen || compendiumOpen) return;
         rendererRef.current?.focusPlayer(gameState.activePlayerId, true);
       } else if (ev.key === 'm' || ev.key === 'M') {
+        if (settingsOpen || compendiumOpen) return;
         rendererRef.current?.fitAll(true);
       } else if (ev.key === '+' || ev.key === '=') {
+        if (settingsOpen || compendiumOpen) return;
         rendererRef.current?.zoomBy(1.25);
       } else if (ev.key === '-' || ev.key === '_') {
+        if (settingsOpen || compendiumOpen) return;
         rendererRef.current?.zoomBy(0.8);
       } else if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4') {
-        if (settingsOpen) return;
+        if (settingsOpen || compendiumOpen || estateMapMode || debtMapMode) return;
         if (showHumanPending && pending?.kind === 'JUNCTION_CHOICE') {
           const idx = Number(ev.key) - 1;
           const targetNext = pending.options[idx];
@@ -414,6 +421,7 @@ export function PlayableBoardView() {
     if (pendingInstanceKey) {
       useUiStore.getState().closePopover();
       setSettingsOpen(false);
+      setCompendiumOpen(false);
       setWeatherInfoOpen(false);
       setPendingCollapsed(false);
     } else {
@@ -1158,7 +1166,7 @@ export function PlayableBoardView() {
         onClose={() => setCompendiumOpen(false)}
         balance={config.balance}
         handleEscapeKey={false}
-        onRecordUpdated={() => refreshCompendiumUnseenCount()}
+        onRecordUpdated={refreshCompendiumUnseenCount}
       />
 
       {/* 顶层浮层（独立于顶栏容器，z-40 完整盖在右侧镜头条之上绝不被遮挡） */}
@@ -1287,7 +1295,7 @@ export function PlayableBoardView() {
                 结束回合
               </AtlasButton>
             )}
-            {showHumanPending && isCollapsiblePending && pendingCollapsed && !settingsOpen && (
+            {showHumanPending && isCollapsiblePending && pendingCollapsed && !settingsOpen && !compendiumOpen && (
               <button
                 type="button"
                 onClick={expandPendingModal}

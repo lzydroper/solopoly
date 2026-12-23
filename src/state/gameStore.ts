@@ -128,10 +128,15 @@ let aiStepTimer: ReturnType<typeof setTimeout> | null = null;
 let aiTurnKey = '';
 let aiStepsThisTurn = 0;
 let runConclusionRecorded = false;
+let cachedCompendium: MetaCompendiumRecord | null = null;
 
-function readCurrentCompendium(): MetaCompendiumRecord {
+function readCurrentCompendium(forceRefresh = false): MetaCompendiumRecord {
+  if (!forceRefresh && cachedCompendium !== null) {
+    return cachedCompendium;
+  }
   const res = gamePersistence.loadMetaCompendium();
-  return res.ok ? res.value : createDefaultMetaCompendium();
+  cachedCompendium = res.ok ? res.value : createDefaultMetaCompendium();
+  return cachedCompendium;
 }
 
 function cancelAllRuntimeWork(): void {
@@ -268,7 +273,8 @@ export const useGameStore = create<GameStoreState>()(
         runConclusionRecorded = true;
       }
       if (compUpdate.changed) {
-        gamePersistence.saveMetaCompendium(compUpdate.nextRecord);
+        const saved = gamePersistence.saveMetaCompendium(compUpdate.nextRecord);
+        cachedCompendium = saved.ok ? saved.value : compUpdate.nextRecord;
       }
 
       set((s) => ({
@@ -584,8 +590,13 @@ export const useGameStore = create<GameStoreState>()(
 
       hydrateSavedRun: (savedState) => {
         cancelAllRuntimeWork();
+        const savedHuman =
+          savedState.players.human ??
+          Object.values(savedState.players).find((p) => p.isHuman);
         runConclusionRecorded =
-          savedState.phase === 'GAME_OVER' || savedState.options.endlessMode;
+          savedState.phase === 'GAME_OVER' ||
+          savedState.options.endlessMode ||
+          savedHuman?.bankrupt === true;
         const gen = sessionGeneration;
         set({
           gameState: savedState,
@@ -625,7 +636,7 @@ export const useGameStore = create<GameStoreState>()(
       },
 
       refreshCompendiumUnseenCount: () => {
-        set({ compendiumUnseenCount: readCurrentCompendium().unseenIds.length });
+        set({ compendiumUnseenCount: readCurrentCompendium(true).unseenIds.length });
       },
 
       recordSurrenderConclusion: () => {
@@ -643,9 +654,10 @@ export const useGameStore = create<GameStoreState>()(
           humanCash: human?.cash ?? 0,
         });
         runConclusionRecorded = true;
-        gamePersistence.saveMetaCompendium(updated);
+        const saved = gamePersistence.saveMetaCompendium(updated);
+        cachedCompendium = saved.ok ? saved.value : updated;
         gamePersistence.clearActiveRun();
-        set({ compendiumUnseenCount: updated.unseenIds.length });
+        set({ compendiumUnseenCount: cachedCompendium.unseenIds.length });
       },
 
       clearError: () => set({ lastError: null }),

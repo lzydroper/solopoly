@@ -466,7 +466,7 @@ export function LobbyView() {
         isOpen={activeModal === 'compendium'}
         onClose={() => setActiveModal(null)}
         handleEscapeKey={false}
-        onRecordUpdated={() => refreshCompendiumUnseenCount()}
+        onRecordUpdated={refreshCompendiumUnseenCount}
       />
 
       {/* S16 大厅系统设置弹窗（单层互斥） */}

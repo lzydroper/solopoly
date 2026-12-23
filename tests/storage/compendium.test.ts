@@ -299,4 +299,100 @@ describe('compendium SSOT catalog & tracker (Story 4.3)', () => {
     const settingsRes = mgr.loadSettings();
     expect(settingsRes.ok && settingsRes.value.bgmVolume).toBe(0.25);
   });
+
+  it('does not credit human win when AI wins VICTORY_PROMPT and human enters endless mode (P2)', () => {
+    const startState = makeState();
+    const initial = createDefaultMetaCompendium(1_700_000_000_000);
+
+    const aiWinPrompt: GameState = {
+      ...startState,
+      turn: 19,
+      pendingInteraction: {
+        kind: 'VICTORY_PROMPT',
+        winnerId: 'crimson',
+        reason: 'CASH_GOAL',
+      },
+    };
+    const endlessAfterAiWin: GameState = {
+      ...aiWinPrompt,
+      options: { ...aiWinPrompt.options, endlessMode: true },
+      pendingInteraction: null,
+    };
+
+    const res = extractCompendiumProgress(
+      initial,
+      aiWinPrompt,
+      endlessAfterAiWin,
+      [{ type: 'game:endlessEntered', turn: 19, playerId: 'human' }],
+      { now: 1_700_000_200_000, conclusionAlreadyRecorded: false },
+    );
+
+    expect(res.recordedConclusion).toBe(true);
+    expect(res.nextRecord.career.totalGamesPlayed).toBe(1);
+    expect(res.nextRecord.career.totalWins).toBe(0);
+    expect(res.nextRecord.career.fastestEliminationTurns).toBeNull();
+  });
+
+  it('records defeat immediately when human goes bankrupt while multiple AIs remain alive (P6)', () => {
+    const startState = makeState();
+    const initial = createDefaultMetaCompendium(1_700_000_000_000);
+
+    const humanBankruptMidGame: GameState = {
+      ...startState,
+      turn: 14,
+      phase: 'PRE_ROLL_ACTION',
+      players: {
+        ...startState.players,
+        human: { ...startState.players.human!, bankrupt: true, cash: 0 },
+      },
+    };
+
+    const onBankrupt = extractCompendiumProgress(
+      initial,
+      startState,
+      humanBankruptMidGame,
+      [{ type: 'player:bankrupt', playerId: 'human', creditorId: 'crimson', bountyPaid: 500 }],
+      { now: 1_700_000_300_000, conclusionAlreadyRecorded: false },
+    );
+
+    expect(onBankrupt.recordedConclusion).toBe(true);
+    expect(onBankrupt.nextRecord.career.totalGamesPlayed).toBe(1);
+    expect(onBankrupt.nextRecord.career.totalWins).toBe(0);
+
+    // 后续 AI 互殴分出胜负进入 GAME_OVER 时，由于已记录本局终局，不重复计数
+    const eventualGameOver: GameState = {
+      ...humanBankruptMidGame,
+      turn: 26,
+      phase: 'GAME_OVER',
+    };
+    const afterAiFinish = extractCompendiumProgress(
+      onBankrupt.nextRecord,
+      humanBankruptMidGame,
+      eventualGameOver,
+      [{ type: 'victory:triggered', winnerId: 'crimson', reason: 'ELIMINATION' }],
+      { now: 1_700_000_400_000, conclusionAlreadyRecorded: onBankrupt.recordedConclusion },
+    );
+    expect(afterAiFinish.nextRecord.career.totalGamesPlayed).toBe(1);
+    expect(afterAiFinish.nextRecord.career.totalWins).toBe(0);
+  });
+
+  it('binds Lv.4 yield multipliers from SSOT and deduplicates totals defensively (P8)', () => {
+    const catalog = buildCompendiumCatalog(DEFAULT_BALANCE_CONFIG);
+    const fortress = catalog.evolutions.find((e) => e.id === 'fortress');
+    const wonder = catalog.evolutions.find((e) => e.id === 'wonder');
+    expect(fortress?.effectSummary).toContain('×1.15');
+    expect(wonder?.effectSummary).toContain('×2.5');
+    expect(wonder?.effectSummary).toContain('+1 建材');
+    expect(wonder?.effectSummary).toContain('+1 秘晶');
+
+    const dupRecord = {
+      ...createDefaultMetaCompendium(1_700_000_000_000),
+      unlockedItems: ['remote_dice', 'remote_dice'] as const,
+      unseenIds: ['item:remote_dice', 'item:remote_dice'],
+    };
+    const totals = computeCompendiumTotals(dupRecord, catalog);
+    expect(totals.unlockedCount).toBe(1);
+    expect(totals.unseenByTab.items).toBe(1);
+    expect(totals.totalUnseen).toBe(1);
+  });
 });

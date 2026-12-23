@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_BALANCE_CONFIG, type BalanceConfig } from '../../config/balance.ts';
 import { runtimeBus } from '../../runtime/eventBus.ts';
 import {
@@ -47,6 +47,8 @@ export function CompendiumModal({
   const [activeTab, setActiveTab] = useState<CompendiumTabId>(initialTab);
   const [record, setRecord] = useState<MetaCompendiumRecord>(() => createDefaultMetaCompendium());
   const [sessionNewKeys, setSessionNewKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const onRecordUpdatedRef = useRef(onRecordUpdated);
+  onRecordUpdatedRef.current = onRecordUpdated;
 
   const catalog = useMemo(() => buildCompendiumCatalog(balance), [balance]);
   const totals = useMemo(() => computeCompendiumTotals(record, catalog), [record, catalog]);
@@ -66,10 +68,10 @@ export function CompendiumModal({
       }
       const saved = gamePersistence.saveMetaCompendium(nextRecord);
       const finalRecord = saved.ok ? saved.value : nextRecord;
-      onRecordUpdated?.(finalRecord);
+      onRecordUpdatedRef.current?.(finalRecord);
       return finalRecord;
     },
-    [onRecordUpdated],
+    [],
   );
 
   useEffect(() => {
@@ -82,8 +84,8 @@ export function CompendiumModal({
     setActiveTab(initialTab);
     const updated = markTabSeenAndPersist(fresh, initialTab);
     setRecord(updated);
-    onRecordUpdated?.(updated);
-  }, [initialTab, isOpen, markTabSeenAndPersist, onRecordUpdated]);
+    onRecordUpdatedRef.current?.(updated);
+  }, [initialTab, isOpen, markTabSeenAndPersist]);
 
   useEffect(() => {
     if (!isOpen || !handleEscapeKey) {
@@ -136,25 +138,25 @@ export function CompendiumModal({
     {
       id: 'items',
       label: '道具',
-      countText: `${record.unlockedItems.length}/${catalog.items.length}`,
+      countText: `${unlockedItemSet.size}/${catalog.items.length}`,
       hasUnseen: totals.unseenByTab.items > 0,
     },
     {
       id: 'relics',
       label: '遗物',
-      countText: `${record.unlockedRelics.length}/${catalog.relics.length}`,
+      countText: `${unlockedRelicSet.size}/${catalog.relics.length}`,
       hasUnseen: totals.unseenByTab.relics > 0,
     },
     {
       id: 'mysteries',
       label: '奇遇',
-      countText: `${record.unlockedMysteries.length}/${catalog.mysteries.length}`,
+      countText: `${unlockedMysterySet.size}/${catalog.mysteries.length}`,
       hasUnseen: totals.unseenByTab.mysteries > 0,
     },
     {
       id: 'evolutions',
       label: 'Lv.4 奇观',
-      countText: `${record.unlockedEvolutions.length}/${catalog.evolutions.length}`,
+      countText: `${unlockedEvolutionSet.size}/${catalog.evolutions.length}`,
       hasUnseen: totals.unseenByTab.evolutions > 0,
     },
     {

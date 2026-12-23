@@ -6,6 +6,7 @@ import {
   RELIC_DEFINITIONS,
   type MysteryEffect,
 } from '../config/entities.ts';
+import { FORTRESS_YIELD_MULTIPLIER, WONDER_YIELD_MULTIPLIER } from '../engine/economy.ts';
 import type { DomainEvent } from '../engine/events.ts';
 import { ALL_RELIC_IDS, type EvolutionBranch, type GameState } from '../engine/state.ts';
 import {
@@ -200,7 +201,7 @@ export function buildCompendiumCatalog(
       iconId: 'building_lv4_fortress',
       name: '战争要塞',
       subtitle: '高危封锁与资源虹吸分支',
-      effectSummary: `过路费加法池额外 +${Math.round(balance.fortressTollBonus * 100)}%，令相邻己方领地过路费再 +${Math.round(balance.adjacentFortressTollBonus * 100)}%；对手踩中时额外虹吸 ${balance.fortressSiphonCrystal} 秘晶（无秘晶则转吸 ${balance.fortressSiphonTimberFallback} 建材）。`,
+      effectSummary: `过路费加法池额外 +${Math.round(balance.fortressTollBonus * 100)}%，基准金币产出 ×${FORTRESS_YIELD_MULTIPLIER.toFixed(2)}，令相邻己方领地过路费再 +${Math.round(balance.adjacentFortressTollBonus * 100)}%；对手踩中时额外虹吸 ${balance.fortressSiphonCrystal} 秘晶（无秘晶则转吸 ${balance.fortressSiphonTimberFallback} 建材）。`,
       costSummary,
       sourceHint: '获取途径：将己方 Lv.3 领地升级或使用「远程敕建卷」并选择「战争要塞」分支。',
     },
@@ -210,7 +211,7 @@ export function buildCompendiumCatalog(
       iconId: 'building_lv4_wonder',
       name: '聚宝奇观',
       subtitle: '回港爆发与囤积增益分支',
-      effectSummary: `过路费加法池额外 +${Math.round(balance.wonderTollBonus * 100)}%，同时大幅放大回港印章清算时的领地产出爆发与长期现金滚雪球效率。`,
+      effectSummary: `过路费加法池额外 +${Math.round(balance.wonderTollBonus * 100)}%，基准金币产出 ×${WONDER_YIELD_MULTIPLIER.toFixed(1)}，且额外产出 +1 建材、+1 秘晶，大幅放大回港印章清算爆发与长期现金滚雪球效率。`,
       costSummary,
       sourceHint: '获取途径：将己方 Lv.3 领地升级或使用「远程敕建卷」并选择「聚宝奇观」分支。',
     },
@@ -258,16 +259,16 @@ export function computeCompendiumTotals(
   catalog: CompendiumCatalog = buildCompendiumCatalog(),
 ): CompendiumTotals {
   const unlockedCount =
-    record.unlockedItems.length +
-    record.unlockedRelics.length +
-    record.unlockedMysteries.length +
-    record.unlockedEvolutions.length;
+    new Set(record.unlockedItems).size +
+    new Set(record.unlockedRelics).size +
+    new Set(record.unlockedMysteries).size +
+    new Set(record.unlockedEvolutions).size;
   const totalCount = Math.max(1, catalog.totalCount);
   const percent = Math.min(100, Math.round((unlockedCount / totalCount) * 100));
-  const unseenItems = getTabUnseenKeys(record, 'items').length;
-  const unseenRelics = getTabUnseenKeys(record, 'relics').length;
-  const unseenMysteries = getTabUnseenKeys(record, 'mysteries').length;
-  const unseenEvolutions = getTabUnseenKeys(record, 'evolutions').length;
+  const unseenItems = new Set(getTabUnseenKeys(record, 'items')).size;
+  const unseenRelics = new Set(getTabUnseenKeys(record, 'relics')).size;
+  const unseenMysteries = new Set(getTabUnseenKeys(record, 'mysteries')).size;
+  const unseenEvolutions = new Set(getTabUnseenKeys(record, 'evolutions')).size;
   return {
     unlockedCount,
     totalCount: catalog.totalCount,
@@ -466,19 +467,34 @@ export function extractCompendiumProgress(
   }
 
   let recordedConclusion = options.conclusionAlreadyRecorded ?? false;
+  const prevHuman = prevState.players[humanId];
+  const humanJustBankrupted =
+    prevHuman !== undefined &&
+    !prevHuman.bankrupt &&
+    human !== undefined &&
+    human.bankrupt === true;
 
   if (!recordedConclusion) {
     if (endlessEnteredByHuman) {
-      const reason =
+      const promptWin =
         prevState.pendingInteraction?.kind === 'VICTORY_PROMPT'
-          ? prevState.pendingInteraction.reason
-          : 'CASH_GOAL';
-      totalWins += 1;
+          ? prevState.pendingInteraction
+          : null;
+      const humanWon =
+        promptWin !== null
+          ? promptWin.winnerId === humanId
+          : victoryEvent !== null
+            ? victoryEvent.winnerId === humanId
+            : human !== undefined && !human.bankrupt;
+      const reason = promptWin?.reason ?? victoryEvent?.reason ?? 'CASH_GOAL';
       totalGamesPlayed += 1;
-      if (reason === 'ELIMINATION') {
-        const turn = Math.max(1, Math.floor(nextState.turn));
-        fastestEliminationTurns =
-          fastestEliminationTurns === null ? turn : Math.min(fastestEliminationTurns, turn);
+      if (humanWon) {
+        totalWins += 1;
+        if (reason === 'ELIMINATION') {
+          const turn = Math.max(1, Math.floor(nextState.turn));
+          fastestEliminationTurns =
+            fastestEliminationTurns === null ? turn : Math.min(fastestEliminationTurns, turn);
+        }
       }
       recordedConclusion = true;
       changed = true;
@@ -487,9 +503,9 @@ export function extractCompendiumProgress(
         prevState.pendingInteraction?.kind === 'VICTORY_PROMPT'
           ? prevState.pendingInteraction
           : null;
-      const allAisBankrupt = nextState.playerOrder
-        .filter((pid) => !nextState.players[pid]?.isHuman)
-        .every((pid) => nextState.players[pid]?.bankrupt === true);
+      const aiIds = nextState.playerOrder.filter((pid) => !nextState.players[pid]?.isHuman);
+      const allAisBankrupt =
+        aiIds.length > 0 && aiIds.every((pid) => nextState.players[pid]?.bankrupt === true);
 
       const humanWon =
         (victoryEvent !== null && victoryEvent.winnerId === humanId) ||
@@ -509,6 +525,11 @@ export function extractCompendiumProgress(
             fastestEliminationTurns === null ? turn : Math.min(fastestEliminationTurns, turn);
         }
       }
+      recordedConclusion = true;
+      changed = true;
+    } else if (humanJustBankrupted) {
+      // 场上仍有 >=2 名 AI 存活时人类破产不会立刻切 GAME_OVER，须在破产当下记入战败并封口防重复
+      totalGamesPlayed += 1;
       recordedConclusion = true;
       changed = true;
     }

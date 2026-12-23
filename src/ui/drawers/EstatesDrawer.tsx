@@ -74,9 +74,8 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
     return { ownedNodes: sorted, totalOwnedCount: list.length };
   }, [config, gameState, human, islandFilter]);
 
-  if (!human) return null;
-
   const vaultSummary = useMemo(() => {
+    if (!human) return null;
     const tiers = config.balance.vaultTiers;
     const currentTier = tiers.find((t) => t.level === human.vaultLevel) ?? tiers[0]!;
     const nextTier = tiers.find((t) => t.level === human.vaultLevel + 1) ?? null;
@@ -101,7 +100,9 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
       progressPct,
       settlement,
     };
-  }, [config, gameState, human.cumulativeSettledGold, human.vaultLevel]);
+  }, [config, gameState, human]);
+
+  if (!human || !vaultSummary) return null;
 
   return (
     <DrawerShell
@@ -215,7 +216,7 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
           type="button"
           disabled={!canAct || totalOwnedCount === 0}
           onClick={onEnterSellMode}
-          className="atlas-focus-ring h-9 shrink-0 cursor-pointer rounded-lg border border-danger/65 bg-danger-soft px-3.5 text-caption font-semibold text-danger transition-colors enabled:hover:bg-danger enabled:hover:text-ink-inverse disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/60 disabled:text-ink-muted"
+          className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-lg border border-danger/65 bg-danger-soft px-3.5 text-caption font-semibold text-danger transition-colors enabled:hover:bg-danger enabled:hover:text-ink-inverse disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/60 disabled:text-ink-muted"
         >
           出售
         </button>
@@ -231,7 +232,7 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
           <button
             type="button"
             onClick={() => setIslandFilter('all')}
-            className="atlas-focus-ring min-h-[40px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-4 text-caption text-ink-primary hover:bg-surface-parchment-alt"
+            className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-4 text-caption text-ink-primary hover:bg-surface-parchment-alt"
           >
             查看全部岛屿
           </button>

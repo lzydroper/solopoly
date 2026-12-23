@@ -4,7 +4,7 @@ baseline_commit: ea4be5e91b9e696b4ca94ee0263d5ceb18d461b5
 
 # Story 4.3: 局内/局外统一收藏图鉴与四大生涯最高纪录（S15）
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -18,7 +18,7 @@ so that 跨局游玩拥有持久的收集正反馈，同时局内也能随时查
 
 1. **局内/局外统一入口、非中断打开与 5 大选项卡 + 总收集进度条（`S15`）**
    - **Given** `src/ui/compendium/CompendiumModal.tsx`（`S15 compendium-record-modal`）、`LobbyView.tsx`、`PlayableBoardView.tsx` 与 `CameraControlRail.tsx`
-   - **When** 玩家从大厅顶栏、局内顶栏或右侧镜头条（`S06`）打开收藏图鉴
+   - **When** 玩家从大厅顶栏或局内右侧镜头条（`S06`，含移动端折叠入口未读红点）打开收藏图鉴（局内顶栏已精简移除重复入口）
    - **Then** 局内打开图鉴严格单层互斥（自动收起其他抽屉/浮层/设置，存在人类待决交互时仅折叠不丢弃），绝不中断或丢失当前回合状态与 `pendingInteraction`，支持点击遮罩或按 `Esc` 关闭；
    - **And** 面板顶部提供总收集进度条（已解锁数 / 总条目数与完成百分比，`tabular-nums`）与 5 大选项卡：`道具`（SSOT 全量探索战术道具，含自动猜拳机器人与远程敕建卷共 13 件）/ `遗物`（10 件）/ `奇遇`（12 项）/ `Lv.4 奇观`（2 分支）/ `生涯战绩`。
 
@@ -55,11 +55,27 @@ so that 跨局游玩拥有持久的收集正反馈，同时局内也能随时查
 
 - [x] Task 4: 接线大厅（`S01`）、局内顶栏与右侧镜头条（`S06`）统一入口（AC: #1, #3）
   - [x] Subtask 4.1: 更新 `src/ui/lobby/LobbyView.tsx`，用统一 `<CompendiumModal />` 替换临时图鉴预览弹窗，并在顶栏「收藏图鉴」按钮展示未读红点。
-  - [x] Subtask 4.2: 更新 `src/ui/PlayableBoardView.tsx` 与 `src/ui/hud/CameraControlRail.tsx`：移除临时 `compendiumNotice` 占位条，接入统一 `<CompendiumModal />`；在局内顶栏右浮岛与右侧镜头条均提供图鉴入口（带未读提示点），确保单层互斥、不中断当前回合状态且支持 `Esc` 关闭。
+  - [x] Subtask 4.2: 更新 `src/ui/PlayableBoardView.tsx` 与 `src/ui/hud/CameraControlRail.tsx`：移除临时 `compendiumNotice` 占位条，接入统一 `<CompendiumModal />`；局内统一通过右侧镜头条 `S06` 入口（含桌面与移动端折叠红点提示）打开图鉴（顶栏精简不放重复入口），确保单层互斥、不中断当前回合状态且支持 `Esc` 关闭。
 
 - [x] Task 5: 编写图鉴与生涯战绩单元测试并完成全量回归与构建验收（AC: #4）
   - [x] Subtask 5.1: 新建 `tests/storage/compendium.test.ts`，覆盖 SSOT 目录完整性（13 道具含自动猜拳机器人、10 遗物、12 奇遇、2 Lv.4 分支）、局内事件/状态发现去重与 `unseenIds` 清除、最高现金与单次清算刷新、胜负/最速清场/无尽切换/主动认输战绩统计与防重复计数、清空重置闭环。
   - [x] Subtask 5.2: 运行 `pnpm test`（含 `tests/engine/boundaries.test.ts` 与 `tests/ui/hudPolicies.test.ts`）与 `pnpm build` 验证 100% 零错误通过。
+
+### Review Findings
+
+- [x] [Review][Decision] D1 局内顶栏图鉴入口去留 — 已确认采用优化后的单入口方案（D1-A：保留大厅顶栏 + 局内右侧镜头条 `S06`，移动端折叠态补齐未读红点），并同步 AC #1 / Task 4.2 文档。
+- [x] [Review][Decision] D2 主动认输 UI 接线边界 — 已确认采用 D2-A：保留 `recordSurrenderConclusion()` 供 Story 4.4 挂载 S16 认输按钮，本 Story 保持纯逻辑与持久化闭环。
+- [x] [Review][Patch] P1 修复 `CompendiumModal` 因内联回调重渲染被强行重置回道具页并提前清掉「新收录」徽标 [`src/ui/compendium/CompendiumModal.tsx:50-86`, `src/ui/PlayableBoardView.tsx:1161`, `src/ui/lobby/LobbyView.tsx:469`]
+- [x] [Review][Patch] P2 修复 AI 达标触发 `VICTORY_PROMPT` 后人类进入无尽模式被错记为人类胜局并补单测 [`src/storage/compendium.ts:470-496`, `tests/storage/compendium.test.ts`]
+- [x] [Review][Patch] P3 修复焦点落在按钮/选项卡上时局内 `Esc` 关闭图鉴失效 [`src/ui/PlayableBoardView.tsx:240-260`]
+- [x] [Review][Patch] P4 修复 `EstatesDrawer` 在早退 `if (!human) return null` 之后调用 `useMemo` 违反 Rules of Hooks [`src/ui/drawers/EstatesDrawer.tsx:76-106`]
+- [x] [Review][Patch] P5 补齐单层互斥与快捷键屏蔽（图鉴/设置开启屏蔽 `f/m/+/-/1-4`、`pendingInstanceKey` 变更自动关闭图鉴、折叠按钮补 `!compendiumOpen`） [`src/ui/PlayableBoardView.tsx:253-270, 413-423, 1290`]
+- [x] [Review][Patch] P6 修复多 AI 存活时人类破产漏计完赛局数及无 AI 时 `allAisBankrupt` 虚真问题并补单测 [`src/storage/compendium.ts:498-534`, `src/state/gameStore.ts:590-597`, `tests/storage/compendium.test.ts`]
+- [x] [Review][Patch] P7 在 `gameStore.ts` 为 `meta-compendium` 引入模块级缓存避免指令热路径重复同步 `localStorage` + `Zod` 解析 [`src/state/gameStore.ts:130-141, 270-275, 627-652`]
+- [x] [Review][Patch] P8 绑定 `FORTRESS_YIELD_MULTIPLIER` / `WONDER_YIELD_MULTIPLIER` 至 Lv.4 图鉴动态文案并对 `computeCompendiumTotals` 去重防御 [`src/storage/compendium.ts:196-283`, `src/ui/compendium/CompendiumModal.tsx:136-159`]
+- [x] [Review][Patch] P9 恢复 `EstatesDrawer` / `SelectedNodeCard` 交互按钮为 `min-h-[44px]` 并补齐移动端 `CameraControlRail` 折叠态未读红点 [`src/ui/drawers/EstatesDrawer.tsx:218,234`, `src/ui/hud/SelectedNodeCard.tsx:275,286,298`, `src/ui/hud/CameraControlRail.tsx:124-147`]
+- [x] [Review][Defer] F1 `PlayableBoardView.tsx` 体积过大及 `estateMapMode` 复用 `debtDisposalOverlay` 命名重构 [`src/ui/PlayableBoardView.tsx:465-485`] — deferred, pre-existing
+- [x] [Review][Defer] F2 `AtlasIconId` 类型下沉至 `src/types/` 以进一步净化分层 [`src/storage/compendium.ts:1`] — deferred, pre-existing
 
 ## Dev Notes
 
@@ -111,8 +127,8 @@ Gemini
 
 ### Debug Log References
 
-- `pnpm test`：25/25 测试文件、155/155 测试用例全部通过（含新增 `tests/storage/compendium.test.ts` 5 项单测及 `tests/engine/boundaries.test.ts` 零 Emoji 与单向依赖守卫）。
-- `pnpm build`：`tsc --noEmit && vite build` 零错误通过（built in 994ms）。
+- `pnpm test`（Review 修复后全量回归）：25/25 测试文件、158/158 测试用例全部通过（含 `tests/storage/compendium.test.ts` 8 项单测及 `tests/engine/boundaries.test.ts` 零 Emoji 与单向依赖守卫）。
+- `pnpm build`（Review 修复后构建）：`tsc --noEmit && vite build` 零错误通过（built in 751ms）。
 
 ### Completion Notes List
 

@@ -272,7 +272,7 @@ export function SelectedNodeCard({
               <button
                 type="button"
                 onClick={debtActions.onMortgage}
-                className="atlas-focus-ring flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border-bronze bg-primary px-3 text-label font-semibold text-ink-primary shadow-(--shadow-tile) hover:bg-primary-hover"
+                className="atlas-focus-ring flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border-bronze bg-primary px-3 text-label font-semibold text-ink-primary shadow-(--shadow-tile) hover:bg-primary-hover"
               >
                 <span>抵押</span>
                 <span className="font-numeric-badge">+{debtActions.mortgageValue}</span>
@@ -283,7 +283,7 @@ export function SelectedNodeCard({
                 type="button"
                 disabled={!debtActions.canRedeem}
                 onClick={debtActions.onRedeem}
-                className="atlas-focus-ring flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border-bronze bg-surface-cloud px-3 text-label font-semibold text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-45"
+                className="atlas-focus-ring flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border-bronze bg-surface-cloud px-3 text-label font-semibold text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <span>赎回</span>
                 <span className="font-numeric-badge">-{debtActions.redeemCost}</span>
@@ -295,7 +295,7 @@ export function SelectedNodeCard({
                 holdToConfirmMs={500}
                 holdHint="长按 0.5 秒永久抛售变现"
                 onClick={debtActions.onSell}
-                className="min-h-[42px] flex-1 rounded-xl px-3 text-label"
+                className="min-h-[44px] flex-1 rounded-xl px-3 text-label"
               >
                 <span>{debtActions.isMortgaged ? '长按抛售补差' : '长按永久抛售'}</span>
                 <span className="font-numeric-badge">+{debtActions.sellValue}</span>

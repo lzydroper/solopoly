@@ -125,8 +125,14 @@ export function CameraControlRail({
           type="button"
           onClick={() => setMobileExpanded((prev) => !prev)}
           aria-expanded={mobileExpanded}
-          aria-label={mobileExpanded ? '收起镜头控制' : '展开镜头控制'}
-          className={`atlas-focus-ring flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-xl border shadow-(--shadow-hud) backdrop-blur-md transition-colors ${
+          aria-label={
+            mobileExpanded
+              ? '收起镜头控制'
+              : hasUnseenCompendium
+                ? '展开镜头控制（图鉴有新收录条目）'
+                : '展开镜头控制'
+          }
+          className={`atlas-focus-ring relative flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-xl border shadow-(--shadow-hud) backdrop-blur-md transition-colors ${
             mobileExpanded
               ? 'border-border-bronze bg-primary text-ink-primary'
               : 'border-border-bronze/85 bg-surface-parchment/95 text-ink-primary hover:bg-surface-parchment-alt'
@@ -136,6 +142,12 @@ export function CameraControlRail({
           <span className="text-[10px] leading-none font-semibold">
             {mobileExpanded ? '收起' : '镜头'}
           </span>
+          {!mobileExpanded && hasUnseenCompendium && (
+            <span
+              aria-hidden="true"
+              className="absolute top-1 right-1 h-2 w-2 rounded-full bg-danger"
+            />
+          )}
         </button>
       </aside>
     </>
