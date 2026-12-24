@@ -28,6 +28,7 @@ const DICE_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
 export function ItemsDrawer() {
   const config = useGameStore((state) => state.config);
   const gameState = useGameStore((state) => state.gameState);
+  const localPlayerId = useGameStore((state) => state.localPlayerId);
   const dispatch = useGameStore((state) => state.dispatchCommand);
   const closeDrawer = useUiStore((state) => state.closeDrawer);
   const enterTargeting = useUiStore((state) => state.enterTargeting);
@@ -36,7 +37,7 @@ export function ItemsDrawer() {
   const [inspectedItemId, setInspectedItemId] = useState<ItemId | null>(null);
   const [selectedRelicId, setSelectedRelicId] = useState<RelicId | null>(null);
 
-  const human = gameState.players.human;
+  const human = gameState.players[localPlayerId];
   if (!human) return null;
 
   const groupedItems = new Map<ItemId, number>();
@@ -49,7 +50,7 @@ export function ItemsDrawer() {
     inspectedItemId && groupedItems.has(inspectedItemId) ? inspectedItemId : null;
   const inspectedDef = activeInspectedId ? ITEM_DEFINITIONS[activeInspectedId] : null;
   const inspectedUsability = activeInspectedId
-    ? evaluateItemUsability(gameState, 'human', activeInspectedId, config)
+    ? evaluateItemUsability(gameState, localPlayerId, activeInspectedId, config)
     : null;
   const inspectedDisabledReason =
     inspectedUsability && !inspectedUsability.usable && inspectedUsability.reasonCode
@@ -60,13 +61,13 @@ export function ItemsDrawer() {
       : '';
 
   const handleUseItem = (itemId: ItemId) => {
-    const usability = evaluateItemUsability(gameState, 'human', itemId, config);
+    const usability = evaluateItemUsability(gameState, localPlayerId, itemId, config);
     if (!usability.usable) {
       setInspectedItemId(itemId);
       return;
     }
     if (usability.requiresTargeting) {
-      const preview = computeTargetPreview(gameState, 'human', itemId, config);
+      const preview = computeTargetPreview(gameState, localPlayerId, itemId, config);
       enterTargeting({
         itemId,
         preview,
@@ -84,7 +85,7 @@ export function ItemsDrawer() {
     }
     dispatch({
       type: 'USE_ITEM',
-      actorId: 'human',
+      actorId: localPlayerId,
       itemId,
     });
   };
@@ -95,7 +96,7 @@ export function ItemsDrawer() {
     closeDrawer();
     dispatch({
       type: 'USE_ITEM',
-      actorId: 'human',
+      actorId: localPlayerId,
       itemId: 'remote_dice',
       diceValue: step,
     });
@@ -217,7 +218,7 @@ export function ItemsDrawer() {
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {itemEntries.map(([itemId, count]) => {
               const def = ITEM_DEFINITIONS[itemId];
-              const usability = evaluateItemUsability(gameState, 'human', itemId, config);
+              const usability = evaluateItemUsability(gameState, localPlayerId, itemId, config);
               const isInspected = activeInspectedId === itemId;
               const isPassive = itemId === 'buyout_coupon';
 

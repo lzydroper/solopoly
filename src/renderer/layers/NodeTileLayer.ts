@@ -10,7 +10,7 @@ import { isBuyableTerrain } from '../../config/entities.ts';
 import type { MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { GameConfig, GameState } from '../../engine/state.ts';
 import type { BoardTheme, DebtDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
-import type { IslandId, NodeId } from '../../types/ids.ts';
+import type { IslandId, NodeId, PlayerId } from '../../types/ids.ts';
 import { evaluateDangerToll } from '../../engine/economy.ts';
 import { computeMapTextResolution } from '../renderDirtyFlags.ts';
 import type { TextureAtlasCache } from '../TextureAtlasCache.ts';
@@ -109,6 +109,7 @@ export class NodeTileLayer {
     handlers: NodeTileInteractionHandlers,
     theme: BoardTheme = 'parchment',
     debtDisposalOverlay: DebtDisposalOverlayState | null = null,
+    viewerPlayerId: PlayerId = 'human',
   ): void {
     this.animatedAuras.length = 0;
     const removed = this.container.removeChildren();
@@ -129,6 +130,7 @@ export class NodeTileLayer {
         theme,
         textResolution,
         debtDisposalOverlay,
+        viewerPlayerId,
       );
     }
   }
@@ -204,6 +206,7 @@ export class NodeTileLayer {
     theme: BoardTheme,
     textResolution: number,
     debtDisposalOverlay: DebtDisposalOverlayState | null = null,
+    viewerPlayerId: PlayerId = 'human',
   ): void {
     const isAstral = theme === 'astral';
     const runtime = state.nodes[node.id];
@@ -214,7 +217,8 @@ export class NodeTileLayer {
     const isValidTarget = targetEval?.valid === true;
     const isDebtOwnedTarget =
       debtDisposalOverlay !== null &&
-      runtime?.ownerId === 'human' &&
+      runtime !== undefined &&
+      runtime.ownerId === viewerPlayerId &&
       isBuyableTerrain(runtime.terrain);
     const isFoggedSecret = node.isSecret && !(runtime?.secretDiscovered ?? false);
 
@@ -242,17 +246,17 @@ export class NodeTileLayer {
     });
 
     const radius = node.terrain === 'start' ? 28 : node.terrain === 'checkpoint' ? 25 : 22;
-    const human = state.players.human;
+    const human = state.players[viewerPlayerId];
     const humanStampCount = human && !human.bankrupt ? human.stamps.length : 0;
     const isCheckpoint = node.terrain === 'checkpoint';
     const isCheckpointStamped =
       isCheckpoint && human !== undefined && !human.bankrupt && human.stamps.includes(node.islandId);
     const isHarborReadyToSettle = node.terrain === 'start' && humanStampCount >= 3;
     const isHarborFullStamps = node.terrain === 'start' && humanStampCount >= 5;
-    const danger = evaluateDangerToll(state, node.id, config);
+    const danger = evaluateDangerToll(state, node.id, config, viewerPlayerId);
     const ownerColor =
       runtime?.ownerId !== null && runtime?.ownerId !== undefined
-        ? getPlayerColorHex(runtime.ownerId)
+        ? getPlayerColorHex(runtime.ownerId, state.playerOrder)
         : null;
     const gfx = new Graphics();
 
@@ -576,7 +580,7 @@ export class NodeTileLayer {
 
       const crestSprite = this.createSprite(
         textureCache,
-        getPlayerCrestIconId(runtime.ownerId),
+        getPlayerCrestIconId(runtime.ownerId, state.playerOrder),
         15,
       );
       if (crestSprite) {
@@ -642,7 +646,7 @@ export class NodeTileLayer {
     if (runtime && runtime.barricadeOwnerId !== null) {
       const barBg = new Graphics();
       barBg.roundRect(-radius - 10, -8, 18, 16, 4);
-      barBg.fill({ color: getPlayerColorHex(runtime.barricadeOwnerId) });
+      barBg.fill({ color: getPlayerColorHex(runtime.barricadeOwnerId, state.playerOrder) });
       barBg.stroke({ color: SURFACE_CLOUD, width: 1.4 });
       nodeContainer.addChild(barBg);
 

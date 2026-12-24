@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  findCspSchemeWildcards,
   findExternalUrls,
   HEADER_PROTOCOL_RELATIVE_URL_RE,
   stripComments,
@@ -231,6 +232,10 @@ describe('Story 5.2 architectural redlines, audio streaming, zero-CDN, and banne
     expect(
       Array.from(headers.matchAll(HEADER_PROTOCOL_RELATIVE_URL_RE), (m) => m[1]),
       'public/_headers contains protocol-relative external URL',
+    ).toEqual([]);
+    expect(
+      findCspSchemeWildcards(headers),
+      'public/_headers CSP contains bare scheme wildcard',
     ).toEqual([]);
 
     const srcFiles = collectSourceFiles(resolve(root, 'src'), [...SOURCE_EXTENSIONS, '.css']);

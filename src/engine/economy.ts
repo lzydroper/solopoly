@@ -341,20 +341,26 @@ export interface DangerTollEvaluation {
 
 /**
  * 判定敌方未抵押地块是否触发高危朱红双环与常驻过路费标价牌（画布与只读浮卡共享 SSOT）：
- * 满足「实时过路费 >= 人类当前净现金 * config.balance.dangerTollCashRatio (30%)」
+ * 满足「实时过路费 >= 观察视角玩家当前净现金 * config.balance.dangerTollCashRatio (30%)」
  * 或为「Lv.4 虹吸收税要塞（evolution === 'fortress'）」。
  */
 export function evaluateDangerToll(
   state: GameState,
   nodeId: NodeId,
   config: GameConfig,
+  viewerPlayerId: PlayerId = 'human',
 ): DangerTollEvaluation {
   const runtime = state.nodes[nodeId];
-  if (!runtime || runtime.ownerId === null || runtime.ownerId === 'human' || runtime.mortgaged) {
+  if (
+    !runtime ||
+    runtime.ownerId === null ||
+    runtime.ownerId === viewerPlayerId ||
+    runtime.mortgaged
+  ) {
     return { isDanger: false, tollAmount: 0, reason: 'none' };
   }
 
-  const tollInfo = calculateNodeToll(state, nodeId, 'human', config);
+  const tollInfo = calculateNodeToll(state, nodeId, viewerPlayerId, config);
   const tollAmount = tollInfo.total;
   if (tollAmount <= 0) {
     return { isDanger: false, tollAmount: 0, reason: 'none' };
@@ -364,9 +370,9 @@ export function evaluateDangerToll(
     return { isDanger: true, tollAmount, reason: 'fortress' };
   }
 
-  const humanCash = state.players.human?.cash ?? 0;
-  const threshold = humanCash * config.balance.dangerTollCashRatio;
-  if (humanCash <= 0 || tollAmount >= threshold) {
+  const viewerCash = state.players[viewerPlayerId]?.cash ?? 0;
+  const threshold = viewerCash * config.balance.dangerTollCashRatio;
+  if (viewerCash <= 0 || tollAmount >= threshold) {
     return { isDanger: true, tollAmount, reason: 'cash_ratio' };
   }
 

@@ -41,7 +41,9 @@ export function DrawerShell({
   const [dragStartY, setDragStartY] = useState<number | null>(null);
   const activeDrawer = useUiStore((s) => s.activeDrawer);
   const openDrawer = useUiStore((s) => s.openDrawer);
-  const itemCount = useGameStore((s) => s.gameState.players.human?.items.length ?? 0);
+  const itemCount = useGameStore(
+    (s) => s.gameState.players[s.localPlayerId]?.items.length ?? 0,
+  );
 
   return (
     <aside

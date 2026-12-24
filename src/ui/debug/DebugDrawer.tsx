@@ -60,6 +60,7 @@ function formatLogLines(logs: readonly LogEntry[]): string {
 
 export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
   const gameState = useGameStore((s) => s.gameState);
+  const localPlayerId = useGameStore((s) => s.localPlayerId);
   const config = useGameStore((s) => s.config);
   const devForcedDice = useGameStore((s) => s.devForcedDice ?? null);
   const setDevForcedDice = useGameStore((s) => s.setDevForcedDice);
@@ -72,7 +73,7 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
     getLatestBoardRendererTelemetry(),
   );
   const [logs, setLogs] = useState<readonly LogEntry[]>(() => logger.getRecentLogs());
-  const [targetPlayerId, setTargetPlayerId] = useState<PlayerId>('human');
+  const [targetPlayerId, setTargetPlayerId] = useState<PlayerId>(localPlayerId);
   const [seedInput, setSeedInput] = useState<string>(() => String(gameState.rngState));
   const [selectedItemId, setSelectedItemId] = useState<ItemId>(ALL_ITEM_IDS[0] ?? 'remote_dice');
   const [selectedRelicId, setSelectedRelicId] = useState<RelicId>(
@@ -103,8 +104,8 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
     if (gameState.players[targetPlayerId]) {
       return targetPlayerId;
     }
-    return gameState.playerOrder[0] ?? 'human';
-  }, [gameState.players, gameState.playerOrder, targetPlayerId]);
+    return gameState.playerOrder[0] ?? localPlayerId;
+  }, [gameState.players, gameState.playerOrder, localPlayerId, targetPlayerId]);
 
   if (!open) {
     return null;
@@ -112,9 +113,11 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
 
   const targetPlayer = gameState.players[effectivePlayerId];
   const humanPlayerId: PlayerId | null =
-    gameState.players.human?.isHuman
-      ? 'human'
-      : (gameState.playerOrder.find((pid) => gameState.players[pid]?.isHuman) ?? null);
+    gameState.players[localPlayerId]?.isHuman
+      ? localPlayerId
+      : gameState.players.human?.isHuman
+        ? 'human'
+        : (gameState.playerOrder.find((pid) => gameState.players[pid]?.isHuman) ?? null);
 
   const notify = (msg: string): void => {
     setStatusMessage(msg);

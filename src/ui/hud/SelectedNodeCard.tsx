@@ -51,6 +51,7 @@ export function SelectedNodeCard({
 }: SelectedNodeCardProps) {
   const config = useGameStore((s) => s.config);
   const gameState = useGameStore((s) => s.gameState);
+  const localPlayerId = useGameStore((s) => s.localPlayerId);
   const storeSelectedNodeId = useGameStore((s) => s.selectedNodeId);
   const selectNode = useGameStore((s) => s.selectNode);
 
@@ -66,7 +67,7 @@ export function SelectedNodeCard({
   const terrainDef = TERRAIN_DEFINITIONS[rt.terrain];
   const buyable = isBuyableTerrain(rt.terrain);
   const owner = rt.ownerId ? gameState.players[rt.ownerId] : null;
-  const human = gameState.players.human;
+  const human = gameState.players[localPlayerId];
 
   const iconId = isFoggedSecret
     ? 'badge_secret_fog'
@@ -78,10 +79,10 @@ export function SelectedNodeCard({
       : null;
   const tollInfo =
     !isFoggedSecret && owner && !rt.mortgaged
-      ? calculateNodeToll(gameState, meta.id, 'human', config)
+      ? calculateNodeToll(gameState, meta.id, localPlayerId, config)
       : null;
   const buyoutCost =
-    !isFoggedSecret && owner && owner.id !== 'human' && human && !rt.mortgaged && rt.level < 4
+    !isFoggedSecret && owner && owner.id !== localPlayerId && human && !rt.mortgaged && rt.level < 4
       ? calculateBuyoutCost(terrainDef.basePrice, rt.level, human, config)
       : null;
   const yieldInfo =
@@ -90,7 +91,9 @@ export function SelectedNodeCard({
     !isFoggedSecret && owner && !rt.mortgaged
       ? countAdjacentSameOwner(gameState, meta.id, config)
       : 0;
-  const danger = !isFoggedSecret ? evaluateDangerToll(gameState, meta.id, config) : null;
+  const danger = !isFoggedSecret
+    ? evaluateDangerToll(gameState, meta.id, config, localPlayerId)
+    : null;
 
   const description = isFoggedSecret
     ? '云雾深锁的未勘探秘境。首次踏入此格将自动揭开隐藏地貌，并立即触发丰厚的首登秘境奇遇！'
@@ -153,7 +156,11 @@ export function SelectedNodeCard({
             {buyable ? (
               owner ? (
                 <span className="inline-flex items-center gap-1.5 rounded-lg border border-border-bronze/75 bg-surface-cloud px-2.5 py-1 text-ink-primary">
-                  <PlayerCrestIcon playerId={owner.id} size={14} />
+                  <PlayerCrestIcon
+                    playerId={owner.id}
+                    playerOrder={gameState.playerOrder}
+                    size={14}
+                  />
                   <span>
                     归属：{owner.name} · Lv.{rt.level}
                     {rt.evolution === 'fortress'

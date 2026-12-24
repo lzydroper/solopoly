@@ -81,3 +81,12 @@ export class LocalSessionTransport implements GameSessionTransport {
     }
   }
 }
+
+export {
+  WebSocketSessionTransport,
+  buildSameOriginRoomWsUrl,
+  type WebSocketConnectionStatus,
+  type WebSocketLike,
+  type WebSocketTransportHandlers,
+  type WebSocketTransportOptions,
+} from './webSocketTransport.ts';

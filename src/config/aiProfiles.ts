@@ -183,23 +183,83 @@ export function getAiDisplayName(playerId: PlayerId): string {
   return isAiProfileId(playerId) ? AI_PROFILES[playerId].name : playerId;
 }
 
-export function getPlayerColorHex(playerId: PlayerId): number {
+export type SeatVisualSlot = 'human' | AiProfileId;
+
+export const SEAT_VISUAL_SLOT_ORDER: readonly SeatVisualSlot[] = Object.freeze([
+  'human',
+  ...AI_PROFILE_ORDER,
+] as const);
+
+/**
+ * 为 2–6 席（混合多真人 + 补位 AI）确定性地解析互不冲突的视觉槽位（配色 + 纹章）：
+ * - AI 性格 ID 始终保留自身槽位；
+ * - 'human' 保留 'human' 槽位；
+ * - 其余多真人席位 ID 按 playerOrder 顺序从剩余未占用槽位依次分配，确保 6 席以内零碰撞。
+ */
+export function resolveSeatVisualSlot(
+  playerId: PlayerId,
+  playerOrder?: readonly PlayerId[],
+): SeatVisualSlot {
   if (isAiProfileId(playerId)) {
-    return AI_PROFILES[playerId].colorHex;
+    return playerId;
+  }
+  if (playerId === 'human') {
+    return 'human';
+  }
+  if (!playerOrder || playerOrder.length === 0) {
+    return 'human';
+  }
+
+  const claimedSlots = new Set<SeatVisualSlot>();
+  const customSeats: PlayerId[] = [];
+  const seenCustom = new Set<PlayerId>();
+
+  for (const id of playerOrder) {
+    if (isAiProfileId(id)) {
+      claimedSlots.add(id);
+    } else if (id === 'human') {
+      claimedSlots.add('human');
+    } else if (!seenCustom.has(id)) {
+      seenCustom.add(id);
+      customSeats.push(id);
+    }
+  }
+
+  const customIndex = customSeats.indexOf(playerId);
+  if (customIndex < 0) {
+    return 'human';
+  }
+
+  const availableSlots = SEAT_VISUAL_SLOT_ORDER.filter((slot) => !claimedSlots.has(slot));
+  if (availableSlots.length === 0) {
+    return SEAT_VISUAL_SLOT_ORDER[customIndex % SEAT_VISUAL_SLOT_ORDER.length] ?? 'human';
+  }
+  return availableSlots[customIndex % availableSlots.length] ?? 'human';
+}
+
+export function getPlayerColorHex(playerId: PlayerId, playerOrder?: readonly PlayerId[]): number {
+  const slot = resolveSeatVisualSlot(playerId, playerOrder);
+  if (slot !== 'human') {
+    return AI_PROFILES[slot].colorHex;
   }
   return HUMAN_PLAYER_COLOR_HEX;
 }
 
-export function getPlayerColorCss(playerId: PlayerId): string {
-  if (isAiProfileId(playerId)) {
-    return AI_PROFILES[playerId].colorCss;
+export function getPlayerColorCss(playerId: PlayerId, playerOrder?: readonly PlayerId[]): string {
+  const slot = resolveSeatVisualSlot(playerId, playerOrder);
+  if (slot !== 'human') {
+    return AI_PROFILES[slot].colorCss;
   }
   return HUMAN_PLAYER_COLOR_CSS;
 }
 
-export function getPlayerCrestId(playerId: PlayerId): PlayerCrestId {
-  if (isAiProfileId(playerId)) {
-    return AI_PROFILES[playerId].crestId;
+export function getPlayerCrestId(
+  playerId: PlayerId,
+  playerOrder?: readonly PlayerId[],
+): PlayerCrestId {
+  const slot = resolveSeatVisualSlot(playerId, playerOrder);
+  if (slot !== 'human') {
+    return AI_PROFILES[slot].crestId;
   }
   return 'compass';
 }

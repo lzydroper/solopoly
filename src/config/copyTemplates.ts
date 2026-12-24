@@ -91,6 +91,7 @@ export const APP_COPY = {
   lv4EvolutionTitle: 'Lv.4 双分支进化 · {name}',
   lv4EvolutionSubtitle: '择一永久进化（消耗 {gold} 金币 + {timber} 建材 + {crystal} 秘晶）',
   aiTurnActing: '{name} 行动中…',
+  victoryPromptWaiting: '{name} 已达成胜利，正在选择结案或转入无尽模式…',
   playbackBusy: '棋盘结算播演中…',
   leaderBadgeLabel: '领跑：{name}',
   leaderAllBankrupt: '全员已破产',

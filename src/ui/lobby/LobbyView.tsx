@@ -15,6 +15,7 @@ import { ONBOARDING_HINTS } from '../hud/onboardingHints.ts';
 import { PlayerCrestIcon } from '../hud/PlayerCrestIcon.tsx';
 import { AtlasButton } from '../primitives/AtlasButton.tsx';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
+import { FriendRoomPanel } from './FriendRoomPanel.tsx';
 import {
   buildNewGameOptions,
   CASH_GOAL_PRESETS,
@@ -22,6 +23,7 @@ import {
   formatVictoryModeBadge,
   getSelectedAiProfileDefs,
   MAX_HUMAN_NAME_LENGTH,
+  parseRoomCodeFromSearch,
   PRESSURE_MODE_OPTIONS,
   resolveLobbyResumeCard,
   VICTORY_MODE_OPTIONS,
@@ -29,6 +31,7 @@ import {
 } from './lobbyModel.ts';
 
 type LobbyModalId = 'compendium' | 'settings';
+type LobbyPlayModeTab = 'solo' | 'friend_room';
 
 const AI_COUNT_CHOICES = Array.from(
   { length: MAX_AI_OPPONENTS - MIN_AI_OPPONENTS + 1 },
@@ -45,6 +48,7 @@ const AI_COUNT_CHOICES = Array.from(
 export function LobbyView() {
   const startNewGame = useGameStore((s) => s.startNewGame);
   const hydrateSavedRun = useGameStore((s) => s.hydrateSavedRun);
+  const remoteRoom = useGameStore((s) => s.remoteRoom);
   const compendiumUnseenCount = useGameStore((s) => s.compendiumUnseenCount);
   const refreshCompendiumUnseenCount = useGameStore((s) => s.refreshCompendiumUnseenCount);
   const enterGame = useUiStore((s) => s.enterGame);
@@ -57,6 +61,16 @@ export function LobbyView() {
   const setOnboardingHintsDisabled = useUiStore((s) => s.setOnboardingHintsDisabled);
   const resetOnboardingHints = useUiStore((s) => s.resetOnboardingHints);
 
+  const initialInviteCode = useMemo(
+    () =>
+      typeof window !== 'undefined'
+        ? parseRoomCodeFromSearch(window.location.search)
+        : null,
+    [],
+  );
+  const [playModeTab, setPlayModeTab] = useState<LobbyPlayModeTab>(() =>
+    initialInviteCode !== null || remoteRoom !== null ? 'friend_room' : 'solo',
+  );
   const [resumeState, setResumeState] = useState(() => resolveLobbyResumeCard(gamePersistence));
   const [draft, setDraft] = useState<LobbyDraftConfig>(DEFAULT_LOBBY_DRAFT);
   const [activeModal, setActiveModal] = useState<LobbyModalId | null>(null);
@@ -246,33 +260,75 @@ export function LobbyView() {
               <div className="flex shrink-0 flex-col gap-2 sm:w-48">
                 <AtlasButton
                   variant="primary"
+                  disabled={remoteRoom !== null}
                   onClick={handleResumeRun}
                   className="min-h-[48px] w-full text-title"
                 >
-                  继续上次战局
+                  {remoteRoom !== null ? '请先离开好友房间' : '继续上次战局'}
                 </AtlasButton>
               </div>
             </div>
           </section>
         )}
 
-        {/* 「开启新航程」全项自定义新局表单 */}
+        {/* 「开启新航程」单机 / 好友联机开黑双模式配置面板 */}
         <section
           aria-label="开启新航程配置"
           className="rounded-2xl border border-border-bronze bg-surface-parchment p-4 shadow-(--shadow-hud) sm:p-6"
         >
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline pb-3">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border-hairline pb-3">
             <div>
-              <h2 className="text-heading text-ink-primary">开启新航程</h2>
+              <h2 className="text-heading text-ink-primary">
+                {playModeTab === 'friend_room' ? '好友联机开黑' : '开启新航程'}
+              </h2>
               <p className="mt-0.5 text-caption text-ink-secondary">
-                自定义领主称谓、浮空对手人数、胜利规则与经济压力，纯单机公平对弈
+                {playModeTab === 'friend_room'
+                  ? '无需账号登录 · 房间码 / 链接邀约 2–6 位好友实时对战，空位自动补性格 AI'
+                  : '自定义领主称谓、浮空对手人数、胜利规则与经济压力，纯单机公平对弈'}
               </p>
             </div>
-            <span className="rounded-full border border-border-hairline bg-surface-cloud px-3 py-1 text-caption text-ink-secondary">
-              浮空群岛 v2.0 · 6 岛异形路网
-            </span>
+            <div
+              role="tablist"
+              aria-label="游玩模式切换"
+              className="inline-flex rounded-xl border border-border-hairline bg-surface-cloud p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={playModeTab === 'solo'}
+                disabled={remoteRoom !== null}
+                title={remoteRoom !== null ? '请先离开当前好友房间后再切换单人远征' : undefined}
+                onClick={() => {
+                  if (remoteRoom !== null) return;
+                  setPlayModeTab('solo');
+                }}
+                className={`atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg px-4 text-caption font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  playModeTab === 'solo'
+                    ? 'bg-primary text-ink-primary shadow-(--shadow-tile)'
+                    : 'text-ink-secondary hover:text-ink-primary'
+                }`}
+              >
+                单人远征
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={playModeTab === 'friend_room'}
+                onClick={() => setPlayModeTab('friend_room')}
+                className={`atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg px-4 text-caption font-semibold transition-colors ${
+                  playModeTab === 'friend_room'
+                    ? 'bg-primary text-ink-primary shadow-(--shadow-tile)'
+                    : 'text-ink-secondary hover:text-ink-primary'
+                }`}
+              >
+                好友联机开黑
+              </button>
+            </div>
           </div>
 
+          {playModeTab === 'friend_room' ? (
+            <FriendRoomPanel initialInviteCode={initialInviteCode} />
+          ) : (
           <form
             onSubmit={(ev) => {
               ev.preventDefault();
@@ -463,6 +519,7 @@ export function LobbyView() {
               </AtlasButton>
             </div>
           </form>
+          )}
         </section>
       </main>
 

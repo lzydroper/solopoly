@@ -6,15 +6,21 @@ import { createInitialGameState, type GameConfig } from '../../src/engine/state.
 import { useUiStore } from '../../src/state/uiStore.ts';
 import { createPersistenceManager, type StorageLike } from '../../src/storage/persistence.ts';
 import {
+  buildFriendRoomStartValidation,
   buildNewGameOptions,
+  buildRoomInviteUrl,
   CASH_GOAL_PRESETS,
   clampAiCount,
+  computeMaxAiFillCount,
+  computeMinAiFillCount,
   DEFAULT_LOBBY_DRAFT,
   formatVictoryModeBadge,
   getSelectedAiProfileDefs,
   normalizeHumanName,
+  parseRoomCodeFromSearch,
   PRESSURE_MODE_OPTIONS,
   resolveLobbyResumeCard,
+  selectAiFillProfilesForRoom,
   VICTORY_MODE_OPTIONS,
 } from '../../src/ui/lobby/lobbyModel.ts';
 
@@ -242,5 +248,31 @@ describe('Story 4.2 — S01 开局航海日志大厅数据模型与续玩卡决�
       summary: null,
       corruptedDetected: false,
     });
+  });
+
+  it('Story 6.1: 好友房间邀请参数解析、邀请链接构建与 2–6 席 AI 补位校验准确生效', () => {
+    expect(parseRoomCodeFromSearch('?room=hk9-w2m')).toBe('HK9W2M');
+    expect(parseRoomCodeFromSearch('?foo=1&room=AB23CD')).toBe('AB23CD');
+    expect(parseRoomCodeFromSearch('?room=0OI1XY')).toBeNull();
+    expect(parseRoomCodeFromSearch('')).toBeNull();
+
+    expect(buildRoomInviteUrl('https://solopoly.tlragso.cc.cd/', 'hk9w2m')).toBe(
+      'https://solopoly.tlragso.cc.cd/?room=HK9W2M',
+    );
+
+    expect(computeMinAiFillCount(1)).toBe(1);
+    expect(computeMaxAiFillCount(1)).toBe(5);
+    expect(computeMinAiFillCount(2)).toBe(0);
+    expect(computeMaxAiFillCount(2)).toBe(4);
+    expect(computeMaxAiFillCount(6)).toBe(0);
+
+    expect(selectAiFillProfilesForRoom(0, 1)).toHaveLength(1);
+    expect(selectAiFillProfilesForRoom(9, 2)).toHaveLength(4);
+    expect(selectAiFillProfilesForRoom(2, 6)).toHaveLength(0);
+
+    expect(buildFriendRoomStartValidation(1, 0).valid).toBe(false);
+    expect(buildFriendRoomStartValidation(1, 1)).toEqual({ valid: true, totalPlayers: 2 });
+    expect(buildFriendRoomStartValidation(4, 2)).toEqual({ valid: true, totalPlayers: 6 });
+    expect(buildFriendRoomStartValidation(5, 2).valid).toBe(false);
   });
 });

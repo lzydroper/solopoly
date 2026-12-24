@@ -248,6 +248,7 @@ export class BoardRenderer {
     this.unsubscribe = useGameStore.subscribe(
       (s) => ({
         gameState: s.gameState,
+        localPlayerId: s.localPlayerId,
         selectedNodeId: s.selectedNodeId,
         visualTokenOverrides: s.visualTokenOverrides,
         isPlaybackBusy: s.isPlaybackBusy,
@@ -265,6 +266,7 @@ export class BoardRenderer {
       {
         equalityFn: (a, b) =>
           a.gameState === b.gameState &&
+          a.localPlayerId === b.localPlayerId &&
           a.selectedNodeId === b.selectedNodeId &&
           a.visualTokenOverrides === b.visualTokenOverrides &&
           a.isPlaybackBusy === b.isPlaybackBusy,
@@ -477,10 +479,11 @@ export class BoardRenderer {
 
     const uiState = useUiStore.getState();
     const game = useGameStore.getState();
+    const localPlayerId = game.localPlayerId;
 
     if (uiState.debtDisposalOverlay !== null) {
       const rt = game.gameState.nodes[nodeId];
-      if (rt && rt.ownerId === 'human' && isBuyableTerrain(rt.terrain)) {
+      if (rt && rt.ownerId === localPlayerId && isBuyableTerrain(rt.terrain)) {
         uiState.setDebtDisposalFocusedNode(nodeId);
       } else {
         uiState.setDebtDisposalFocusedNode(null);
@@ -492,12 +495,12 @@ export class BoardRenderer {
 
     if (activeTarget) {
       const evalInfo = activeTarget.preview[nodeId];
-      if (evalInfo?.valid && game.gameState.activePlayerId === 'human') {
+      if (evalInfo?.valid && game.gameState.activePlayerId === localPlayerId) {
         const { itemId } = activeTarget;
         useUiStore.getState().exitTargeting();
         game.dispatchCommand({
           type: 'USE_ITEM',
-          actorId: 'human',
+          actorId: localPlayerId,
           itemId,
           targetNodeId: nodeId,
           bridgeId: evalInfo.bridgeId,
@@ -507,8 +510,8 @@ export class BoardRenderer {
     }
 
     // S11 多岔路仅直点高亮首步方向节点行进（其余远格点击保持查看地价，防止误提交）
-    if (!game.isPlaybackBusy) {
-      const junctionMap = buildJunctionHighlightMap(game.gameState);
+    if (!game.isPlaybackBusy && game.gameState.activePlayerId === localPlayerId) {
+      const junctionMap = buildJunctionHighlightMap(game.gameState, localPlayerId);
       const chosenNextNodeId = junctionMap?.branches.find(
         (b) => b.firstStepNodeId === nodeId,
       )?.firstStepNodeId;
@@ -516,7 +519,7 @@ export class BoardRenderer {
         useUiStore.getState().setHoveredJunctionOptionIndex(null);
         game.dispatchCommand({
           type: 'CHOOSE_JUNCTION',
-          actorId: 'human',
+          actorId: localPlayerId,
           nextNodeId: chosenNextNodeId,
         });
         return;
@@ -561,11 +564,12 @@ export class BoardRenderer {
     const store = useGameStore.getState();
     const config = store.config;
     const map = config.map;
+    const localPlayerId = store.localPlayerId;
     const nodeLookup = this.getNodeLookup(map.id, map.nodes);
 
     const junctionMap = store.isPlaybackBusy
       ? null
-      : buildJunctionHighlightMap(state);
+      : buildJunctionHighlightMap(state, localPlayerId);
 
     const nextSnapshot = buildBoardRenderKeySnapshot(
       map,
@@ -578,6 +582,7 @@ export class BoardRenderer {
       theme,
       debtDisposalOverlay,
       this.textureCacheVersion,
+      localPlayerId,
     );
     const dirty = computeBoardLayerDirtyFlags(this.lastRenderSnapshot, nextSnapshot);
     this.lastRenderSnapshot = nextSnapshot;
@@ -612,6 +617,7 @@ export class BoardRenderer {
         },
         theme,
         debtDisposalOverlay,
+        localPlayerId,
       );
     }
     if (dirty.fog) {
@@ -629,6 +635,7 @@ export class BoardRenderer {
         hoveredJunctionOptionIndex,
         state,
         debtDisposalOverlay,
+        localPlayerId,
       );
     }
   }

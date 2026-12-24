@@ -1,3 +1,4 @@
+import { resolveSeatVisualSlot } from '../../config/aiProfiles.ts';
 import type {
   ItemId,
   PlayerId,
@@ -201,8 +202,12 @@ export function getStampIconId(islandId: OuterIslandId): StampIconId {
   return `stamp_${islandId}`;
 }
 
-export function getPlayerCrestIconId(playerId: PlayerId): CrestIconId {
-  switch (playerId) {
+export function getPlayerCrestIconId(
+  playerId: PlayerId,
+  playerOrder?: readonly PlayerId[],
+): CrestIconId {
+  const slot = resolveSeatVisualSlot(playerId, playerOrder);
+  switch (slot) {
     case 'crimson':
       return 'crest_crimson';
     case 'astral':

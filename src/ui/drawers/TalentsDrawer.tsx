@@ -26,16 +26,17 @@ const TALENT_TIERS = [1, 2, 3] as const;
 
 export function TalentsDrawer() {
   const gameState = useGameStore((state) => state.gameState);
+  const localPlayerId = useGameStore((state) => state.localPlayerId);
   const dispatch = useGameStore((state) => state.dispatchCommand);
   const closeDrawer = useUiStore((state) => state.closeDrawer);
 
   const [subTab, setSubTab] = useState<TalentsSubTab>('tree');
   const [mobileBranchIdx, setMobileBranchIdx] = useState(0);
 
-  const human = gameState.players.human;
+  const human = gameState.players[localPlayerId];
   if (!human) return null;
 
-  const activeBountyId = getActiveBountyId(gameState, 'human');
+  const activeBountyId = getActiveBountyId(gameState, localPlayerId);
   const allBountiesDone = human.completedBounties.length >= BOUNTY_ORDER.length;
 
   const allTalents = (Object.keys(TALENT_DEFINITIONS) as TalentId[]).map(
@@ -50,7 +51,7 @@ export function TalentsDrawer() {
 
   const renderTalentCard = (talent: TalentDefinition) => {
     const unlocked = human.talents.includes(talent.id);
-    const check = evaluateTalentUnlock(gameState, 'human', talent.id);
+    const check = evaluateTalentUnlock(gameState, localPlayerId, talent.id);
     const disabledReason =
       !unlocked && !check.canUnlock && check.reasonCode
         ? formatTemplate(ERROR_MESSAGE_TEMPLATES[check.reasonCode], check.reasonParams)
@@ -92,7 +93,7 @@ export function TalentsDrawer() {
             onClick={() =>
               dispatch({
                 type: 'UNLOCK_TALENT',
-                actorId: 'human',
+                actorId: localPlayerId,
                 talentId: talent.id,
               })
             }

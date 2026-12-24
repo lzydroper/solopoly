@@ -4,6 +4,7 @@ import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 
 interface PlayerCrestIconProps {
   readonly playerId: PlayerId;
+  readonly playerOrder?: readonly PlayerId[];
   readonly size?: number;
   readonly className?: string;
 }
@@ -14,8 +15,15 @@ interface PlayerCrestIconProps {
  */
 export function PlayerCrestIcon({
   playerId,
+  playerOrder,
   size = 20,
   className = '',
 }: PlayerCrestIconProps) {
-  return <AtlasIcon id={getPlayerCrestIconId(playerId)} size={size} className={className} />;
+  return (
+    <AtlasIcon
+      id={getPlayerCrestIconId(playerId, playerOrder)}
+      size={size}
+      className={className}
+    />
+  );
 }

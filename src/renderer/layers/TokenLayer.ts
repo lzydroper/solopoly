@@ -79,7 +79,7 @@ export class TokenLayer {
         const isActive = playerId === state.activePlayerId && state.phase !== 'GAME_OVER';
         const tokenRadius = isActive ? 13.5 : 10.5;
 
-        const tex = textureCache.get(getPlayerCrestIconId(playerId));
+        const tex = textureCache.get(getPlayerCrestIconId(playerId, state.playerOrder));
         const hasCrest = tex !== Texture.EMPTY;
 
         let anim = this.animMap.get(playerId);
@@ -156,7 +156,7 @@ export class TokenLayer {
           }
 
           tokenGfx.circle(0, 0, tokenRadius);
-          tokenGfx.fill({ color: getPlayerColorHex(playerId) });
+          tokenGfx.fill({ color: getPlayerColorHex(playerId, state.playerOrder) });
           tokenGfx.stroke({
             color: isActive ? GOLD_PRIMARY : SURFACE_CLOUD,
             width: isActive ? 2.8 : 2,

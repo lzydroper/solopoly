@@ -38,3 +38,11 @@
 - **上线环境**：已部署至 Cloudflare Workers Static Assets（`https://solopoly.tlragso.cc.cd` & `https://solopoly.tlragso.workers.dev`，`wrangler.jsonc` + `b0a3e91`），详细验收记录见 `_bmad-output/implementation-artifacts/5-3-qa-launch-report.md`。
 - **明确接受为 v1.0 已知权衡 / 延后至 Post-v1.0**：`D1`（用户拍板 D1-B 紧凑顶栏特例）、`DF2`（串行 `pnpm verify` 稳定通过）、`F1`（`PlayableBoardView.tsx` 结构拆分与命名重构）、`D-2` / `R-1`（低风险静态扫描边界备注）、`D-6`（`VfxLayer` 更严格粒子预算上限）。
 - **`D-7`（真机 `performance.memory` 与 rAF 60 FPS 采样）**：线上双域名及用户桌面 Chrome 实测渲染流畅且全部自动化性能/预算守卫通过；物理真机（iOS Safari / Android Chrome）内存与长时帧率数值留作 `_bmad-output/implementation-artifacts/5-3-qa-launch-report.md` 中的物理真机人工复核表项。
+
+## Deferred from: code review of 6-1-friend-room-invite-ai-fill-symmetric-server (2026-12-25)
+
+- **6.1-D1 (`workers/RoomDurableObject.ts:204-219, 933-996`)**：Cloudflare DO WebSocket Hibernation 下 `closeSocketsForSeat()` 后立即广播 `ROOM_SNAPSHOT` 时，需将待关闭 socket/seat 传入 `getConnectedSeats()` 排除，并在 Story 6.2 接入在线状态与断线原位重连时顺手做批量存储写入（减少 5-AI 连续步进的逐微步 DO storage 写放大）。
+- **6.1-D2 (`src/runtime/roomProtocol.ts:36-42, 129-135, 238-241`)**：`normalizeRoomDisplayName` 按 Unicode 码点切分而 Zod `.max(16)` 按 UTF-16 长度校验（非 BMP 字符边缘不一致）；可同时为 `_AssertGameCommandSchemaAligns` 补双向可赋值断言，并为 `RESOLVE_DEBT` 节点数组与 `clientSeq` 加安全上界。
+- **6.1-D3 (`workers/worker.ts:72-94`)**：公开的 `/api/rooms` 与 `/api/rooms/:code/join` 建议在 Story 6.2 补齐请求体字节大小上限、废弃 `WAITING` 房间 TTL 清理及恒定时间令牌比对。
+- **6.1-D4 (`src/ui/lobby/FriendRoomPanel.tsx` / `src/ui/drawers/TalentsDrawer.tsx` / `src/ui/lobby/LobbyView.tsx`)**：细节体验打磨——`?room=CODE` 进入后输入/按钮自动聚焦、离开 `?room=` 局后清理 URL query、`bountiesEnabled === false` 时悬赏抽屉明确展示“本房已关闭对称悬赏”、以及按钮组间距由 `gap-1.5` 扩至 `gap-2`（8px）。
+- **6.1-D5 (`src/state/gameStore.ts` / `src/ui/PlayableBoardView.tsx`)**：联机局图鉴/生涯统计与主动认输文案一致性微调，以及 `VICTORY_PROMPT` 期间胜者主动退房的对手端展示文案细化。

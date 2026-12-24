@@ -82,6 +82,7 @@ export function extractBattleTickerEntries(
   events: readonly DomainEvent[],
   config: GameConfig,
   warnedAiIds: readonly PlayerId[],
+  viewerPlayerId: PlayerId = 'human',
 ): {
   readonly entries: readonly BattleTickerEntry[];
   readonly nextWarnedAiIds: readonly PlayerId[];
@@ -120,7 +121,7 @@ export function extractBattleTickerEntries(
           id: makeId(`ev${i}_buyout`),
           turn,
           category: 'buyout',
-          tone: ev.previousOwnerId === 'human' ? 'danger' : 'warning',
+          tone: ev.previousOwnerId === viewerPlayerId ? 'danger' : 'warning',
           message: formatTemplate(APP_COPY.tickerHostileBuyout, {
             buyer,
             target,
@@ -184,7 +185,7 @@ export function extractBattleTickerEntries(
           id: makeId(`ev${i}_siphon`),
           turn,
           category: 'siphon',
-          tone: ev.victimId === 'human' ? 'danger' : 'warning',
+          tone: ev.victimId === viewerPlayerId ? 'danger' : 'warning',
           message: formatTemplate(APP_COPY.tickerFortressSiphoned, {
             owner,
             victim,
@@ -261,7 +262,7 @@ export function extractBattleTickerEntries(
       const pid = nextState.playerOrder[i];
       if (!pid) continue;
       const p = nextState.players[pid];
-      if (!p || p.isHuman || p.bankrupt) continue;
+      if (!p || pid === viewerPlayerId || p.bankrupt) continue;
 
       if (p.cash >= warningThreshold) {
         nextWarnedSet.add(pid);
@@ -316,6 +317,7 @@ export function extractBattleLogEntries(
   nextState: GameState,
   events: readonly DomainEvent[],
   config: GameConfig,
+  viewerPlayerId: PlayerId = 'human',
 ): readonly BattleLogEntry[] {
   const logs: BattleLogEntry[] = [];
   const turn = nextState.turn;
@@ -437,7 +439,7 @@ export function extractBattleLogEntries(
         logs.push({
           id: makeId(`ev${i}_buyout`),
           turn,
-          tone: ev.previousOwnerId === 'human' ? 'danger' : 'warning',
+          tone: ev.previousOwnerId === viewerPlayerId ? 'danger' : 'warning',
           major: true,
           message: formatTemplate(APP_COPY.tickerHostileBuyout, {
             buyer,
@@ -523,7 +525,7 @@ export function extractBattleLogEntries(
         logs.push({
           id: makeId(`ev${i}_toll`),
           turn,
-          tone: ev.payerId === 'human' ? 'danger' : 'neutral',
+          tone: ev.payerId === viewerPlayerId ? 'danger' : 'neutral',
           major: false,
           message: `${payer} 经过「${node}」向 ${owner} 支付过路费 ${ev.amount} 金${ev.shieldUsed ? '（护盾减伤）' : ''}`,
           actorId: ev.payerId,
@@ -621,7 +623,7 @@ export function extractBattleLogEntries(
         logs.push({
           id: makeId(`ev${i}_siphon`),
           turn,
-          tone: ev.victimId === 'human' ? 'danger' : 'warning',
+          tone: ev.victimId === viewerPlayerId ? 'danger' : 'warning',
           major: true,
           message: formatTemplate(APP_COPY.tickerFortressSiphoned, {
             owner,
@@ -814,6 +816,19 @@ export function extractBattleLogEntries(
           message: `${actor} 获得 ${parts.join('、')}`,
           actorId: ev.playerId,
           focusNodeId: nextState.players[ev.playerId]?.position,
+        });
+        break;
+      }
+
+      case 'game:endlessEntered': {
+        const actor = resolvePlayerName(nextState, ev.playerId);
+        logs.push({
+          id: makeId(`ev${i}_endless`),
+          turn: ev.turn,
+          tone: 'info',
+          major: true,
+          message: `${actor} 选择转入无尽囤积模式，取消净现金封顶上限`,
+          actorId: ev.playerId,
         });
         break;
       }

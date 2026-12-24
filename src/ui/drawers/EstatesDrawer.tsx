@@ -28,16 +28,17 @@ interface EstatesDrawerProps {
 export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerProps) {
   const config = useGameStore((state) => state.config);
   const gameState = useGameStore((state) => state.gameState);
+  const localPlayerId = useGameStore((state) => state.localPlayerId);
   const selectNode = useGameStore((state) => state.selectNode);
   const closeDrawer = useUiStore((state) => state.closeDrawer);
 
   const [islandFilter, setIslandFilter] = useState<IslandId | 'all'>('all');
 
-  const human = gameState.players.human;
+  const human = gameState.players[localPlayerId];
   const activePlayer = gameState.players[gameState.activePlayerId];
   const canAct =
     gameState.pendingInteraction === null &&
-    activePlayer?.isHuman === true &&
+    activePlayer?.id === localPlayerId &&
     (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION');
 
   const { ownedNodes, totalOwnedCount } = useMemo(() => {
@@ -45,7 +46,7 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
     const list = config.map.nodes
       .map((meta) => {
         const rt = gameState.nodes[meta.id];
-        if (!rt || rt.ownerId !== 'human' || !isBuyableTerrain(rt.terrain)) return null;
+        if (!rt || rt.ownerId !== localPlayerId || !isBuyableTerrain(rt.terrain)) return null;
         const def = TERRAIN_DEFINITIONS[rt.terrain];
         const yieldInfo = calculateNodeYield(gameState, meta.id, config);
         const tollInfo = calculateNodeToll(gameState, meta.id, null, config);
@@ -72,7 +73,7 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
         b.sortValue - a.sortValue,
     );
     return { ownedNodes: sorted, totalOwnedCount: list.length };
-  }, [config, gameState, human, islandFilter]);
+  }, [config, gameState, human, islandFilter, localPlayerId]);
 
   const vaultSummary = useMemo(() => {
     if (!human) return null;
@@ -93,14 +94,14 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
           ),
         )
       : 100;
-    const settlement = previewPlayerHarborSettlement(gameState, 'human', config);
+    const settlement = previewPlayerHarborSettlement(gameState, localPlayerId, config);
     return {
       currentTier,
       nextTier,
       progressPct,
       settlement,
     };
-  }, [config, gameState, human]);
+  }, [config, gameState, human, localPlayerId]);
 
   if (!human || !vaultSummary) return null;
 

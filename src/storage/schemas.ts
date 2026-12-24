@@ -303,6 +303,7 @@ export const GameStateSchema = z
       victoryMode: VictoryModeSchema,
       cashGoal: CashGoalPresetSchema,
       endlessMode: z.boolean(),
+      bountiesEnabled: z.boolean().optional(),
     }),
     playerOrder: z.array(z.string().min(1)).min(1),
     activePlayerIndex: z.number().int().min(0),

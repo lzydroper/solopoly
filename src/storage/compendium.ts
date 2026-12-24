@@ -14,6 +14,7 @@ import {
   MYSTERY_EVENT_IDS,
   type EventId,
   type ItemId,
+  type PlayerId,
   type RelicId,
 } from '../types/ids.ts';
 import type { MetaCompendiumRecord } from './schemas.ts';
@@ -286,6 +287,7 @@ export function computeCompendiumTotals(
 export interface ExtractCompendiumOptions {
   readonly now?: number;
   readonly conclusionAlreadyRecorded?: boolean;
+  readonly localPlayerId?: PlayerId;
 }
 
 export interface ExtractCompendiumResult {
@@ -315,7 +317,7 @@ export function extractCompendiumProgress(
   options: ExtractCompendiumOptions = {},
 ): ExtractCompendiumResult {
   const now = options.now ?? Date.now();
-  const humanId = findHumanId(nextState) ?? findHumanId(prevState);
+  const humanId = options.localPlayerId ?? findHumanId(nextState) ?? findHumanId(prevState);
   if (!humanId) {
     return {
       nextRecord: current,
@@ -503,17 +505,18 @@ export function extractCompendiumProgress(
         prevState.pendingInteraction?.kind === 'VICTORY_PROMPT'
           ? prevState.pendingInteraction
           : null;
-      const aiIds = nextState.playerOrder.filter((pid) => !nextState.players[pid]?.isHuman);
-      const allAisBankrupt =
-        aiIds.length > 0 && aiIds.every((pid) => nextState.players[pid]?.bankrupt === true);
+      const rivalIds = nextState.playerOrder.filter((pid) => pid !== humanId);
+      const allRivalsBankrupt =
+        rivalIds.length > 0 && rivalIds.every((pid) => nextState.players[pid]?.bankrupt === true);
 
+      const explicitWinnerId = victoryEvent?.winnerId ?? promptWin?.winnerId ?? null;
       const humanWon =
-        (victoryEvent !== null && victoryEvent.winnerId === humanId) ||
-        (promptWin !== null && promptWin.winnerId === humanId) ||
-        (human !== undefined && !human.bankrupt && allAisBankrupt);
+        explicitWinnerId !== null
+          ? explicitWinnerId === humanId
+          : human !== undefined && !human.bankrupt && allRivalsBankrupt;
 
       const winReason: 'CASH_GOAL' | 'ELIMINATION' | null = humanWon
-        ? victoryEvent?.reason ?? promptWin?.reason ?? (allAisBankrupt ? 'ELIMINATION' : 'CASH_GOAL')
+        ? victoryEvent?.reason ?? promptWin?.reason ?? (allRivalsBankrupt ? 'ELIMINATION' : 'CASH_GOAL')
         : null;
 
       totalGamesPlayed += 1;

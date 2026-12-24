@@ -61,6 +61,10 @@ export function PlayableBoardView() {
 
   const config = useGameStore((s) => s.config);
   const gameState = useGameStore((s) => s.gameState);
+  const localPlayerId = useGameStore((s) => s.localPlayerId);
+  const transportMode = useGameStore((s) => s.transportMode);
+  const remoteRoom = useGameStore((s) => s.remoteRoom);
+  const disconnectRemoteRoom = useGameStore((s) => s.disconnectRemoteRoom);
   const lastError = useGameStore((s) => s.lastError);
   const battleLogs = useGameStore((s) => s.battleLogs);
   const isPlaybackBusy = useGameStore((s) => s.isPlaybackBusy);
@@ -74,6 +78,7 @@ export function PlayableBoardView() {
   const runEndSummary = useGameStore((s) => s.runEndSummary);
   const refreshCompendiumUnseenCount = useGameStore((s) => s.refreshCompendiumUnseenCount);
   const recordSurrenderConclusion = useGameStore((s) => s.recordSurrenderConclusion);
+  const clearRemoteRoomError = useGameStore((s) => s.clearRemoteRoomError);
   const clearError = useGameStore((s) => s.clearError);
   const returnToLobby = useUiStore((s) => s.returnToLobby);
   const activeDrawer = useUiStore((s) => s.activeDrawer);
@@ -113,9 +118,9 @@ export function PlayableBoardView() {
   const toggleBoardTheme = useUiStore((s) => s.toggleBoardTheme);
 
   const activePlayer = gameState.players[gameState.activePlayerId];
-  const human = gameState.players.human;
+  const human = gameState.players[localPlayerId];
   const pending = gameState.pendingInteraction;
-  const isHumanTurn = activePlayer?.isHuman === true;
+  const isHumanTurn = activePlayer?.id === localPlayerId;
   const humanCanUseMarket =
     isHumanTurn &&
     !isPlaybackBusy &&
@@ -124,8 +129,9 @@ export function PlayableBoardView() {
   const showHumanPending =
     pending !== null &&
     !isPlaybackBusy &&
-    (pending.kind === 'VICTORY_PROMPT' ||
-      gameState.players[pending.playerId]?.isHuman === true);
+    (pending.kind === 'VICTORY_PROMPT'
+      ? pending.winnerId === localPlayerId || gameState.options.ruleProfile === 'solo'
+      : pending.playerId === localPlayerId);
   const isCollapsiblePending =
     showHumanPending &&
     pending !== null &&
@@ -187,14 +193,18 @@ export function PlayableBoardView() {
     openSettings();
   };
   const restartGame = () => {
-    const current = useGameStore.getState().gameState;
+    const storeNow = useGameStore.getState();
+    if (storeNow.transportMode === 'remote' || storeNow.runEndSummary?.runOrigin === 'remote') {
+      return;
+    }
+    const current = storeNow.gameState;
     const aiPlayerIds = current.playerOrder.filter((id) => !current.players[id]?.isHuman);
     setSettingsOpen(false);
     setCompendiumOpen(false);
     clearTransientUi();
     startNewGame({
       seed: `voyage-${Date.now().toString(36)}`,
-      humanName: current.players.human?.name ?? '领主',
+      humanName: human?.name ?? '领主',
       ...(aiPlayerIds.length > 0 ? { aiPlayerIds } : {}),
       ruleProfile: current.options.ruleProfile,
       pressureMode: current.options.pressureMode,
@@ -215,7 +225,9 @@ export function PlayableBoardView() {
     setSettingsOpen(false);
     setCompendiumOpen(false);
     const storeNow = useGameStore.getState();
-    if (storeNow.runEndSummary !== null || storeNow.gameState.phase === 'GAME_OVER') {
+    if (storeNow.transportMode === 'remote' || storeNow.runEndSummary?.runOrigin === 'remote') {
+      disconnectRemoteRoom();
+    } else if (storeNow.runEndSummary !== null || storeNow.gameState.phase === 'GAME_OVER') {
       gamePersistence.clearActiveRun();
     } else {
       gamePersistence.flushPendingActiveRunSave();
@@ -225,6 +237,25 @@ export function PlayableBoardView() {
     runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
     returnToLobby();
   };
+
+  const remoteAlertMessage =
+    transportMode === 'remote' && runEndSummary === null && remoteRoom !== null
+      ? remoteRoom.lastRoomError ??
+        (remoteRoom.connectionStatus === 'error'
+          ? '联机房间连接异常，建议返回大厅重试'
+          : remoteRoom.connectionStatus === 'closed'
+            ? '与权威房间的连接已断开，请返回大厅'
+            : null)
+      : null;
+
+  useEffect(() => {
+    if (remoteAlertMessage !== null) {
+      runtimeBus.emit('ui:showToast', {
+        message: remoteAlertMessage,
+        tone: 'danger',
+      });
+    }
+  }, [remoteAlertMessage]);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -316,7 +347,7 @@ export function PlayableBoardView() {
         const canOpen =
           !store.isPlaybackBusy &&
           current.pendingInteraction === null &&
-          currentPlayer?.isHuman === true &&
+          currentPlayer?.id === store.localPlayerId &&
           (current.phase === 'PRE_ROLL_ACTION' || current.phase === 'POST_ROLL_ACTION');
         if (canOpen) {
           const drawerMap = {
@@ -489,9 +520,9 @@ export function PlayableBoardView() {
   const humanOwnedEstateCount = useMemo(
     () =>
       Object.values(gameState.nodes).filter(
-        (n) => n.ownerId === 'human' && isBuyableTerrain(n.terrain),
+        (n) => n.ownerId === localPlayerId && isBuyableTerrain(n.terrain),
       ).length,
-    [gameState.nodes],
+    [gameState.nodes, localPlayerId],
   );
 
   useEffect(() => {
@@ -513,7 +544,7 @@ export function PlayableBoardView() {
     const prevFocused = useUiStore.getState().debtDisposalOverlay?.focusedNodeId ?? null;
     const stillOwned =
       prevFocused !== null &&
-      gameState.nodes[prevFocused]?.ownerId === 'human' &&
+      gameState.nodes[prevFocused]?.ownerId === localPlayerId &&
       isBuyableTerrain(gameState.nodes[prevFocused]!.terrain);
     setDebtDisposalOverlay({
       focusedNodeId: stillOwned ? prevFocused : null,
@@ -525,6 +556,7 @@ export function PlayableBoardView() {
     humanCanUseMarket,
     humanOwnedEstateCount,
     isCollapsiblePending,
+    localPlayerId,
     pending?.kind,
     setDebtDisposalOverlay,
   ]);
@@ -646,7 +678,7 @@ export function PlayableBoardView() {
   const focusedEstateCandidate = useMemo(() => {
     if (!estateMapMode || !humanCanUseMarket || !debtDisposalOverlay?.focusedNodeId) return null;
     const rt = gameState.nodes[debtDisposalOverlay.focusedNodeId];
-    if (!rt || rt.ownerId !== 'human' || !isBuyableTerrain(rt.terrain)) return null;
+    if (!rt || rt.ownerId !== localPlayerId || !isBuyableTerrain(rt.terrain)) return null;
     const def = TERRAIN_DEFINITIONS[rt.terrain];
     return {
       nodeId: rt.nodeId,
@@ -655,7 +687,14 @@ export function PlayableBoardView() {
       sellValue: calculatePropertySellValue(def.basePrice, rt.level, rt.mortgaged, config),
       redeemCost: rt.mortgaged ? calculateRedeemCost(def.basePrice, rt.level, config) : 0,
     };
-  }, [config, debtDisposalOverlay?.focusedNodeId, estateMapMode, gameState.nodes, humanCanUseMarket]);
+  }, [
+    config,
+    debtDisposalOverlay?.focusedNodeId,
+    estateMapMode,
+    gameState.nodes,
+    humanCanUseMarket,
+    localPlayerId,
+  ]);
 
   const hasFloatingPrimaryAction =
     !activeDrawer &&
@@ -780,13 +819,42 @@ export function PlayableBoardView() {
       );
     }
 
+    if (
+      pending?.kind === 'VICTORY_PROMPT' &&
+      pending.winnerId !== localPlayerId &&
+      gameState.options.ruleProfile === 'multiplayer-symmetric' &&
+      !isPlaybackBusy
+    ) {
+      const winner = gameState.players[pending.winnerId];
+      const winnerName = winner?.name ?? pending.winnerId;
+      return (
+        <div
+          role="status"
+          className="pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-full border border-primary bg-surface-parchment/95 px-3 text-caption font-semibold text-primary-deep shadow-(--shadow-hud)"
+        >
+          <PlayerCrestIcon
+            playerId={pending.winnerId}
+            playerOrder={gameState.playerOrder}
+            size={15}
+          />
+          <span className="truncate">
+            {formatTemplate(APP_COPY.victoryPromptWaiting, { name: winnerName })}
+          </span>
+        </div>
+      );
+    }
+
     if (!isHumanTurn && activePlayer && !activePlayer.bankrupt && gameState.phase !== 'GAME_OVER') {
       return (
         <div
           role="status"
           className="pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-full border border-border-bronze/75 bg-surface-parchment/92 px-3 text-caption font-semibold text-ink-primary shadow-(--shadow-hud)"
         >
-          <PlayerCrestIcon playerId={activePlayer.id} size={15} />
+          <PlayerCrestIcon
+            playerId={activePlayer.id}
+            playerOrder={gameState.playerOrder}
+            size={15}
+          />
           <span className="truncate">
             {formatTemplate(APP_COPY.aiTurnActing, { name: activePlayer.name })}
           </span>
@@ -805,7 +873,7 @@ export function PlayableBoardView() {
   const leaderSummary = useMemo(() => {
     const aiPlayers = gameState.playerOrder
       .map((id) => gameState.players[id])
-      .filter((p): p is NonNullable<typeof p> => p !== undefined && !p.isHuman);
+      .filter((p): p is NonNullable<typeof p> => p !== undefined && p.id !== localPlayerId);
     if (aiPlayers.length === 0) return null;
 
     const alive = aiPlayers.filter((p) => !p.bankrupt);
@@ -839,6 +907,7 @@ export function PlayableBoardView() {
     gameState.options.victoryMode,
     gameState.playerOrder,
     gameState.players,
+    localPlayerId,
   ]);
 
   const activeOnboardingHint = useMemo(() => {
@@ -999,7 +1068,11 @@ export function PlayableBoardView() {
                         : 'text-ink-primary hover:bg-surface-cloud/80'
                   }`}
                 >
-                  <PlayerCrestIcon playerId={leaderSummary.leader.id} size={16} />
+                  <PlayerCrestIcon
+                    playerId={leaderSummary.leader.id}
+                    playerOrder={gameState.playerOrder}
+                    size={16}
+                  />
                   <span className="hidden font-semibold md:inline">
                     {leaderSummary.aliveCount === 0
                       ? APP_COPY.leaderAllBankrupt
@@ -1087,6 +1160,31 @@ export function PlayableBoardView() {
         <div className="relative mt-1.5 flex w-full max-w-[1440px] flex-col items-center gap-1.5">
           {primaryCenterSlot && (
             <div className="flex justify-center xl:hidden">{primaryCenterSlot}</div>
+          )}
+
+          {remoteAlertMessage && (
+            <div
+              role="alert"
+              className="pointer-events-auto z-30 inline-flex max-w-xl items-center gap-2 rounded-2xl border border-danger/80 bg-surface-parchment/96 py-1 pr-1.5 pl-3.5 text-caption text-danger shadow-(--shadow-hud)"
+            >
+              <span className="font-semibold">{remoteAlertMessage}</span>
+              {remoteRoom?.lastRoomError !== null && remoteRoom?.connectionStatus === 'open' && (
+                <button
+                  type="button"
+                  onClick={clearRemoteRoomError}
+                  className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-xl border border-border-hairline bg-surface-parchment px-3 text-caption font-semibold text-ink-secondary hover:bg-surface-cloud"
+                >
+                  关闭
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleReturnToLobby}
+                className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-xl border border-border-bronze bg-surface-cloud px-3 text-caption font-semibold text-ink-primary hover:bg-surface-parchment-alt"
+              >
+                返回大厅
+              </button>
+            </div>
           )}
 
           {/* 操盘书黑市暴涨态轻量浮标 */}
@@ -2443,6 +2541,7 @@ export function PlayableBoardView() {
                 </AtlasButton>
                 <AtlasButton
                   variant="danger"
+                  disabled={transportMode === 'remote'}
                   holdToConfirmMs={IRREVERSIBLE_HOLD_MS}
                   holdHint="长按 0.8 秒确认重开对局"
                   className="min-h-[44px] w-full px-2 text-caption"
@@ -2471,9 +2570,9 @@ export function PlayableBoardView() {
             {(() => {
               const isVictoryPrompt =
                 showHumanPending && pending?.kind === 'VICTORY_PROMPT';
-              const humanId = human?.id ?? 'human';
+              const humanId = human?.id ?? localPlayerId;
               const resolvedEnd =
-                runEndSummary ?? resolveRunEndFromHydratedState(gameState);
+                runEndSummary ?? resolveRunEndFromHydratedState(gameState, localPlayerId);
 
               const title = isVictoryPrompt
                 ? pending.winnerId === humanId
@@ -2568,15 +2667,17 @@ export function PlayableBoardView() {
                         )}
                       </>
                     )}
-                    {!isVictoryPrompt && (
-                      <button
-                        type="button"
-                        onClick={restartGame}
-                        className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary text-label text-ink-primary hover:bg-primary-hover"
-                      >
-                        再来一局
-                      </button>
-                    )}
+                    {!isVictoryPrompt &&
+                      transportMode === 'local' &&
+                      resolvedEnd?.runOrigin !== 'remote' && (
+                        <button
+                          type="button"
+                          onClick={restartGame}
+                          className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary text-label text-ink-primary hover:bg-primary-hover"
+                        >
+                          再来一局
+                        </button>
+                      )}
                     <button
                       type="button"
                       onClick={handleReturnToLobby}

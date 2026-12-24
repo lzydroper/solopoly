@@ -1,5 +1,6 @@
 import {
   AI_PROFILES,
+  AI_PROFILE_ORDER,
   DEFAULT_AI_COUNT,
   selectAiProfiles,
   type AiProfileDefinition,
@@ -7,9 +8,15 @@ import {
 import { DEFAULT_BALANCE_CONFIG } from '../../config/balance.ts';
 import { MAX_AI_OPPONENTS, MIN_AI_OPPONENTS } from '../../config/constants.ts';
 import type { GameOptions } from '../../engine/state.ts';
+import {
+  isValidRoomCode,
+  MAX_ROOM_SEATS,
+  MIN_ROOM_SEATS,
+  normalizeRoomCode,
+} from '../../runtime/roomProtocol.ts';
 import type { PersistenceManager } from '../../storage/persistence.ts';
 import type { ActiveRunSummary } from '../../storage/schemas.ts';
-import type { CashGoalPreset, PressureMode, VictoryMode } from '../../types/ids.ts';
+import type { AiProfileId, CashGoalPreset, PressureMode, VictoryMode } from '../../types/ids.ts';
 
 export const DEFAULT_HUMAN_NAME = '领主' as const;
 export const MAX_HUMAN_NAME_LENGTH = 12 as const;
@@ -153,4 +160,74 @@ export function formatVictoryModeBadge(summary: ActiveRunSummary): string {
     return '淘汰清场';
   }
   return `标准双轨 · ${summary.cashGoal.toLocaleString('en-US')} 金`;
+}
+
+export function parseRoomCodeFromSearch(search: string): string | null {
+  const trimmed = search.trim();
+  if (!trimmed) return null;
+  const query = trimmed.startsWith('?') ? trimmed.slice(1) : trimmed;
+  const params = new URLSearchParams(query);
+  const raw = params.get('room');
+  if (!raw) return null;
+  const normalized = normalizeRoomCode(raw);
+  return isValidRoomCode(normalized) ? normalized : null;
+}
+
+export function buildRoomInviteUrl(origin: string, roomCode: string): string {
+  const normalized = normalizeRoomCode(roomCode);
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  return `${cleanOrigin}/?room=${encodeURIComponent(normalized)}`;
+}
+
+export function computeMinAiFillCount(humanCount: number): number {
+  const safeHumans = Number.isFinite(humanCount)
+    ? Math.max(1, Math.min(MAX_ROOM_SEATS, Math.trunc(humanCount)))
+    : 1;
+  return Math.max(0, MIN_ROOM_SEATS - safeHumans);
+}
+
+export function computeMaxAiFillCount(humanCount: number): number {
+  const safeHumans = Number.isFinite(humanCount)
+    ? Math.max(1, Math.min(MAX_ROOM_SEATS, Math.trunc(humanCount)))
+    : 1;
+  return Math.max(0, MAX_ROOM_SEATS - safeHumans);
+}
+
+export function selectAiFillProfilesForRoom(
+  desiredAiCount: number,
+  humanCount: number,
+): readonly AiProfileId[] {
+  const minAi = computeMinAiFillCount(humanCount);
+  const maxAi = computeMaxAiFillCount(humanCount);
+  const clamped = Number.isFinite(desiredAiCount)
+    ? Math.max(minAi, Math.min(maxAi, Math.trunc(desiredAiCount)))
+    : minAi;
+  return AI_PROFILE_ORDER.slice(0, clamped);
+}
+
+export function buildFriendRoomStartValidation(
+  humanCount: number,
+  aiFillCount: number,
+): { readonly valid: boolean; readonly totalPlayers: number; readonly reason?: string } {
+  const safeHumans = Math.max(0, Math.trunc(humanCount));
+  const safeAi = Math.max(0, Math.trunc(aiFillCount));
+  const totalPlayers = safeHumans + safeAi;
+  if (safeHumans < 1) {
+    return { valid: false, totalPlayers, reason: '至少需要 1 位真人玩家' };
+  }
+  if (totalPlayers < MIN_ROOM_SEATS) {
+    return {
+      valid: false,
+      totalPlayers,
+      reason: `总人数须满 ${MIN_ROOM_SEATS}–${MAX_ROOM_SEATS} 人（可邀好友或补位性格 AI）`,
+    };
+  }
+  if (totalPlayers > MAX_ROOM_SEATS) {
+    return {
+      valid: false,
+      totalPlayers,
+      reason: `房间总席位上限为 ${MAX_ROOM_SEATS} 人`,
+    };
+  }
+  return { valid: true, totalPlayers };
 }

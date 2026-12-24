@@ -25,7 +25,18 @@ import {
 } from '../runtime/battleTicker.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { EventPlaybackController } from '../runtime/playbackController.ts';
-import { LocalSessionTransport } from '../runtime/transport.ts';
+import {
+  LocalSessionTransport,
+  WebSocketSessionTransport,
+  type GameSessionTransport,
+  type WebSocketConnectionStatus,
+  type WebSocketLike,
+} from '../runtime/transport.ts';
+import type {
+  RoomConfig,
+  RoomJoinResult,
+  RoomLobbySnapshot,
+} from '../runtime/roomProtocol.ts';
 import { extractCompendiumProgress, recordRunConclusion } from '../storage/compendium.ts';
 import { gamePersistence } from '../storage/persistence.ts';
 import { createDefaultMetaCompendium, type MetaCompendiumRecord } from '../storage/schemas.ts';
@@ -71,6 +82,26 @@ export interface RunEndSummary {
   readonly turn: number;
   readonly humanCash: number;
   readonly sessionNewUnlocks: number;
+  readonly runOrigin?: 'local' | 'remote';
+}
+
+export interface RemoteRoomSessionState {
+  readonly roomCode: string;
+  readonly seatId: string;
+  readonly playerId: PlayerId;
+  readonly sessionToken: string;
+  readonly snapshot: RoomLobbySnapshot | null;
+  readonly stateVersion: number;
+  readonly connectionStatus: WebSocketConnectionStatus;
+  readonly lastRoomError: string | null;
+}
+
+function resolveLocalPlayer(state: GameState, localPlayerId: PlayerId) {
+  return (
+    state.players[localPlayerId] ??
+    state.players.human ??
+    Object.values(state.players).find((p) => p.isHuman)
+  );
 }
 
 export function resolveRunEndFromTransition(
@@ -78,11 +109,10 @@ export function resolveRunEndFromTransition(
   nextState: GameState,
   events: readonly DomainEvent[],
   sessionNewUnlocks: number,
+  localPlayerId: PlayerId = 'human',
 ): RunEndSummary | null {
-  const human =
-    nextState.players.human ??
-    Object.values(nextState.players).find((p) => p.isHuman);
-  const humanId = human?.id ?? 'human';
+  const human = resolveLocalPlayer(nextState, localPlayerId);
+  const humanId = human?.id ?? localPlayerId;
   const prevHuman = prevState.players[humanId];
   const humanJustBankrupted =
     prevHuman !== undefined &&
@@ -136,11 +166,11 @@ export function resolveRunEndFromTransition(
       };
     }
 
-    const aiIds = nextState.playerOrder.filter((pid) => !nextState.players[pid]?.isHuman);
-    const allAisBankrupt =
-      aiIds.length > 0 && aiIds.every((pid) => nextState.players[pid]?.bankrupt === true);
+    const rivalIds = nextState.playerOrder.filter((pid) => pid !== humanId);
+    const allRivalsBankrupt =
+      rivalIds.length > 0 && rivalIds.every((pid) => nextState.players[pid]?.bankrupt === true);
 
-    if (human && !human.bankrupt && allAisBankrupt) {
+    if (human && !human.bankrupt && allRivalsBankrupt) {
       return {
         kind: 'ELIMINATION_WIN',
         winnerId: human.id,
@@ -175,7 +205,7 @@ export function resolveRunEndFromTransition(
         sessionNewUnlocks,
       };
     }
-    const aiWinner = aiIds
+    const rivalWinner = rivalIds
       .map((pid) => nextState.players[pid])
       .find(
         (p) =>
@@ -184,11 +214,11 @@ export function resolveRunEndFromTransition(
           nextState.options.victoryMode === 'dual' &&
           p.cash >= nextState.options.cashGoal,
       );
-    if (aiWinner) {
+    if (rivalWinner) {
       return {
         kind: 'AI_VICTORY',
-        winnerId: aiWinner.id,
-        winnerName: aiWinner.name,
+        winnerId: rivalWinner.id,
+        winnerName: rivalWinner.name,
         turn: nextState.turn,
         humanCash: human?.cash ?? 0,
         sessionNewUnlocks,
@@ -214,10 +244,12 @@ export function resolveRunEndFromTransition(
   };
 }
 
-export function resolveRunEndFromHydratedState(state: GameState): RunEndSummary | null {
-  const human =
-    state.players.human ??
-    Object.values(state.players).find((p) => p.isHuman);
+export function resolveRunEndFromHydratedState(
+  state: GameState,
+  localPlayerId: PlayerId = 'human',
+): RunEndSummary | null {
+  const human = resolveLocalPlayer(state, localPlayerId);
+  const humanId = human?.id ?? localPlayerId;
   if (state.phase !== 'GAME_OVER' && human?.bankrupt !== true) {
     return null;
   }
@@ -231,10 +263,10 @@ export function resolveRunEndFromHydratedState(state: GameState): RunEndSummary 
       sessionNewUnlocks: 0,
     };
   }
-  const aiIds = state.playerOrder.filter((pid) => !state.players[pid]?.isHuman);
-  const allAisBankrupt =
-    aiIds.length > 0 && aiIds.every((pid) => state.players[pid]?.bankrupt === true);
-  if (human && allAisBankrupt) {
+  const rivalIds = state.playerOrder.filter((pid) => pid !== humanId);
+  const allRivalsBankrupt =
+    rivalIds.length > 0 && rivalIds.every((pid) => state.players[pid]?.bankrupt === true);
+  if (human && allRivalsBankrupt) {
     return {
       kind: 'ELIMINATION_WIN',
       winnerId: human.id,
@@ -258,7 +290,7 @@ export function resolveRunEndFromHydratedState(state: GameState): RunEndSummary 
       sessionNewUnlocks: 0,
     };
   }
-  const aiWinner = aiIds
+  const rivalWinner = rivalIds
     .map((pid) => state.players[pid])
     .find(
       (p) =>
@@ -267,11 +299,11 @@ export function resolveRunEndFromHydratedState(state: GameState): RunEndSummary 
         state.options.victoryMode === 'dual' &&
         p.cash >= state.options.cashGoal,
     );
-  if (aiWinner) {
+  if (rivalWinner) {
     return {
       kind: 'AI_VICTORY',
-      winnerId: aiWinner.id,
-      winnerName: aiWinner.name,
+      winnerId: rivalWinner.id,
+      winnerName: rivalWinner.name,
       turn: state.turn,
       humanCash: human?.cash ?? 0,
       sessionNewUnlocks: 0,
@@ -290,6 +322,9 @@ export function resolveRunEndFromHydratedState(state: GameState): RunEndSummary 
 export interface GameStoreState {
   readonly config: GameConfig;
   readonly gameState: GameState;
+  readonly localPlayerId: PlayerId;
+  readonly transportMode: 'local' | 'remote';
+  readonly remoteRoom: RemoteRoomSessionState | null;
   readonly selectedNodeId: NodeId | null;
   readonly lastEvents: readonly DomainEvent[];
   readonly lastError: GameError | null;
@@ -307,6 +342,13 @@ export interface GameStoreState {
   readonly selectNode: (nodeId: NodeId | null) => void;
   readonly startNewGame: (options?: Partial<GameOptions>) => void;
   readonly hydrateSavedRun: (savedState: GameState) => void;
+  readonly connectRemoteRoom: (
+    joinResult: RoomJoinResult,
+    options?: { readonly createWebSocket?: (url: string) => WebSocketLike },
+  ) => void;
+  readonly updateRemoteRoomConfig: (config: RoomConfig) => Result<void, GameError>;
+  readonly startRemoteRoomGame: () => Result<void, GameError>;
+  readonly disconnectRemoteRoom: () => void;
   readonly setDevForcedDice?: (value: number | null) => void;
   readonly applyDevGameState?: (nextState: GameState) => void;
   readonly resumeActiveTurn: () => void;
@@ -314,6 +356,7 @@ export interface GameStoreState {
   readonly cancelRuntime: () => void;
   readonly refreshCompendiumUnseenCount: () => void;
   readonly recordSurrenderConclusion: () => boolean;
+  readonly clearRemoteRoomError: () => void;
   readonly clearError: () => void;
 }
 
@@ -345,7 +388,9 @@ function computeInitialVisualOverrides(
   return overrides;
 }
 
-const transport = new LocalSessionTransport();
+const localTransport = new LocalSessionTransport();
+let remoteTransport: WebSocketSessionTransport | null = null;
+let activeTransport: GameSessionTransport = localTransport;
 const playbackController = new EventPlaybackController({
   isReducedMotion: () => {
     const override = useUiStore.getState().reducedMotionOverride;
@@ -365,6 +410,7 @@ let aiTurnKey = '';
 let aiStepsThisTurn = 0;
 let runConclusionRecorded = false;
 let cachedCompendium: MetaCompendiumRecord | null = null;
+const pendingRemoteSeqs = new Set<number>();
 
 function readCurrentCompendium(forceRefresh = false): MetaCompendiumRecord {
   if (!forceRefresh && cachedCompendium !== null) {
@@ -373,6 +419,22 @@ function readCurrentCompendium(forceRefresh = false): MetaCompendiumRecord {
   const res = gamePersistence.loadMetaCompendium();
   cachedCompendium = res.ok ? res.value : createDefaultMetaCompendium();
   return cachedCompendium;
+}
+
+function disposeRemoteTransport(): void {
+  pendingRemoteSeqs.clear();
+  if (remoteTransport !== null) {
+    remoteTransport.dispose();
+    remoteTransport = null;
+  }
+  activeTransport = localTransport;
+}
+
+function leaveAndDisposeRemoteTransport(): void {
+  if (remoteTransport !== null) {
+    remoteTransport.leaveRoom();
+  }
+  disposeRemoteTransport();
 }
 
 function cancelAllRuntimeWork(): void {
@@ -412,10 +474,11 @@ export const useGameStore = create<GameStoreState>()(
       if (expectedGen !== sessionGeneration) {
         return;
       }
-      const { gameState, runEndSummary } = get();
-      const humanPlayer =
-        gameState.players.human ??
-        Object.values(gameState.players).find((p) => p.isHuman);
+      const { gameState, runEndSummary, transportMode, localPlayerId } = get();
+      if (transportMode === 'remote') {
+        return;
+      }
+      const humanPlayer = resolveLocalPlayer(gameState, localPlayerId);
       if (
         runEndSummary !== null ||
         humanPlayer?.bankrupt === true ||
@@ -438,9 +501,10 @@ export const useGameStore = create<GameStoreState>()(
           return;
         }
         const latest = get();
-        const latestHuman =
-          latest.gameState.players.human ??
-          Object.values(latest.gameState.players).find((p) => p.isHuman);
+        if (latest.transportMode === 'remote') {
+          return;
+        }
+        const latestHuman = resolveLocalPlayer(latest.gameState, latest.localPlayerId);
         if (
           latest.isPlaybackBusy ||
           latest.runEndSummary !== null ||
@@ -476,28 +540,34 @@ export const useGameStore = create<GameStoreState>()(
       }, AI_COMMAND_BREATHER_MS);
     };
 
-    transport.setHandler((envelope) => {
+    const applyStateTransition = (
+      prevState: GameState,
+      nextState: GameState,
+      events: readonly DomainEvent[],
+      opts: {
+        readonly persistLocal: boolean;
+        readonly stateVersion?: number;
+        readonly actorCommand?: { readonly actorId: PlayerId; readonly clientSeq: number };
+      },
+    ): void => {
       const current = get();
-      const fullCommand = envelope as unknown as GameCommand;
-      const res = executeCommand(current.gameState, fullCommand, current.config);
-      if (!res.ok) {
-        lastDispatchError = res.error;
-        return err(res.error);
-      }
-      lastDispatchError = null;
-
-      const prevState = current.gameState;
-      const nextState = res.value.nextState;
-      const events = res.value.events;
+      const localId = current.localPlayerId;
       const { entries, nextWarnedAiIds } = extractBattleTickerEntries(
         prevState,
         nextState,
         events,
         current.config,
         current.warnedAiIds,
+        localId,
       );
       const nextTicker = appendTickerEntries(current.tickerEntries, entries);
-      const logIncoming = extractBattleLogEntries(prevState, nextState, events, current.config);
+      const logIncoming = extractBattleLogEntries(
+        prevState,
+        nextState,
+        events,
+        current.config,
+        localId,
+      );
       const nextLogs = appendBattleLogEntries(current.battleLogs, logIncoming);
       const initialOverrides = computeInitialVisualOverrides(events);
       const gen = sessionGeneration;
@@ -507,7 +577,10 @@ export const useGameStore = create<GameStoreState>()(
         prevState,
         nextState,
         events,
-        { conclusionAlreadyRecorded: runConclusionRecorded },
+        {
+          conclusionAlreadyRecorded: runConclusionRecorded,
+          localPlayerId: localId,
+        },
       );
       if (compUpdate.recordedConclusion) {
         runConclusionRecorded = true;
@@ -519,31 +592,69 @@ export const useGameStore = create<GameStoreState>()(
 
       const nextSessionNewUnlocks =
         current.sessionNewUnlockCount + compUpdate.newlyUnlockedKeys.length;
-      const nextRunEndSummary =
+      const resolvedTransitionEnd =
         current.runEndSummary ??
-        resolveRunEndFromTransition(prevState, nextState, events, nextSessionNewUnlocks);
+        resolveRunEndFromTransition(
+          prevState,
+          nextState,
+          events,
+          nextSessionNewUnlocks,
+          localId,
+        );
+      const nextRunEndSummary =
+        resolvedTransitionEnd !== null && !opts.persistLocal && !resolvedTransitionEnd.runOrigin
+          ? { ...resolvedTransitionEnd, runOrigin: 'remote' as const }
+          : resolvedTransitionEnd;
 
-      set((s) => ({
-        gameState: nextState,
-        lastEvents: events,
-        lastError: null,
-        nextClientSeq: {
-          ...s.nextClientSeq,
-          [fullCommand.actorId]: fullCommand.clientSeq + 1,
-        },
-        isPlaybackBusy: true,
-        visualTokenOverrides: initialOverrides,
-        tickerEntries: nextTicker,
-        battleLogs: nextLogs,
-        warnedAiIds: nextWarnedAiIds,
-        compendiumUnseenCount: compUpdate.nextRecord.unseenIds.length,
-        sessionNewUnlockCount: nextSessionNewUnlocks,
-        runEndSummary: nextRunEndSummary,
-      }));
-      if (nextState.phase === 'GAME_OVER' || nextRunEndSummary !== null) {
-        gamePersistence.clearActiveRun();
-      } else {
-        gamePersistence.scheduleActiveRunSave(nextState);
+      set((s) => {
+        const syncedSeqs = buildSeqsFromGameState(nextState);
+        const mergedSeqs: Record<PlayerId, number> = opts.persistLocal
+          ? { ...syncedSeqs }
+          : { ...s.nextClientSeq, ...syncedSeqs };
+        if (!opts.persistLocal) {
+          for (const [pid, syncedVal] of Object.entries(syncedSeqs)) {
+            mergedSeqs[pid] = Math.max(s.nextClientSeq[pid] ?? 1, syncedVal);
+          }
+        }
+        if (opts.actorCommand) {
+          mergedSeqs[opts.actorCommand.actorId] = Math.max(
+            syncedSeqs[opts.actorCommand.actorId] ?? 1,
+            opts.actorCommand.clientSeq + 1,
+          );
+        }
+        return {
+          gameState: nextState,
+          lastEvents: events,
+          lastError: null,
+          nextClientSeq: mergedSeqs,
+          isPlaybackBusy: true,
+          visualTokenOverrides: s.isPlaybackBusy
+            ? { ...initialOverrides, ...s.visualTokenOverrides }
+            : initialOverrides,
+          tickerEntries: nextTicker,
+          battleLogs: nextLogs,
+          warnedAiIds: nextWarnedAiIds,
+          compendiumUnseenCount: compUpdate.nextRecord.unseenIds.length,
+          sessionNewUnlockCount: nextSessionNewUnlocks,
+          runEndSummary: nextRunEndSummary,
+          ...(opts.stateVersion !== undefined && s.remoteRoom !== null
+            ? {
+                remoteRoom: {
+                  ...s.remoteRoom,
+                  stateVersion: opts.stateVersion,
+                  lastRoomError: null,
+                },
+              }
+            : {}),
+        };
+      });
+
+      if (opts.persistLocal) {
+        if (nextState.phase === 'GAME_OVER' || nextRunEndSummary !== null) {
+          gamePersistence.clearActiveRun();
+        } else {
+          gamePersistence.scheduleActiveRunSave(nextState);
+        }
       }
 
       playbackController.enqueue(events, {
@@ -693,10 +804,10 @@ export const useGameStore = create<GameStoreState>()(
             });
           } else if (ev.type === 'toll:paid') {
             const payerCash = Math.max(1, prevState.players[ev.payerId]?.cash ?? 1);
-            const payerIsHuman = nextState.players[ev.payerId]?.isHuman === true;
+            const payerIsLocal = ev.payerId === get().localPlayerId;
             if (ev.amount >= payerCash * current.config.balance.dangerTollCashRatio) {
               runtimeBus.emit('audio:playSfx', { sfxId: 'danger_gong' });
-              if (payerIsHuman) {
+              if (payerIsLocal) {
                 runtimeBus.emit('vfx:dangerFlash', { active: true });
               }
             }
@@ -717,7 +828,7 @@ export const useGameStore = create<GameStoreState>()(
           } else if (ev.type === 'reward:granted') {
             const pos =
               get().visualTokenOverrides[ev.playerId] ?? nextState.players[ev.playerId]?.position;
-            const isHuman = nextState.players[ev.playerId]?.isHuman === true;
+            const isLocal = ev.playerId === get().localPlayerId;
             const parts: string[] = [];
             if (ev.itemId) {
               const itemName = ITEM_DEFINITIONS[ev.itemId]?.name ?? ev.itemId;
@@ -752,13 +863,23 @@ export const useGameStore = create<GameStoreState>()(
                   tone: ev.relicId ? 'gold' : 'success',
                 });
               }
-              if (isHuman) {
+              if (isLocal) {
                 runtimeBus.emit('ui:showToast', {
                   message: `收获：${parts.join('、')}`,
                   tone: 'success',
                 });
               }
             }
+          } else if (ev.type === 'game:endlessEntered') {
+            const isLocal = ev.playerId === get().localPlayerId;
+            const actorName = nextState.players[ev.playerId]?.name ?? ev.playerId;
+            runtimeBus.emit('audio:playSfx', { sfxId: 'fortress_horn' });
+            runtimeBus.emit('ui:showToast', {
+              message: isLocal
+                ? '已转入无尽囤积模式，航程继续！'
+                : `${actorName} 选择转入无尽囤积模式，对局继续！`,
+              tone: 'info',
+            });
           }
         },
         onComplete: () => {
@@ -772,13 +893,30 @@ export const useGameStore = create<GameStoreState>()(
           scheduleNextAiStep(gen);
         },
       });
+    };
 
+    localTransport.setHandler((envelope) => {
+      const current = get();
+      const fullCommand = envelope as unknown as GameCommand;
+      const res = executeCommand(current.gameState, fullCommand, current.config);
+      if (!res.ok) {
+        lastDispatchError = res.error;
+        return err(res.error);
+      }
+      lastDispatchError = null;
+      applyStateTransition(current.gameState, res.value.nextState, res.value.events, {
+        persistLocal: true,
+        actorCommand: { actorId: fullCommand.actorId, clientSeq: fullCommand.clientSeq },
+      });
       return ok(undefined);
     });
 
     return {
       config: DEFAULT_GAME_CONFIG,
       gameState: initialGameState,
+      localPlayerId: 'human',
+      transportMode: 'local',
+      remoteRoom: null,
       selectedNodeId: null,
       lastEvents: [],
       lastError: null,
@@ -790,7 +928,7 @@ export const useGameStore = create<GameStoreState>()(
       warnedAiIds: [],
       compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
       sessionNewUnlockCount: 0,
-      runEndSummary: resolveRunEndFromHydratedState(initialGameState),
+      runEndSummary: resolveRunEndFromHydratedState(initialGameState, 'human'),
 
       dispatchCommand: (partialCommand) => {
         const current = get();
@@ -799,13 +937,15 @@ export const useGameStore = create<GameStoreState>()(
         }
         if (
           current.isPlaybackBusy &&
-          current.gameState.players[partialCommand.actorId]?.isHuman === true
+          (current.transportMode === 'remote' ||
+            current.gameState.players[partialCommand.actorId]?.isHuman === true)
         ) {
           return err({ code: 'INVALID_PHASE', messageKey: 'INVALID_PHASE' });
         }
         let devForcedBackup: { readonly rngState: number; readonly forcedDice: number } | null = null;
         if (
           import.meta.env.DEV &&
+          current.transportMode === 'local' &&
           partialCommand.type === 'ROLL_DICE' &&
           current.devForcedDice != null
         ) {
@@ -835,9 +975,12 @@ export const useGameStore = create<GameStoreState>()(
         }
         const seq = get().nextClientSeq[partialCommand.actorId] ?? 1;
         const fullCommand = { ...partialCommand, clientSeq: seq } as GameCommand;
-        const dispatched = transport.dispatch(fullCommand);
+        const dispatched = activeTransport.dispatch(fullCommand);
         if (!dispatched.ok) {
-          const error = lastDispatchError ?? dispatched.error;
+          const error =
+            activeTransport.mode === 'local'
+              ? (lastDispatchError ?? dispatched.error)
+              : dispatched.error;
           if (import.meta.env.DEV && devForcedBackup !== null) {
             set((s) => ({
               gameState: { ...s.gameState, rngState: devForcedBackup.rngState },
@@ -849,6 +992,16 @@ export const useGameStore = create<GameStoreState>()(
           }
           return err(error);
         }
+        if (activeTransport.mode === 'remote') {
+          pendingRemoteSeqs.add(seq);
+          set((s) => ({
+            lastError: null,
+            nextClientSeq: {
+              ...s.nextClientSeq,
+              [fullCommand.actorId]: Math.max(s.nextClientSeq[fullCommand.actorId] ?? 1, seq + 1),
+            },
+          }));
+        }
         return ok(undefined);
       },
 
@@ -856,6 +1009,7 @@ export const useGameStore = create<GameStoreState>()(
 
       startNewGame: (override) => {
         cancelAllRuntimeWork();
+        leaveAndDisposeRemoteTransport();
         runConclusionRecorded = false;
         const options: GameOptions = {
           ...DEFAULT_OPTIONS,
@@ -864,6 +1018,9 @@ export const useGameStore = create<GameStoreState>()(
         const nextGame = createInitialGameState(options, get().config);
         set({
           gameState: nextGame,
+          localPlayerId: 'human',
+          transportMode: 'local',
+          remoteRoom: null,
           selectedNodeId: null,
           lastEvents: [],
           lastError: null,
@@ -884,17 +1041,20 @@ export const useGameStore = create<GameStoreState>()(
 
       hydrateSavedRun: (savedState) => {
         cancelAllRuntimeWork();
-        const savedHuman =
-          savedState.players.human ??
-          Object.values(savedState.players).find((p) => p.isHuman);
+        leaveAndDisposeRemoteTransport();
+        const savedHuman = resolveLocalPlayer(savedState, 'human');
+        const resolvedLocalId = savedHuman?.id ?? 'human';
         runConclusionRecorded =
           savedState.phase === 'GAME_OVER' ||
           savedState.options.endlessMode ||
           savedHuman?.bankrupt === true;
-        const hydratedRunEnd = resolveRunEndFromHydratedState(savedState);
+        const hydratedRunEnd = resolveRunEndFromHydratedState(savedState, resolvedLocalId);
         const gen = sessionGeneration;
         set({
           gameState: savedState,
+          localPlayerId: resolvedLocalId,
+          transportMode: 'local',
+          remoteRoom: null,
           selectedNodeId: null,
           lastEvents: [],
           lastError: null,
@@ -911,6 +1071,277 @@ export const useGameStore = create<GameStoreState>()(
         });
         runtimeBus.emit('board:reset', {});
         scheduleNextAiStep(gen);
+      },
+
+      connectRemoteRoom: (joinResult, options) => {
+        cancelAllRuntimeWork();
+        leaveAndDisposeRemoteTransport();
+        runConclusionRecorded = false;
+        const initialRoomState: RemoteRoomSessionState = {
+          roomCode: joinResult.roomCode,
+          seatId: joinResult.seatId,
+          playerId: joinResult.playerId,
+          sessionToken: joinResult.sessionToken,
+          snapshot: joinResult.snapshot,
+          stateVersion: joinResult.snapshot.stateVersion,
+          connectionStatus: 'connecting',
+          lastRoomError: null,
+        };
+
+        const snapshotGame = joinResult.snapshot.gameState as GameState | null;
+        if (snapshotGame) {
+          const localPlayer = resolveLocalPlayer(snapshotGame, joinResult.playerId);
+          runConclusionRecorded =
+            snapshotGame.phase === 'GAME_OVER' ||
+            snapshotGame.options.endlessMode ||
+            localPlayer?.bankrupt === true;
+        }
+
+        set({
+          localPlayerId: joinResult.playerId,
+          transportMode: 'remote',
+          remoteRoom: initialRoomState,
+          selectedNodeId: null,
+          lastEvents: [],
+          lastError: null,
+          isPlaybackBusy: false,
+          visualTokenOverrides: {},
+          tickerEntries: [],
+          battleLogs: [],
+          warnedAiIds: [],
+          sessionNewUnlockCount: 0,
+          ...(snapshotGame
+            ? {
+                gameState: snapshotGame,
+                nextClientSeq: buildSeqsFromGameState(snapshotGame),
+                runEndSummary: resolveRunEndFromHydratedState(
+                  snapshotGame,
+                  joinResult.playerId,
+                ),
+              }
+            : {
+                runEndSummary: null,
+              }),
+        });
+
+        const wsTransport = new WebSocketSessionTransport({
+          roomCode: joinResult.roomCode,
+          playerId: joinResult.playerId,
+          sessionToken: joinResult.sessionToken,
+          createWebSocket: options?.createWebSocket,
+          onConnectionStateChange: (status) => {
+            set((s) =>
+              s.remoteRoom && s.remoteRoom.roomCode === joinResult.roomCode
+                ? { remoteRoom: { ...s.remoteRoom, connectionStatus: status } }
+                : s,
+            );
+          },
+          onRoomSnapshot: (snapshot) => {
+            const cur = get();
+            if (cur.transportMode !== 'remote' || cur.remoteRoom?.roomCode !== snapshot.roomCode) {
+              return;
+            }
+            if (snapshot.stateVersion < cur.remoteRoom.stateVersion) {
+              return;
+            }
+            const prevPhase = cur.remoteRoom.snapshot?.phase;
+            const prevGameState = cur.remoteRoom.snapshot?.gameState ?? null;
+            const snapGame = snapshot.gameState as GameState | null;
+            const shouldEnterGame =
+              useUiStore.getState().activeScreen !== 'game' || prevPhase !== 'PLAYING';
+            const shouldApplySnapGame =
+              snapshot.phase === 'PLAYING' &&
+              snapGame !== null &&
+              (shouldEnterGame || snapshot.stateVersion > cur.remoteRoom.stateVersion);
+            const nextVersion =
+              snapshot.phase !== 'PLAYING' || shouldApplySnapGame
+                ? snapshot.stateVersion
+                : cur.remoteRoom.stateVersion;
+            const nextStoredSnapshot =
+              snapshot.phase === 'PLAYING' && snapGame === null && prevGameState !== null
+                ? { ...snapshot, gameState: prevGameState }
+                : snapshot;
+            set((s) => ({
+              remoteRoom: s.remoteRoom
+                ? {
+                    ...s.remoteRoom,
+                    snapshot: nextStoredSnapshot,
+                    stateVersion: nextVersion,
+                    lastRoomError: null,
+                  }
+                : null,
+            }));
+            if (shouldApplySnapGame) {
+              cancelAllRuntimeWork();
+              pendingRemoteSeqs.clear();
+              runConclusionRecorded =
+                snapGame.phase === 'GAME_OVER' ||
+                snapGame.options.endlessMode ||
+                resolveLocalPlayer(snapGame, cur.localPlayerId)?.bankrupt === true;
+              set({
+                gameState: snapGame,
+                selectedNodeId: null,
+                lastEvents: [],
+                lastError: null,
+                nextClientSeq: buildSeqsFromGameState(snapGame),
+                isPlaybackBusy: false,
+                visualTokenOverrides: {},
+                tickerEntries: [],
+                battleLogs: [],
+                warnedAiIds: [],
+                runEndSummary: resolveRunEndFromHydratedState(snapGame, cur.localPlayerId),
+              });
+              if (shouldEnterGame) {
+                runtimeBus.emit('board:reset', {});
+                useUiStore.getState().enterGame();
+              }
+            }
+          },
+          onGameSync: (state, stateVersion) => {
+            const cur = get();
+            if (cur.transportMode !== 'remote' || !cur.remoteRoom) {
+              return;
+            }
+            const hasHydratedGame =
+              cur.remoteRoom.snapshot?.phase === 'PLAYING' &&
+              cur.remoteRoom.snapshot?.gameState !== null;
+            const shouldEnterGame =
+              useUiStore.getState().activeScreen !== 'game' || !hasHydratedGame;
+            if (
+              stateVersion < cur.remoteRoom.stateVersion ||
+              (stateVersion === cur.remoteRoom.stateVersion && !shouldEnterGame)
+            ) {
+              return;
+            }
+            cancelAllRuntimeWork();
+            pendingRemoteSeqs.clear();
+            runConclusionRecorded =
+              state.phase === 'GAME_OVER' ||
+              state.options.endlessMode ||
+              resolveLocalPlayer(state, cur.localPlayerId)?.bankrupt === true;
+            set((s) => ({
+              gameState: state,
+              lastError: null,
+              nextClientSeq: buildSeqsFromGameState(state),
+              isPlaybackBusy: false,
+              visualTokenOverrides: {},
+              runEndSummary: resolveRunEndFromHydratedState(state, cur.localPlayerId),
+              remoteRoom: s.remoteRoom
+                ? {
+                    ...s.remoteRoom,
+                    stateVersion,
+                    lastRoomError: null,
+                    snapshot: s.remoteRoom.snapshot
+                      ? { ...s.remoteRoom.snapshot, phase: 'PLAYING', gameState: state as never }
+                      : null,
+                  }
+                : null,
+            }));
+            if (shouldEnterGame) {
+              runtimeBus.emit('board:reset', {});
+              useUiStore.getState().enterGame();
+            }
+          },
+          onGameEvents: (actorId, clientSeq, events, nextState, stateVersion) => {
+            const cur = get();
+            if (cur.transportMode !== 'remote' || !cur.remoteRoom) {
+              return;
+            }
+            if (stateVersion <= cur.remoteRoom.stateVersion) {
+              return;
+            }
+            if (actorId === cur.localPlayerId) {
+              const serverLastSeq = nextState.lastSeqByPlayer[actorId] ?? clientSeq;
+              for (const pendingSeq of [...pendingRemoteSeqs]) {
+                if (pendingSeq <= Math.max(clientSeq, serverLastSeq)) {
+                  pendingRemoteSeqs.delete(pendingSeq);
+                }
+              }
+            }
+            applyStateTransition(cur.gameState, nextState, events, {
+              persistLocal: false,
+              stateVersion,
+            });
+          },
+          onCommandRejected: (error, clientSeq) => {
+            const cur = get();
+            if (clientSeq !== undefined) {
+              pendingRemoteSeqs.delete(clientSeq);
+            } else {
+              pendingRemoteSeqs.clear();
+            }
+            const serverSeqs = buildSeqsFromGameState(cur.gameState);
+            if (pendingRemoteSeqs.size > 0) {
+              const maxPendingSeq = Math.max(...pendingRemoteSeqs);
+              set((s) => ({
+                lastError: error,
+                nextClientSeq: {
+                  ...serverSeqs,
+                  [cur.localPlayerId]: Math.max(
+                    s.nextClientSeq[cur.localPlayerId] ?? 1,
+                    serverSeqs[cur.localPlayerId] ?? 1,
+                    maxPendingSeq + 1,
+                  ),
+                },
+              }));
+              return;
+            }
+            set({
+              lastError: error,
+              nextClientSeq: serverSeqs,
+            });
+          },
+          onRoomError: (code, message) => {
+            set((s) => {
+              if (!s.remoteRoom) {
+                return s;
+              }
+              if (
+                code === 'ROOM_ALREADY_STARTED' &&
+                s.remoteRoom.snapshot?.phase === 'PLAYING'
+              ) {
+                return s;
+              }
+              return { remoteRoom: { ...s.remoteRoom, lastRoomError: message } };
+            });
+          },
+        });
+
+        remoteTransport = wsTransport;
+        activeTransport = wsTransport;
+        wsTransport.connect();
+
+        if (snapshotGame && joinResult.snapshot.phase === 'PLAYING') {
+          runtimeBus.emit('board:reset', {});
+          useUiStore.getState().enterGame();
+        }
+      },
+
+      updateRemoteRoomConfig: (config) => {
+        if (!remoteTransport || get().transportMode !== 'remote') {
+          return err({ code: 'INVALID_PHASE', messageKey: 'INVALID_PHASE' });
+        }
+        return remoteTransport.updateRoomConfig(config);
+      },
+
+      startRemoteRoomGame: () => {
+        if (!remoteTransport || get().transportMode !== 'remote') {
+          return err({ code: 'INVALID_PHASE', messageKey: 'INVALID_PHASE' });
+        }
+        return remoteTransport.startRoomGame();
+      },
+
+      disconnectRemoteRoom: () => {
+        cancelAllRuntimeWork();
+        leaveAndDisposeRemoteTransport();
+        set({
+          localPlayerId: 'human',
+          transportMode: 'local',
+          remoteRoom: null,
+          runEndSummary: null,
+          isPlaybackBusy: false,
+          visualTokenOverrides: {},
+        });
       },
 
       ...(import.meta.env.DEV
@@ -982,9 +1413,7 @@ export const useGameStore = create<GameStoreState>()(
       recordSurrenderConclusion: () => {
         const currentStore = get();
         const current = currentStore.gameState;
-        const human =
-          current.players.human ??
-          Object.values(current.players).find((p) => p.isHuman);
+        const human = resolveLocalPlayer(current, currentStore.localPlayerId);
         if (
           currentStore.runEndSummary !== null ||
           current.phase === 'GAME_OVER' ||
@@ -994,7 +1423,14 @@ export const useGameStore = create<GameStoreState>()(
           return false;
         }
         cancelAllRuntimeWork();
-        if (!runConclusionRecorded) {
+        const isRemote = currentStore.transportMode === 'remote';
+        if (isRemote) {
+          if (remoteTransport !== null) {
+            remoteTransport.leaveRoom();
+          }
+          disposeRemoteTransport();
+        }
+        if (!isRemote && !runConclusionRecorded) {
           const updated = recordRunConclusion(readCurrentCompendium(), {
             won: false,
             reason: 'SURRENDER',
@@ -1005,7 +1441,9 @@ export const useGameStore = create<GameStoreState>()(
           const saved = gamePersistence.saveMetaCompendium(updated);
           cachedCompendium = saved.ok ? saved.value : updated;
         }
-        gamePersistence.clearActiveRun();
+        if (!isRemote) {
+          gamePersistence.clearActiveRun();
+        }
         const summary: RunEndSummary = {
           kind: 'SURRENDER',
           winnerId: null,
@@ -1013,8 +1451,10 @@ export const useGameStore = create<GameStoreState>()(
           turn: current.turn,
           humanCash: human?.cash ?? 0,
           sessionNewUnlocks: currentStore.sessionNewUnlockCount,
+          runOrigin: isRemote ? 'remote' : 'local',
         };
         set({
+          remoteRoom: isRemote ? null : currentStore.remoteRoom,
           isPlaybackBusy: false,
           visualTokenOverrides: {},
           compendiumUnseenCount: readCurrentCompendium().unseenIds.length,
@@ -1022,6 +1462,13 @@ export const useGameStore = create<GameStoreState>()(
         });
         return true;
       },
+
+      clearRemoteRoomError: () =>
+        set((s) =>
+          s.remoteRoom && s.remoteRoom.lastRoomError !== null
+            ? { remoteRoom: { ...s.remoteRoom, lastRoomError: null } }
+            : s,
+        ),
 
       clearError: () => set({ lastError: null }),
     };

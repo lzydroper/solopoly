@@ -5,6 +5,7 @@ import {
   MYSTERY_EVENTS,
   TERRAIN_DEFINITIONS,
 } from '../config/entities.ts';
+import type { PlayerId } from '../types/ids.ts';
 import { err, ok, type GameError, type Result } from '../types/result.ts';
 import type { GameCommand } from './commands.ts';
 import {
@@ -36,6 +37,7 @@ import {
   advanceMovement,
   applyEnemyToll,
   applyFirstDiscoveryReward,
+  checkEliminationVictory,
   checkVictoryAtTurnStart,
   collectExpeditionTaxAtTurnStart,
   declarePlayerBankruptcy,
@@ -179,6 +181,93 @@ function finalizeActivePlayerBankruptcy(
   return state;
 }
 
+/**
+ * 权威主动认输/退房清算：将指定存活玩家置为破产并安全推进回合或保留他人挂起交互。
+ */
+export function forfeitPlayerInState(
+  state: GameState,
+  playerId: PlayerId,
+  config: GameConfig,
+): CommandOutcome | null {
+  if (state.phase === 'GAME_OVER') {
+    return null;
+  }
+  if (state.pendingInteraction?.kind === 'VICTORY_PROMPT') {
+    if (state.pendingInteraction.winnerId === playerId) {
+      return {
+        nextState: {
+          ...state,
+          phase: 'GAME_OVER',
+          pendingInteraction: null,
+        },
+        events: [],
+      };
+    }
+    return null;
+  }
+
+  const target = state.players[playerId];
+  if (!target || target.bankrupt) {
+    return null;
+  }
+
+  const events: DomainEvent[] = [];
+  const prevPending = state.pendingInteraction;
+  let nextState = declarePlayerBankruptcy(state, playerId, null, config, events);
+
+  if (state.activePlayerId === playerId) {
+    nextState = advanceTurnAfterBankruptcy(nextState, config, events);
+    return { nextState, events };
+  }
+
+  const aliveCount = nextState.playerOrder.filter(
+    (pid) => !nextState.players[pid]?.bankrupt,
+  ).length;
+
+  if (prevPending !== null) {
+    if (
+      (prevPending.kind === 'TILE_ACTION' || prevPending.kind === 'SHIELD_CHOICE') &&
+      state.nodes[prevPending.nodeId]?.ownerId === playerId
+    ) {
+      nextState = {
+        ...nextState,
+        phase: 'POST_ROLL_ACTION',
+        pendingInteraction: null,
+      };
+    } else if (
+      prevPending.kind === 'DEBT_LIQUIDATION' &&
+      prevPending.creditorId === playerId
+    ) {
+      if (aliveCount <= 1) {
+        nextState = {
+          ...nextState,
+          phase: 'POST_ROLL_ACTION',
+          pendingInteraction: null,
+        };
+      } else {
+        nextState = {
+          ...nextState,
+          pendingInteraction: {
+            ...prevPending,
+            creditorId: null,
+          },
+        };
+      }
+    } else {
+      nextState = {
+        ...nextState,
+        pendingInteraction: prevPending,
+      };
+    }
+  }
+
+  if (nextState.pendingInteraction === null) {
+    nextState = checkEliminationVictory(nextState, events);
+  }
+
+  return { nextState, events };
+}
+
 function computeMaxLiquidCash(
   state: GameState,
   playerId: string,
@@ -209,13 +298,28 @@ export function executeCommand(
   if (state.phase === 'GAME_OVER') {
     return fail('INVALID_PHASE');
   }
-  const canResolveVictory =
+  if (
     command.type === 'RESOLVE_VICTORY_PROMPT' &&
-    state.pendingInteraction?.kind === 'VICTORY_PROMPT' &&
-    (command.actorId === state.activePlayerId ||
-      command.actorId === state.pendingInteraction.winnerId ||
-      (state.players[command.actorId]?.isHuman ?? false));
-  if (!canResolveVictory && command.actorId !== state.activePlayerId) {
+    state.pendingInteraction?.kind === 'VICTORY_PROMPT'
+  ) {
+    const winnerId = state.pendingInteraction.winnerId;
+    const winner = state.players[winnerId];
+    const actor = state.players[command.actorId];
+    const canResolveVictory =
+      state.options.ruleProfile === 'multiplayer-symmetric'
+        ? command.actorId === winnerId ||
+          (winner !== undefined &&
+            !winner.isHuman &&
+            command.actorId === state.activePlayerId &&
+            actor !== undefined &&
+            !actor.isHuman)
+        : command.actorId === state.activePlayerId ||
+          command.actorId === winnerId ||
+          (actor?.isHuman ?? false);
+    if (!canResolveVictory) {
+      return fail('INVALID_ACTOR');
+    }
+  } else if (command.actorId !== state.activePlayerId) {
     return fail('INVALID_ACTOR');
   }
 
@@ -1354,6 +1458,9 @@ export function executeCommand(
       if (pending.resumeStep.kind === 'AFTER_EXPEDITION_TAX') {
         nextState = checkVictoryAtTurnStart(nextState, command.actorId, events);
       }
+      if (nextState.pendingInteraction === null && nextState.phase !== 'GAME_OVER') {
+        nextState = checkEliminationVictory(nextState, events);
+      }
       return ok({ nextState, events });
     }
 
@@ -1361,6 +1468,12 @@ export function executeCommand(
       const pending = state.pendingInteraction;
       if (!pending || pending.kind !== 'VICTORY_PROMPT') {
         return fail('NO_PENDING_INTERACTION');
+      }
+      if (
+        command.enterEndless &&
+        (pending.reason !== 'CASH_GOAL' || state.options.victoryMode !== 'dual')
+      ) {
+        return fail('INVALID_COMMAND');
       }
       if (command.enterEndless) {
         events.push({

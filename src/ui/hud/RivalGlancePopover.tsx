@@ -18,6 +18,7 @@ interface RivalGlancePopoverProps {
  */
 export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
   const gameState = useGameStore((s) => s.gameState);
+  const localPlayerId = useGameStore((s) => s.localPlayerId);
   const config = useGameStore((s) => s.config);
   const closePopover = useUiStore((s) => s.closePopover);
 
@@ -48,7 +49,8 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
             ? Math.min(999, Math.round((p.cash / gameState.options.cashGoal) * 100))
             : 0;
         const barPct = Math.max(0, Math.min(100, pct));
-        const isWarning = !p.isHuman && showGoalProgress && !p.bankrupt && p.cash >= warningThreshold;
+        const isWarning =
+          p.id !== localPlayerId && showGoalProgress && !p.bankrupt && p.cash >= warningThreshold;
         return {
           player: p,
           archetype: p.isHuman ? '人类玩家' : (profile?.archetype ?? '独立领主'),
@@ -67,8 +69,8 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
       if (a.player.cash !== b.player.cash) {
         return b.player.cash - a.player.cash;
       }
-      if (a.player.isHuman !== b.player.isHuman) {
-        return a.player.isHuman ? -1 : 1;
+      if ((a.player.id === localPlayerId) !== (b.player.id === localPlayerId)) {
+        return a.player.id === localPlayerId ? -1 : 1;
       }
       return a.player.id.localeCompare(b.player.id);
     });
@@ -79,6 +81,7 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
     gameState.options.cashGoal,
     gameState.playerOrder,
     gameState.players,
+    localPlayerId,
     showGoalProgress,
     warningThreshold,
   ]);
@@ -111,7 +114,7 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
           {standings.map(
             ({ player, archetype, landsTotal, landsLv4, pct, barPct, isWarning }, index) => {
               const isActive = gameState.activePlayerId === player.id && !player.bankrupt;
-              const isHuman = player.isHuman;
+              const isSelf = player.id === localPlayerId;
               const rank = index + 1;
 
               return (
@@ -126,7 +129,7 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
                   className={`atlas-focus-ring flex min-h-[44px] w-full flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-colors ${
                     player.bankrupt
                       ? 'cursor-not-allowed border-border-hairline bg-surface-parchment-deep/60 opacity-65'
-                      : isHuman
+                      : isSelf
                         ? 'cursor-pointer border-primary bg-primary/14 hover:bg-primary/20'
                         : isWarning
                           ? 'cursor-pointer border-warning bg-warning-soft/75 hover:bg-warning-soft'
@@ -146,13 +149,17 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
                       >
                         #{rank}
                       </span>
-                      <PlayerCrestIcon playerId={player.id} size={20} />
+                      <PlayerCrestIcon
+                        playerId={player.id}
+                        playerOrder={gameState.playerOrder}
+                        size={20}
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate text-label text-ink-primary">
                             {player.name}
                           </span>
-                          {isHuman && (
+                          {isSelf && (
                             <span className="shrink-0 whitespace-nowrap rounded bg-primary-deep px-1.5 py-0.5 text-[10px] font-semibold text-ink-inverse">
                               你
                             </span>
@@ -164,7 +171,7 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
                           )}
                           <span
                             className={`truncate text-caption text-ink-secondary ${
-                              isHuman ? 'hidden sm:inline' : ''
+                              isSelf ? 'hidden sm:inline' : ''
                             }`}
                           >
                             · {archetype}
@@ -199,7 +206,7 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
                     <div className="h-1 w-full overflow-hidden rounded-full bg-surface-parchment-deep/80">
                       <div
                         className={`h-full transition-all ${
-                          isHuman ? 'bg-success' : isWarning ? 'bg-danger' : 'bg-primary'
+                          isSelf ? 'bg-success' : isWarning ? 'bg-danger' : 'bg-primary'
                         }`}
                         style={{ width: `${barPct}%` }}
                       />

@@ -20,9 +20,10 @@ interface StampProgressPopoverProps {
 export function StampProgressPopover({ onFocusNode }: StampProgressPopoverProps) {
   const config = useGameStore((s) => s.config);
   const gameState = useGameStore((s) => s.gameState);
+  const localPlayerId = useGameStore((s) => s.localPlayerId);
   const closePopover = useUiStore((s) => s.closePopover);
 
-  const human = gameState.players.human;
+  const human = gameState.players[localPlayerId];
 
   const checkpointRows = useMemo(() => {
     const byIsland = new Map<string, { nodeId: NodeId; name: string }>();
@@ -50,8 +51,8 @@ export function StampProgressPopover({ onFocusNode }: StampProgressPopoverProps)
   );
 
   const settlementPreview = useMemo(
-    () => previewPlayerHarborSettlement(gameState, 'human', config),
-    [config, gameState],
+    () => previewPlayerHarborSettlement(gameState, localPlayerId, config),
+    [config, gameState, localPlayerId],
   );
 
   if (!human) return null;

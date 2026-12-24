@@ -365,6 +365,25 @@ describe('Story 5.2 — budgetAuditCore 自动化硬预算与红线审计单测'
         (v) => v.includes('src/suffixSpoof.ts') && v.includes('https://www.w3.org/2000/svg/extra'),
       ),
     ).toBe(true);
+
+    // 拦截 CSP 裸协议通配符 (wss: / ws: / https: / http:)，同时允许 img-src data: blob:
+    const cspWildcardRoot = createTempDir('dafuwen-csp-wildcard-');
+    const cspWildcardDist = join(cspWildcardRoot, 'dist');
+    mkdirSync(join(cspWildcardRoot, 'public'), { recursive: true });
+    mkdirSync(join(cspWildcardRoot, 'src'), { recursive: true });
+    mkdirSync(join(cspWildcardDist, 'assets'), { recursive: true });
+    writeFileSync(
+      join(cspWildcardRoot, 'public/_headers'),
+      "/*\n  Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; connect-src 'self' wss: https:;\n",
+    );
+    writeFileSync(join(cspWildcardRoot, 'index.html'), '<!doctype html><html><body></body></html>');
+    writeFileSync(join(cspWildcardDist, 'index.html'), '<!doctype html><html><body></body></html>');
+    writeFileSync(join(cspWildcardDist, 'assets/app.js'), 'export const ok = 1;');
+
+    const cspWildcardRes = auditZeroCdn(cspWildcardRoot, cspWildcardDist);
+    expect(cspWildcardRes.passed).toBe(false);
+    expect(cspWildcardRes.violations.some((v) => v.includes('wss:'))).toBe(true);
+    expect(cspWildcardRes.violations.some((v) => v.includes('https:'))).toBe(true);
   });
 
   it('auditDevTreeShake 在生产 JS 干净时通过，存在任意 DEV 调试符号残留时失败', () => {

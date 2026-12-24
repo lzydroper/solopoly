@@ -45,16 +45,17 @@ const MARKET_ROWS: readonly {
 export function MarketDrawer() {
   const config = useGameStore((state) => state.config);
   const gameState = useGameStore((state) => state.gameState);
+  const localPlayerId = useGameStore((state) => state.localPlayerId);
   const dispatch = useGameStore((state) => state.dispatchCommand);
   const closeDrawer = useUiStore((state) => state.closeDrawer);
 
-  const human = gameState.players.human;
+  const human = gameState.players[localPlayerId];
   const activePlayer = gameState.players[gameState.activePlayerId];
   if (!human) return null;
 
   const canTrade =
     gameState.pendingInteraction === null &&
-    activePlayer?.isHuman === true &&
+    activePlayer?.id === localPlayerId &&
     (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION');
   const surgeTurns = gameState.marketSurgeTurnsRemaining;
   const surgePercent = Math.round(config.balance.market.manipulatorSurgeRatio * 100);
@@ -98,9 +99,14 @@ export function MarketDrawer() {
               ? config.balance.market.timberInitial
               : config.balance.market.crystalInitial;
           const deltaPct = Math.round(((quote.sellPrice - initialPrice) / initialPrice) * 100);
-          const sold = gameState.marketSoldThisRoundByPlayer.human?.[resource] ?? 0;
+          const sold = gameState.marketSoldThisRoundByPlayer[localPlayerId]?.[resource] ?? 0;
           const limit = getMarketSellLimit(resource, config);
-          const remaining = getRemainingMarketSellLimit(gameState, 'human', resource, config);
+          const remaining = getRemainingMarketSellLimit(
+            gameState,
+            localPlayerId,
+            resource,
+            config,
+          );
           const limitPct = limit > 0 ? Math.min(100, Math.round((sold / limit) * 100)) : 0;
           const owned = resource === 'timber' ? human.timber : human.crystal;
           const buyDisabled = !canTrade || human.cash < quote.buyPrice;
@@ -185,7 +191,7 @@ export function MarketDrawer() {
                   onClick={() =>
                     dispatch({
                       type: 'TRADE_MARKET',
-                      actorId: 'human',
+                      actorId: localPlayerId,
                       resource,
                       side: 'BUY',
                       quantity: 1,
@@ -203,7 +209,7 @@ export function MarketDrawer() {
                   onClick={() =>
                     dispatch({
                       type: 'TRADE_MARKET',
-                      actorId: 'human',
+                      actorId: localPlayerId,
                       resource,
                       side: 'SELL',
                       quantity: 1,

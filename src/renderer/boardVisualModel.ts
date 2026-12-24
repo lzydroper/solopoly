@@ -1,7 +1,7 @@
 import type { MapNode } from '../config/mapArchipelagoV2.ts';
 import { evaluateDangerToll, type DangerTollEvaluation } from '../engine/economy.ts';
 import type { GameState } from '../engine/state.ts';
-import type { NodeId } from '../types/ids.ts';
+import type { NodeId, PlayerId } from '../types/ids.ts';
 
 export { evaluateDangerToll, type DangerTollEvaluation };
 
@@ -229,13 +229,16 @@ export interface JunctionHighlightMap {
 
 const BRANCH_PALETTE = [0x1f6e4a, 0x286299, 0x6b3fa0] as const;
 
-export function buildJunctionHighlightMap(state: GameState): JunctionHighlightMap | null {
+export function buildJunctionHighlightMap(
+  state: GameState,
+  viewerPlayerId: PlayerId = 'human',
+): JunctionHighlightMap | null {
   const pending = state.pendingInteraction;
   if (!pending || pending.kind !== 'JUNCTION_CHOICE') {
     return null;
   }
   const actor = state.players[pending.playerId];
-  if (!actor?.isHuman) {
+  if (!actor?.isHuman || pending.playerId !== viewerPlayerId) {
     return null;
   }
 

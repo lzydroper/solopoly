@@ -1007,11 +1007,10 @@ export function declarePlayerBankruptcy(
 }
 
 /**
- * 回合初（完成远征税扣缴后）胜利条件判定。
+ * 仅判定「场上仅存唯一存活玩家」的淘汰制胜利（用于回合中非当前玩家认输/离场时安全判胜，不绕过回合初远征税抢跑净现金胜利）。
  */
-export function checkVictoryAtTurnStart(
+export function checkEliminationVictory(
   state: GameState,
-  activePlayerId: PlayerId,
   events: DomainEvent[],
 ): GameState {
   if (state.pendingInteraction !== null || state.phase === 'GAME_OVER') {
@@ -1040,6 +1039,26 @@ export function checkVictoryAtTurnStart(
         },
       };
     }
+  }
+
+  return state;
+}
+
+/**
+ * 回合初（完成远征税扣缴后）胜利条件判定。
+ */
+export function checkVictoryAtTurnStart(
+  state: GameState,
+  activePlayerId: PlayerId,
+  events: DomainEvent[],
+): GameState {
+  if (state.pendingInteraction !== null || state.phase === 'GAME_OVER') {
+    return state;
+  }
+
+  const afterElimination = checkEliminationVictory(state, events);
+  if (afterElimination !== state) {
+    return afterElimination;
   }
 
   if (state.options.victoryMode === 'dual' && !state.options.endlessMode) {

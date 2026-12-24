@@ -60,7 +60,7 @@ export class TopologyOverlayLayer {
 
       if (synergyOwnerId !== null) {
         hasSynergyEdge = true;
-        const ownerColor = getPlayerColorHex(synergyOwnerId);
+        const ownerColor = getPlayerColorHex(synergyOwnerId, state.playerOrder);
         // 外层领主色宽势力光带/彩墨带 + 独立呼吸鎏金连携光芯
         routesGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
         routesGfx.stroke({
@@ -121,7 +121,7 @@ export class TopologyOverlayLayer {
         if (bridgeSynergyOwner !== null) {
           bridgeGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
           bridgeGfx.stroke({
-            color: getPlayerColorHex(bridgeSynergyOwner),
+            color: getPlayerColorHex(bridgeSynergyOwner, state.playerOrder),
             width: 18,
             alpha: 0.34,
             cap: 'round',

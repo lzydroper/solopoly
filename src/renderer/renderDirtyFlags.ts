@@ -37,6 +37,7 @@ export interface BoardRenderKeySnapshot {
   readonly playersRef: GameState['players'];
   readonly playerOrderKey: string;
   readonly activePlayerId: PlayerId;
+  readonly localPlayerId: PlayerId;
   readonly isGameOver: boolean;
   readonly humanCash: number;
   readonly humanStampsKey: string;
@@ -75,8 +76,9 @@ export function buildBoardRenderKeySnapshot(
   theme: BoardTheme,
   debtDisposalOverlay: DebtDisposalOverlayState | null,
   textureCacheVersion: number,
+  localPlayerId: PlayerId = 'human',
 ): BoardRenderKeySnapshot {
-  const human = state.players.human;
+  const human = state.players[localPlayerId];
   let secretMask = '';
   for (let i = 0; i < map.nodes.length; i += 1) {
     const n = map.nodes[i]!;
@@ -120,6 +122,7 @@ export function buildBoardRenderKeySnapshot(
     playersRef: state.players,
     playerOrderKey: state.playerOrder.join(','),
     activePlayerId: state.activePlayerId,
+    localPlayerId,
     isGameOver: state.phase === 'GAME_OVER',
     humanCash: human?.cash ?? 0,
     humanStampsKey: human ? human.stamps.join(',') : '',
@@ -175,6 +178,7 @@ export function computeBoardLayerDirtyFlags(
     prev.turn !== next.turn ||
     prev.pressureMode !== next.pressureMode ||
     prev.weather !== next.weather ||
+    prev.localPlayerId !== next.localPlayerId ||
     prev.humanCash !== next.humanCash ||
     prev.humanStampsKey !== next.humanStampsKey ||
     prev.humanBankrupt !== next.humanBankrupt ||

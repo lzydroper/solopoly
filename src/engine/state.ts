@@ -190,14 +190,22 @@ export interface NodeRuntimeState {
   readonly rpsRobotPool: number | null;
 }
 
+export interface PlayerSeatConfig {
+  readonly id: PlayerId;
+  readonly name: string;
+  readonly isHuman: boolean;
+}
+
 export interface GameOptions {
   readonly seed: string | number;
   readonly humanName: string;
   readonly aiPlayerIds?: readonly PlayerId[];
+  readonly seats?: readonly PlayerSeatConfig[];
   readonly ruleProfile: RuleProfile;
   readonly pressureMode: PressureMode;
   readonly victoryMode: VictoryMode;
   readonly cashGoal: CashGoalPreset;
+  readonly bountiesEnabled?: boolean;
 }
 
 export interface GameConfig {
@@ -227,6 +235,7 @@ export interface GameState {
     readonly victoryMode: VictoryMode;
     readonly cashGoal: CashGoalPreset;
     readonly endlessMode: boolean;
+    readonly bountiesEnabled?: boolean;
   };
   readonly playerOrder: readonly PlayerId[];
   readonly activePlayerIndex: number;
@@ -248,22 +257,53 @@ export function createInitialGameState(
 ): GameState {
   const startNode = config.map.nodes.find((n) => n.terrain === 'start');
   const startNodeId: NodeId = startNode ? startNode.id : (config.map.nodes[0]?.id ?? 'harbor_01');
-  const rawAiIds = options.aiPlayerIds ?? [];
-  const seenPlayers = new Set<PlayerId>(['human']);
-  const playerOrder: PlayerId[] = ['human'];
-  for (const id of rawAiIds) {
-    if (!seenPlayers.has(id)) {
-      seenPlayers.add(id);
-      playerOrder.push(id);
+  const resolvedSeats: PlayerSeatConfig[] = [];
+  const seenPlayers = new Set<PlayerId>();
+  if (options.seats && options.seats.length > 0) {
+    for (const seat of options.seats) {
+      if (!seenPlayers.has(seat.id)) {
+        seenPlayers.add(seat.id);
+        const trimmedName = seat.name.trim();
+        resolvedSeats.push({
+          id: seat.id,
+          name:
+            trimmedName.length > 0
+              ? trimmedName
+              : seat.isHuman
+                ? '领主'
+                : getAiDisplayName(seat.id),
+          isHuman: seat.isHuman,
+        });
+      }
+    }
+  } else {
+    seenPlayers.add('human');
+    resolvedSeats.push({
+      id: 'human',
+      name: options.humanName,
+      isHuman: true,
+    });
+    const rawAiIds = options.aiPlayerIds ?? [];
+    for (const id of rawAiIds) {
+      if (!seenPlayers.has(id)) {
+        seenPlayers.add(id);
+        resolvedSeats.push({
+          id,
+          name: getAiDisplayName(id),
+          isHuman: false,
+        });
+      }
     }
   }
 
+  const playerOrder: PlayerId[] = resolvedSeats.map((seat) => seat.id);
   const players: Record<PlayerId, PlayerState> = {};
   const lastSeqByPlayer: Record<PlayerId, number> = {};
   const marketSoldThisRoundByPlayer: Record<PlayerId, MarketSoldCounters> = {};
 
-  for (const playerId of playerOrder) {
-    const isHuman = playerId === 'human';
+  for (const seat of resolvedSeats) {
+    const playerId = seat.id;
+    const isHuman = seat.isHuman;
     const startRes =
       options.ruleProfile === 'multiplayer-symmetric' || isHuman
         ? config.balance.humanStartingResources
@@ -271,7 +311,7 @@ export function createInitialGameState(
 
     players[playerId] = {
       id: playerId,
-      name: isHuman ? options.humanName : getAiDisplayName(playerId),
+      name: seat.name,
       isHuman,
       bankrupt: false,
       position: startNodeId,
@@ -324,10 +364,11 @@ export function createInitialGameState(
       victoryMode: options.victoryMode,
       cashGoal: options.cashGoal,
       endlessMode: options.victoryMode === 'sandbox',
+      bountiesEnabled: options.bountiesEnabled ?? options.ruleProfile === 'solo',
     },
     playerOrder,
     activePlayerIndex: 0,
-    activePlayerId: 'human',
+    activePlayerId: playerOrder[0] ?? 'human',
     players,
     nodes,
     bridges: { ...createInitialBridgeStateMap(config.map.bridges) },

@@ -166,6 +166,9 @@ export function executeUnlockTalent(
 export function getActiveBountyId(state: GameState, playerId: PlayerId): BountyId | null {
   const player = state.players[playerId];
   if (!player || player.bankrupt) return null;
+  if (state.options.bountiesEnabled === false) {
+    return null;
+  }
   if (state.options.ruleProfile === 'solo' && !player.isHuman) {
     return null;
   }

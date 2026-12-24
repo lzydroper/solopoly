@@ -54,6 +54,23 @@ const PROTOCOL_RELATIVE_URL_RE =
   /(?:['"`(]|(?:src|href)\s*=\s*['"]?)\s*(\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:[:/][^\s'"`<>)\]]*)?)/gi;
 export const HEADER_PROTOCOL_RELATIVE_URL_RE =
   /(?:^|[\s'"(])(\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:[:/][^\s'"`<>)\];]*)?)/gi;
+export const HEADER_CSP_SCHEME_WILDCARD_RE = /(?:^|[\s;])((?:wss?|https?):)(?=$|[\s;])/gi;
+
+export function findCspSchemeWildcards(headersContent: string): string[] {
+  const found: string[] = [];
+  for (const line of headersContent.split(/\r?\n/)) {
+    if (/^\s*Content-Security-Policy\s*:/i.test(line)) {
+      const colonIdx = line.indexOf(':');
+      const cspValue = colonIdx >= 0 ? line.slice(colonIdx + 1) : line;
+      for (const match of cspValue.matchAll(HEADER_CSP_SCHEME_WILDCARD_RE)) {
+        if (match[1]) {
+          found.push(match[1]);
+        }
+      }
+    }
+  }
+  return found;
+}
 
 export function findExternalUrls(content: string): string[] {
   const found: string[] = [];
@@ -573,6 +590,9 @@ export function auditZeroCdn(projectRoot: string, distDir: string): ZeroCdnAudit
       if (match[1]) {
         violations.push(`${label} contains external URL: ${match[1]}`);
       }
+    }
+    for (const wildcard of findCspSchemeWildcards(content)) {
+      violations.push(`${label} CSP contains forbidden bare scheme wildcard: ${wildcard}`);
     }
   };
 
