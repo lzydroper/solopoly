@@ -1,4 +1,7 @@
-.agents
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/dev-autopilot/
 #_bmad/
 #_bmad-output/
 
