@@ -35,6 +35,7 @@ import { TERRAFORM_TARGET_TERRAINS } from '../engine/items.ts';
 import { describeMysteryChoice } from '../engine/mystery.ts';
 import { getBlackMarketStallItemPrice } from '../engine/progression.ts';
 import { FULL_INVENTORY_FALLBACK_GOLD } from '../engine/settlement.ts';
+import { canPerformSideAction, isNodeLockedByTileAction } from '../engine/state.ts';
 import { BoardRenderer } from '../renderer/BoardRenderer.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { resolveRunEndFromHydratedState, useGameStore } from '../state/gameStore.ts';
@@ -70,7 +71,7 @@ export function PlayableBoardView() {
   const reconnectRemoteRoomNow = useGameStore((s) => s.reconnectRemoteRoomNow);
   const resumeRemoteManualControl = useGameStore((s) => s.resumeRemoteManualControl);
   const lastError = useGameStore((s) => s.lastError);
-  const battleLogs = useGameStore((s) => s.battleLogs);
+  const tickerEntries = useGameStore((s) => s.tickerEntries);
   const isPlaybackBusy = useGameStore((s) => s.isPlaybackBusy);
   const dispatch = useGameStore((s) => s.dispatchCommand);
   const selectedNodeId = useGameStore((s) => s.selectedNodeId);
@@ -108,6 +109,12 @@ export function PlayableBoardView() {
   const [compendiumOpen, setCompendiumOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dangerFlash, setDangerFlash] = useState(false);
+  const [seenMajorTickerId, setSeenMajorTickerId] = useState<string | null>(null);
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 639px)').matches
+      : false,
+  );
   const [audioSnap, setAudioSnap] = useState<AudioSnapshot>(() =>
     sharedAudioManager.getSnapshot(),
   );
@@ -128,10 +135,12 @@ export function PlayableBoardView() {
   const pending = gameState.pendingInteraction;
   const isHumanTurn = activePlayer?.id === localPlayerId;
   const humanCanUseMarket =
-    isHumanTurn &&
-    !isPlaybackBusy &&
-    pending === null &&
-    (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION');
+    isHumanTurn && !isPlaybackBusy && canPerformSideAction(gameState, localPlayerId);
+  const latestMajorTickerId = tickerEntries[0]?.id ?? null;
+  const hasUnreadMajorTicker =
+    latestMajorTickerId !== null &&
+    latestMajorTickerId !== seenMajorTickerId &&
+    activePopover !== 'ticker';
   const showHumanPending =
     pending !== null &&
     !isPlaybackBusy &&
@@ -216,6 +225,8 @@ export function PlayableBoardView() {
       pressureMode: current.options.pressureMode,
       victoryMode: current.options.victoryMode,
       cashGoal: current.options.cashGoal,
+      ...(current.options.mapId ? { mapId: current.options.mapId } : {}),
+      ...(current.options.mapSeed ? { mapSeed: current.options.mapSeed } : {}),
     });
   };
   const handleSurrender = () => {
@@ -549,12 +560,36 @@ export function PlayableBoardView() {
     }
   }, [debtKey]);
 
+  useEffect(() => {
+    if (latestMajorTickerId === null) {
+      setSeenMajorTickerId(null);
+      return;
+    }
+    if (activePopover === 'ticker') {
+      setSeenMajorTickerId(latestMajorTickerId);
+    }
+  }, [activePopover, latestMajorTickerId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mq = window.matchMedia('(max-width: 639px)');
+    const sync = () => setIsCompactViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
   const humanOwnedEstateCount = useMemo(
     () =>
       Object.values(gameState.nodes).filter(
-        (n) => n.ownerId === localPlayerId && isBuyableTerrain(n.terrain),
+        (n) =>
+          n.ownerId === localPlayerId &&
+          isBuyableTerrain(n.terrain) &&
+          !isNodeLockedByTileAction(gameState, n.nodeId),
       ).length,
-    [gameState.nodes, localPlayerId],
+    [gameState, localPlayerId],
   );
 
   useEffect(() => {
@@ -577,7 +612,8 @@ export function PlayableBoardView() {
     const stillOwned =
       prevFocused !== null &&
       gameState.nodes[prevFocused]?.ownerId === localPlayerId &&
-      isBuyableTerrain(gameState.nodes[prevFocused]!.terrain);
+      isBuyableTerrain(gameState.nodes[prevFocused]!.terrain) &&
+      !isNodeLockedByTileAction(gameState, prevFocused);
     setDebtDisposalOverlay({
       focusedNodeId: stillOwned ? prevFocused : null,
     });
@@ -710,7 +746,14 @@ export function PlayableBoardView() {
   const focusedEstateCandidate = useMemo(() => {
     if (!estateMapMode || !humanCanUseMarket || !debtDisposalOverlay?.focusedNodeId) return null;
     const rt = gameState.nodes[debtDisposalOverlay.focusedNodeId];
-    if (!rt || rt.ownerId !== localPlayerId || !isBuyableTerrain(rt.terrain)) return null;
+    if (
+      !rt ||
+      rt.ownerId !== localPlayerId ||
+      !isBuyableTerrain(rt.terrain) ||
+      isNodeLockedByTileAction(gameState, rt.nodeId)
+    ) {
+      return null;
+    }
     const def = TERRAIN_DEFINITIONS[rt.terrain];
     return {
       nodeId: rt.nodeId,
@@ -723,7 +766,7 @@ export function PlayableBoardView() {
     config,
     debtDisposalOverlay?.focusedNodeId,
     estateMapMode,
-    gameState.nodes,
+    gameState,
     humanCanUseMarket,
     localPlayerId,
   ]);
@@ -994,15 +1037,15 @@ export function PlayableBoardView() {
         />
       )}
 
-      {/* 顶部双浮岛 HUD（左右独立悬浮胶囊，中央彻底敞开棋盘视野；层级高于 S12/S14 遮罩） */}
+      {/* 顶部 HUD（手机端紧凑单行一体胶囊零折行，sm 以上双浮岛敞开中央视野；层级高于 S12/S14 遮罩） */}
       <div className="safe-pad-top safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 top-0 z-[35] flex flex-col items-center px-2 pt-1.5 md:px-3 md:pt-2">
-        <header className="pointer-events-none flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-1 sm:flex-nowrap sm:gap-2 xl:grid xl:grid-cols-[1fr_auto_1fr]">
-          {/* 左浮岛：金币目标 + 建材/秘晶 + 可点击区域印章胶囊（图标 x/5） */}
-          <div className="hud-top-landscape-compact pointer-events-auto flex h-[35px] max-w-full shrink-0 items-center gap-1.5 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-2 shadow-(--shadow-hud) sm:h-11 sm:gap-2 sm:px-2.5 md:h-12 md:gap-2.5 md:px-3.5 xl:justify-self-start">
+        <header className="hud-top-landscape-compact pointer-events-auto flex h-9 w-full max-w-[1440px] flex-nowrap items-center justify-between gap-1 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-1.5 shadow-(--shadow-hud) sm:pointer-events-none sm:h-auto sm:gap-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none xl:grid xl:grid-cols-[1fr_auto_1fr]">
+          {/* 左区/左浮岛：金币目标 + 建材/秘晶 + 可点击区域印章胶囊（图标 x/5） */}
+          <div className="hud-top-landscape-compact pointer-events-auto flex min-w-0 shrink items-center gap-1 sm:h-11 sm:shrink-0 sm:gap-2 sm:rounded-2xl sm:border sm:border-border-bronze/80 sm:bg-surface-parchment/95 sm:px-2.5 sm:shadow-(--shadow-hud) md:h-12 md:gap-2.5 md:px-3.5 xl:justify-self-start">
             {/* 金币 + 桌面目标进度条 */}
-            <div className="flex shrink-0 items-center gap-1.5" aria-label="当前净现金">
-              <AtlasIcon id="badge_gold" size={16} />
-              <span className="font-numeric-hud text-[15px] text-primary-deep md:text-base">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5" aria-label="当前净现金">
+              <AtlasIcon id="badge_gold" size={14} className="shrink-0 sm:h-4 sm:w-4" />
+              <span className="font-numeric-hud text-[13px] text-primary-deep sm:text-[15px] md:text-base">
                 {human?.cash.toLocaleString('en-US') ?? 0}
               </span>
               {gameState.options.endlessMode ? (
@@ -1028,21 +1071,21 @@ export function PlayableBoardView() {
               )}
             </div>
 
-            <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border-hairline/75" />
+            <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border-hairline/75 sm:h-3.5" />
 
             {/* 木材 & 秘晶 */}
-            <div className="font-numeric-badge flex shrink-0 items-center gap-2 text-[12px] text-ink-primary">
+            <div className="font-numeric-badge flex shrink-0 items-center gap-1.5 text-[11px] text-ink-primary sm:gap-2 sm:text-[12px]">
               <span className="inline-flex items-center gap-0.5" aria-label="浮空建材">
-                <AtlasIcon id="badge_timber" size={13} />
+                <AtlasIcon id="badge_timber" size={12} className="shrink-0 sm:h-[13px] sm:w-[13px]" />
                 <span>{human?.timber ?? 0}</span>
               </span>
               <span className="inline-flex items-center gap-0.5" aria-label="以太秘晶">
-                <AtlasIcon id="badge_crystal" size={13} />
+                <AtlasIcon id="badge_crystal" size={12} className="shrink-0 sm:h-[13px] sm:w-[13px]" />
                 <span>{human?.crystal ?? 0}</span>
               </span>
             </div>
 
-            <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border-hairline/75" />
+            <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border-hairline/75 sm:h-3.5" />
 
             {/* 区域印章精简胶囊（图标 x/5，点击弹出 5 岛清单与定位） */}
             <button
@@ -1056,7 +1099,7 @@ export function PlayableBoardView() {
                 setWeatherInfoOpen(false);
                 togglePopover('stamps');
               }}
-              className={`atlas-focus-ring font-numeric-badge inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-xl px-2 text-[12px] transition-colors md:h-9 md:px-2.5 ${
+              className={`atlas-focus-ring font-numeric-badge inline-flex h-8 shrink-0 cursor-pointer items-center gap-0.5 rounded-xl px-1 text-[11px] transition-colors sm:gap-1 sm:px-2 sm:text-[12px] md:h-9 md:px-2.5 ${
                 activePopover === 'stamps'
                   ? 'bg-primary/25 text-ink-primary'
                   : (human?.stamps.length ?? 0) >= 5
@@ -1066,7 +1109,7 @@ export function PlayableBoardView() {
                       : 'text-ink-primary hover:bg-surface-cloud/80'
               }`}
             >
-              <AtlasIcon id="tile_checkpoint" size={14} />
+              <AtlasIcon id="tile_checkpoint" size={13} className="shrink-0 sm:h-3.5 sm:w-3.5" />
               <span>{human?.stamps.length ?? 0}/5</span>
             </button>
           </div>
@@ -1076,8 +1119,8 @@ export function PlayableBoardView() {
             {primaryCenterSlot}
           </div>
 
-          {/* 右浮岛：变长项（局势）置最左，定宽项（R回合/天气/战况/设置）右锚定不抖动 */}
-          <div className="hud-top-landscape-compact pointer-events-auto ml-auto flex h-[35px] max-w-full shrink-0 items-center gap-1 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-2 shadow-(--shadow-hud) sm:ml-0 sm:h-11 md:h-12 md:gap-1.5 md:px-3 xl:justify-self-end">
+          {/* 右区/右浮岛：变长项（局势）置最左，定宽项（R回合/天气/战况图标/设置）右锚定不抖动 */}
+          <div className="hud-top-landscape-compact pointer-events-auto flex shrink-0 items-center gap-0.5 sm:h-11 sm:gap-1 sm:rounded-2xl sm:border sm:border-border-bronze/80 sm:bg-surface-parchment/95 sm:px-2 sm:shadow-(--shadow-hud) md:h-12 md:gap-1.5 md:px-3 xl:justify-self-end">
             {/* 局势排名入口（放在右侧岛最左端：名字与金额长度变化仅向左伸缩，不推挤 Rx 与天气） */}
             {leaderSummary && (
               <>
@@ -1092,7 +1135,7 @@ export function PlayableBoardView() {
                     setWeatherInfoOpen(false);
                     togglePopover('rivals');
                   }}
-                  className={`atlas-focus-ring inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl px-2 text-caption transition-colors md:h-9 md:px-2.5 ${
+                  className={`atlas-focus-ring inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-1 text-caption transition-colors sm:gap-1.5 sm:px-2 md:h-9 md:px-2.5 ${
                     leaderSummary.anyWarning
                       ? 'bg-warning-soft text-warning motion-safe:animate-pulse'
                       : activePopover === 'rivals'
@@ -1103,7 +1146,7 @@ export function PlayableBoardView() {
                   <PlayerCrestIcon
                     playerId={leaderSummary.leader.id}
                     playerOrder={gameState.playerOrder}
-                    size={16}
+                    size={15}
                   />
                   <span className="hidden font-semibold md:inline">
                     {leaderSummary.aliveCount === 0
@@ -1116,15 +1159,15 @@ export function PlayableBoardView() {
                       : leaderSummary.leader.cash.toLocaleString('en-US')}
                   </span>
                 </button>
-                <span aria-hidden="true" className="h-3.5 w-px bg-border-hairline/75" />
+                <span aria-hidden="true" className="h-3 w-px bg-border-hairline/75 sm:h-3.5" />
               </>
             )}
 
-            {/* 联机同步回合倒计时胶囊 */}
-            <RemoteTurnTimerBadge />
+            {/* 联机同步回合倒计时胶囊（宽屏置于右浮岛，手机窄屏移至顶栏正下方通知槽，保持单实例） */}
+            {!isCompactViewport && <RemoteTurnTimerBadge />}
 
             {/* 回合与天象（定宽锚定，稳固不漂移） */}
-            <span className="font-numeric-badge min-w-[26px] text-center text-[12px] text-ink-secondary">
+            <span className="font-numeric-badge min-w-[22px] text-center text-[11px] text-ink-secondary sm:min-w-[26px] sm:text-[12px]">
               R{gameState.turn}
             </span>
             <button
@@ -1135,7 +1178,7 @@ export function PlayableBoardView() {
                 collapsePendingIfExpanded();
                 setWeatherInfoOpen((prev) => !prev);
               }}
-              className={`atlas-focus-ring inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-1.5 text-caption font-medium text-crystal transition-colors md:h-9 md:px-2 ${
+              className={`atlas-focus-ring inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-1 text-caption font-medium text-crystal transition-colors sm:px-1.5 md:h-9 md:px-2 ${
                 weatherInfoOpen ? 'bg-crystal-soft' : 'hover:bg-surface-cloud/80'
               }`}
             >
@@ -1143,41 +1186,50 @@ export function PlayableBoardView() {
               <span className="hidden sm:inline">{WEATHER_NAMES[gameState.weather]}</span>
             </button>
 
-            <span aria-hidden="true" className="h-3.5 w-px bg-border-hairline/75" />
+            <span aria-hidden="true" className="h-3 w-px bg-border-hairline/75 sm:h-3.5" />
 
-            {/* 战况日志入口 */}
+            {/* 战况日志入口（全端统一纯图标 + 未读重大战况右上角小红点） */}
             <button
               type="button"
               data-popover-root="true"
               aria-expanded={activePopover === 'ticker'}
-              aria-label="查看实时战况简史"
+              aria-label={hasUnreadMajorTicker ? '查看实时战况简史（有新的重大战况）' : '查看实时战况简史'}
               onClick={() => {
                 collapsePendingIfExpanded();
                 setSettingsOpen(false);
                 setWeatherInfoOpen(false);
+                if (latestMajorTickerId !== null) {
+                  setSeenMajorTickerId(latestMajorTickerId);
+                }
                 togglePopover('ticker');
               }}
-              className={`atlas-focus-ring inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-caption font-medium transition-colors md:h-9 md:px-2.5 ${
+              className={`atlas-focus-ring relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl transition-colors md:h-9 md:w-9 ${
                 activePopover === 'ticker'
                   ? 'bg-primary/25 text-ink-primary'
                   : 'text-ink-primary hover:bg-surface-cloud/80'
               }`}
             >
-              <span className="text-[12px]">战况</span>
-              <span className="font-numeric-badge min-w-[22px] rounded-full bg-surface-cloud/90 px-1.5 py-0.5 text-center text-[10px] text-primary-deep">
-                {battleLogs.length}
-              </span>
+              <AtlasIcon id="item_terraform_scroll" size={15} />
+              {hasUnreadMajorTicker && (
+                <span
+                  aria-hidden="true"
+                  title="有新的重大战况"
+                  className="pointer-events-none absolute top-1 right-1 h-2 w-2 rounded-full bg-danger ring-1 ring-surface-parchment"
+                />
+              )}
             </button>
 
-            {/* 联机预设快捷短语（零自由输入） */}
-            <RemoteEmoteControls
-              hidden={hideRemoteEmotes}
-              onBeforeOpen={() => {
-                collapsePendingIfExpanded();
-                setSettingsOpen(false);
-                setWeatherInfoOpen(false);
-              }}
-            />
+            {/* 联机预设快捷短语（零自由输入；手机窄屏移至顶栏正下方通知槽，保持单实例） */}
+            {!isCompactViewport && (
+              <RemoteEmoteControls
+                hidden={hideRemoteEmotes}
+                onBeforeOpen={() => {
+                  collapsePendingIfExpanded();
+                  setSettingsOpen(false);
+                  setWeatherInfoOpen(false);
+                }}
+              />
+            )}
 
             {/* 系统设置（含画布主题、BGM/SFX 与全局静音；静音时附极小提示红点） */}
             <button
@@ -1186,7 +1238,7 @@ export function PlayableBoardView() {
               aria-expanded={settingsOpen}
               aria-label={audioSnap.muted ? '打开系统设置（当前已静音）' : '打开系统设置'}
               onClick={toggleSettings}
-              className="atlas-focus-ring relative inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-caption font-medium text-ink-primary transition-colors hover:bg-surface-cloud/80 md:h-9 md:px-2.5"
+              className="atlas-focus-ring relative inline-flex h-8 cursor-pointer items-center justify-center gap-1 rounded-xl px-1.5 text-caption font-medium text-ink-primary transition-colors hover:bg-surface-cloud/80 sm:px-2 md:h-9 md:px-2.5"
             >
               <AtlasIcon id="relic_titan_wrench" size={14} />
               <span className="hidden sm:inline">设置</span>
@@ -1194,15 +1246,28 @@ export function PlayableBoardView() {
                 <span
                   aria-hidden="true"
                   title="当前已静音"
-                  className="h-1.5 w-1.5 rounded-full bg-danger"
+                  className="pointer-events-none absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-danger sm:static"
                 />
               )}
             </button>
           </div>
         </header>
 
-        {/* 顶栏下方统一非重叠通知纵列（窄屏主槽位 / 暴涨 / 天象 / 浮桥 / 战况公告 / 道具与系统Toast / 错误） */}
+        {/* 顶栏下方统一非重叠通知纵列（窄屏联机条 / 窄屏主槽位 / 暴涨 / 天象 / 浮桥 / 战况公告 / 道具与系统Toast / 错误） */}
         <div className="relative mt-1.5 flex w-full max-w-[1440px] flex-col items-center gap-1.5">
+          {isCompactViewport && transportMode === 'remote' && (
+            <div className="pointer-events-auto flex items-center justify-center gap-1.5 rounded-2xl border border-border-bronze/70 bg-surface-parchment/92 px-2 py-0.5 shadow-(--shadow-hud)">
+              <RemoteTurnTimerBadge />
+              <RemoteEmoteControls
+                hidden={hideRemoteEmotes}
+                onBeforeOpen={() => {
+                  collapsePendingIfExpanded();
+                  setSettingsOpen(false);
+                  setWeatherInfoOpen(false);
+                }}
+              />
+            </div>
+          )}
           {primaryCenterSlot && (
             <div className="flex justify-center xl:hidden">{primaryCenterSlot}</div>
           )}

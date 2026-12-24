@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AI_PROFILES, AI_PROFILE_ORDER } from '../../config/aiProfiles.ts';
+import {
+  DEFAULT_MAP_ID,
+  DEFAULT_PROCEDURAL_MAP_SEED,
+  MAP_CATALOG,
+  MAX_MAP_SEED_LENGTH,
+  normalizeMapSeed,
+} from '../../config/mapRegistry.ts';
 import { runtimeBus } from '../../runtime/eventBus.ts';
 import {
   clearRemoteSession,
@@ -30,6 +37,7 @@ import {
   CASH_GOAL_PRESETS,
   computeMaxAiFillCount,
   computeMinAiFillCount,
+  createRandomMapSeedTag,
   PRESSURE_MODE_OPTIONS,
   VICTORY_MODE_OPTIONS,
 } from './lobbyModel.ts';
@@ -54,6 +62,9 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
   const [startingGame, setStartingGame] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const [roomMapSeedInput, setRoomMapSeedInput] = useState<string>(DEFAULT_PROCEDURAL_MAP_SEED);
+  const isEditingMapSeedRef = useRef(false);
+  const seedRollCountRef = useRef(0);
   const mountedRef = useRef(true);
   const requestAbortRef = useRef<AbortController | null>(null);
   const joinCodeInputRef = useRef<HTMLInputElement | null>(null);
@@ -92,6 +103,17 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
   };
 
   const snapshot = remoteRoom?.snapshot ?? null;
+
+  useEffect(() => {
+    if (
+      !isEditingMapSeedRef.current &&
+      snapshot?.config.mapId === 'procedural' &&
+      typeof snapshot.config.mapSeed === 'string' &&
+      snapshot.config.mapSeed.length > 0
+    ) {
+      setRoomMapSeedInput(snapshot.config.mapSeed);
+    }
+  }, [snapshot?.config.mapId, snapshot?.config.mapSeed]);
 
   useEffect(() => {
     if (
@@ -728,6 +750,141 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
               })}
             </div>
           </div>
+
+          {/* 5. 异形浮空航图（全员同步，同种子 100% 一致） */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-label text-ink-primary">异形浮空航图</span>
+              <span className="text-caption text-ink-secondary">
+                {
+                  (
+                    MAP_CATALOG.find(
+                      (m) => m.id === (snapshot.config.mapId ?? DEFAULT_MAP_ID),
+                    ) ?? MAP_CATALOG[0]!
+                  ).name
+                }
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {MAP_CATALOG.map((mapEntry) => {
+                const active = (snapshot.config.mapId ?? DEFAULT_MAP_ID) === mapEntry.id;
+                return (
+                  <button
+                    key={mapEntry.id}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() =>
+                      pushConfigUpdate({
+                        ...snapshot.config,
+                        mapId: mapEntry.id,
+                        mapSeed:
+                          mapEntry.id === 'procedural'
+                            ? normalizeMapSeed(roomMapSeedInput) || DEFAULT_PROCEDURAL_MAP_SEED
+                            : '',
+                      })
+                    }
+                    className={`atlas-focus-ring flex min-h-[48px] cursor-pointer flex-col items-start justify-center rounded-lg border px-2.5 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
+                      active
+                        ? 'border-border-bronze bg-primary text-ink-primary'
+                        : 'border-border-hairline bg-surface-parchment text-ink-secondary'
+                    }`}
+                  >
+                    <span className="text-caption font-semibold">{mapEntry.name}</span>
+                    <span className="text-[11px] opacity-80">{mapEntry.nodeCountLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(snapshot.config.mapId ?? DEFAULT_MAP_ID) === 'procedural' && (
+              <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+                <input
+                  type="text"
+                  disabled={!isHost}
+                  maxLength={MAX_MAP_SEED_LENGTH}
+                  value={roomMapSeedInput}
+                  onFocus={() => {
+                    isEditingMapSeedRef.current = true;
+                  }}
+                  onChange={(ev) => setRoomMapSeedInput(ev.target.value)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === 'Enter' && isHost) {
+                      ev.preventDefault();
+                      isEditingMapSeedRef.current = false;
+                      const normalized =
+                        normalizeMapSeed(roomMapSeedInput) || DEFAULT_PROCEDURAL_MAP_SEED;
+                      setRoomMapSeedInput(normalized);
+                      if (normalized !== snapshot.config.mapSeed) {
+                        pushConfigUpdate({
+                          ...snapshot.config,
+                          mapId: 'procedural',
+                          mapSeed: normalized,
+                        });
+                      }
+                    }
+                  }}
+                  onBlur={() => {
+                    isEditingMapSeedRef.current = false;
+                    if (!isHost) return;
+                    const normalized =
+                      normalizeMapSeed(roomMapSeedInput) || DEFAULT_PROCEDURAL_MAP_SEED;
+                    setRoomMapSeedInput(normalized);
+                    if (normalized !== snapshot.config.mapSeed) {
+                      pushConfigUpdate({
+                        ...snapshot.config,
+                        mapId: 'procedural',
+                        mapSeed: normalized,
+                      });
+                    }
+                  }}
+                  placeholder="过程化地图种子"
+                  aria-label="房间过程化地图种子"
+                  className="atlas-focus-ring min-h-[44px] flex-1 rounded-lg border border-border-bronze bg-surface-parchment px-3 text-caption text-ink-primary disabled:opacity-75"
+                />
+                {isHost && (
+                  <div className="flex gap-2">
+                    <AtlasButton
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        const normalized =
+                          normalizeMapSeed(roomMapSeedInput) || DEFAULT_PROCEDURAL_MAP_SEED;
+                        setRoomMapSeedInput(normalized);
+                        pushConfigUpdate({
+                          ...snapshot.config,
+                          mapId: 'procedural',
+                          mapSeed: normalized,
+                        });
+                      }}
+                      className="min-h-[44px] px-3 text-caption"
+                    >
+                      应用种子
+                    </AtlasButton>
+                    <AtlasButton
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        seedRollCountRef.current += 1;
+                        const nextSeed = createRandomMapSeedTag(
+                          Date.now(),
+                          seedRollCountRef.current,
+                        );
+                        setRoomMapSeedInput(nextSeed);
+                        pushConfigUpdate({
+                          ...snapshot.config,
+                          mapId: 'procedural',
+                          mapSeed: nextSeed,
+                        });
+                      }}
+                      className="min-h-[44px] px-3 text-caption"
+                    >
+                      随机种子
+                    </AtlasButton>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* 底部发车控制 */}
@@ -749,6 +906,19 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
               onClick={() => {
                 if (startingGame) return;
                 setStatusError(null);
+                if ((snapshot.config.mapId ?? DEFAULT_MAP_ID) === 'procedural') {
+                  isEditingMapSeedRef.current = false;
+                  const normalized =
+                    normalizeMapSeed(roomMapSeedInput) || DEFAULT_PROCEDURAL_MAP_SEED;
+                  setRoomMapSeedInput(normalized);
+                  if (normalized !== snapshot.config.mapSeed) {
+                    pushConfigUpdate({
+                      ...snapshot.config,
+                      mapId: 'procedural',
+                      mapSeed: normalized,
+                    });
+                  }
+                }
                 const res = startRemoteRoomGame();
                 if (!res.ok) {
                   setStatusError('开局指令发送失败，请检查网络连接');

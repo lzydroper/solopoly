@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
 import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
+import { resolveMapDefinition } from '../../src/engine/mapGenerator.ts';
 import { createInitialGameState } from '../../src/engine/state.ts';
 import {
   DEFAULT_ROOM_CONFIG,
@@ -1396,5 +1397,172 @@ describe('worker + RoomDurableObject authoritative friend room flow', () => {
       env,
     );
     expect(closedReconnect.status).toBe(404);
+  });
+
+  it('Story 6.3: supports ROOM_UPDATE_CONFIG map switching, authoritative procedural seed lock on ROOM_START_GAME, gameplay commands, and isolated per-room map caches', async () => {
+    let seedCounter = 0;
+    const { env, getRoomObject } = createTestEnv({
+      generateSeed: () => {
+        seedCounter += 1;
+        return `srv-proc-${seedCounter}`;
+      },
+    });
+
+    // Room A: host switches twin_rings_v1 -> procedural (empty seed) -> starts game
+    const createResA = await worker.fetch(
+      new Request('https://solopoly.test/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          displayName: '房主A',
+          config: { ...DEFAULT_ROOM_CONFIG, aiFillProfiles: ['crimson'] },
+        }),
+      }),
+      env,
+    );
+    expect(createResA.status).toBe(201);
+    const hostA = (await createResA.json()) as RoomJoinResult;
+    const roomA = getRoomObject(hostA.roomCode);
+
+    const guestResA = await worker.fetch(
+      new Request(`https://solopoly.test/api/rooms/${hostA.roomCode}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: '好友A' }),
+      }),
+      env,
+    );
+    const guestA = (await guestResA.json()) as RoomJoinResult;
+
+    const hostWsA = patchResponseWithSocket(
+      await roomA.fetch(new Request(`https://room.internal/internal/ws?token=${hostA.sessionToken}`)),
+    )!;
+    const guestWsA = patchResponseWithSocket(
+      await roomA.fetch(new Request(`https://room.internal/internal/ws?token=${guestA.sessionToken}`)),
+    )!;
+    const serverSocketsA = (
+      roomA as unknown as { activeSockets: Map<WorkerWebSocketLike, { seatId: string }> }
+    ).activeSockets;
+    const hostServerSockA = [...serverSocketsA.entries()].find(([, m]) => m.seatId === 'seat_1')![0];
+
+    // 1. Switch to twin_rings_v1 and verify guest receives ROOM_SNAPSHOT
+    await roomA.webSocketMessage(
+      hostServerSockA,
+      JSON.stringify({
+        type: 'ROOM_UPDATE_CONFIG',
+        sessionToken: hostA.sessionToken,
+        config: {
+          ...DEFAULT_ROOM_CONFIG,
+          aiFillProfiles: ['crimson'],
+          mapId: 'twin_rings_v1',
+          mapSeed: '',
+        },
+      }),
+    );
+    const guestTwinSnap = guestWsA.outboundToClient.at(-1);
+    expect(guestTwinSnap?.type).toBe('ROOM_SNAPSHOT');
+    if (guestTwinSnap?.type === 'ROOM_SNAPSHOT') {
+      expect(guestTwinSnap.snapshot.config.mapId).toBe('twin_rings_v1');
+    }
+
+    // 2. Switch to procedural with empty mapSeed; server locks deterministic seed on ROOM_START_GAME
+    await roomA.webSocketMessage(
+      hostServerSockA,
+      JSON.stringify({
+        type: 'ROOM_UPDATE_CONFIG',
+        sessionToken: hostA.sessionToken,
+        config: {
+          ...DEFAULT_ROOM_CONFIG,
+          aiFillProfiles: ['crimson'],
+          mapId: 'procedural',
+          mapSeed: '',
+        },
+      }),
+    );
+    await roomA.webSocketMessage(
+      hostServerSockA,
+      JSON.stringify({
+        type: 'ROOM_START_GAME',
+        sessionToken: hostA.sessionToken,
+      }),
+    );
+
+    const startSyncHost = [...hostWsA.outboundToClient]
+      .reverse()
+      .find((m) => m.type === 'GAME_SYNC');
+    const startSyncGuest = [...guestWsA.outboundToClient]
+      .reverse()
+      .find((m) => m.type === 'GAME_SYNC');
+    expect(startSyncHost?.type).toBe('GAME_SYNC');
+    expect(startSyncGuest?.type).toBe('GAME_SYNC');
+    if (startSyncHost?.type === 'GAME_SYNC' && startSyncGuest?.type === 'GAME_SYNC') {
+      expect(startSyncHost.state.options.mapId).toBe('procedural');
+      expect(startSyncHost.state.options.mapSeed).toBe('srv-proc-1');
+      expect(startSyncGuest.state.options.mapSeed).toBe('srv-proc-1');
+
+      const expectedProcMap = resolveMapDefinition('procedural', 'srv-proc-1');
+      expect(Object.keys(startSyncHost.state.nodes).sort()).toEqual(
+        expectedProcMap.nodes.map((n) => n.id).sort(),
+      );
+      expect(Object.keys(startSyncHost.state.bridges).sort()).toEqual(
+        expectedProcMap.bridges.map((b) => b.id).sort(),
+      );
+    }
+
+    // 3. Concurrent Room B on crescent_rift_v1 verifies per-instance cache isolation
+    const createResB = await worker.fetch(
+      new Request('https://solopoly.test/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          displayName: '房主B',
+          config: {
+            ...DEFAULT_ROOM_CONFIG,
+            aiFillProfiles: ['crimson'],
+            mapId: 'crescent_rift_v1',
+            mapSeed: '',
+          },
+        }),
+      }),
+      env,
+    );
+    const hostB = (await createResB.json()) as RoomJoinResult;
+    const roomB = getRoomObject(hostB.roomCode);
+    const hostWsB = patchResponseWithSocket(
+      await roomB.fetch(new Request(`https://room.internal/internal/ws?token=${hostB.sessionToken}`)),
+    )!;
+    const serverSocketsB = (
+      roomB as unknown as { activeSockets: Map<WorkerWebSocketLike, { seatId: string }> }
+    ).activeSockets;
+    const hostServerSockB = [...serverSocketsB.entries()].find(([, m]) => m.seatId === 'seat_1')![0];
+
+    await roomB.webSocketMessage(
+      hostServerSockB,
+      JSON.stringify({ type: 'ROOM_START_GAME', sessionToken: hostB.sessionToken }),
+    );
+    const syncB = [...hostWsB.outboundToClient].reverse().find((m) => m.type === 'GAME_SYNC');
+    expect(syncB?.type).toBe('GAME_SYNC');
+    if (syncB?.type === 'GAME_SYNC') {
+      expect(syncB.state.options.mapId).toBe('crescent_rift_v1');
+      expect(Object.keys(syncB.state.nodes).length).toBe(70);
+    }
+
+    // 4. Execute ROLL_DICE in Room A after Room B started; Room A stays on its procedural map
+    await roomA.webSocketMessage(
+      hostServerSockA,
+      JSON.stringify({
+        type: 'GAME_COMMAND',
+        sessionToken: hostA.sessionToken,
+        command: { type: 'ROLL_DICE', actorId: 'seat_1', clientSeq: 1 },
+      }),
+    );
+    const rollEventsA = [...hostWsA.outboundToClient]
+      .reverse()
+      .find((m) => m.type === 'GAME_EVENTS');
+    expect(rollEventsA?.type).toBe('GAME_EVENTS');
+    if (rollEventsA?.type === 'GAME_EVENTS') {
+      expect(rollEventsA.nextState.options.mapId).toBe('procedural');
+      expect(rollEventsA.nextState.options.mapSeed).toBe('srv-proc-1');
+    }
   });
 });

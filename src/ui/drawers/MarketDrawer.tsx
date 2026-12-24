@@ -9,6 +9,7 @@ import {
   getMarketSellLimit,
   getRemainingMarketSellLimit,
 } from '../../engine/economy.ts';
+import { canPerformSideAction } from '../../engine/state.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { MarketResource } from '../../types/ids.ts';
@@ -50,13 +51,9 @@ export function MarketDrawer() {
   const closeDrawer = useUiStore((state) => state.closeDrawer);
 
   const human = gameState.players[localPlayerId];
-  const activePlayer = gameState.players[gameState.activePlayerId];
   if (!human) return null;
 
-  const canTrade =
-    gameState.pendingInteraction === null &&
-    activePlayer?.id === localPlayerId &&
-    (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION');
+  const canTrade = canPerformSideAction(gameState, localPlayerId);
   const surgeTurns = gameState.marketSurgeTurnsRemaining;
   const surgePercent = Math.round(config.balance.market.manipulatorSurgeRatio * 100);
 

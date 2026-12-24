@@ -20,10 +20,14 @@ import { FriendRoomPanel } from './FriendRoomPanel.tsx';
 import {
   buildNewGameOptions,
   CASH_GOAL_PRESETS,
+  createRandomMapSeedTag,
   DEFAULT_LOBBY_DRAFT,
+  formatSummaryMapBadge,
   formatVictoryModeBadge,
   getSelectedAiProfileDefs,
+  MAP_CATALOG,
   MAX_HUMAN_NAME_LENGTH,
+  MAX_MAP_SEED_LENGTH,
   parseRoomCodeFromSearch,
   PRESSURE_MODE_OPTIONS,
   resolveLobbyResumeCard,
@@ -76,6 +80,7 @@ export function LobbyView() {
   );
   const [resumeState, setResumeState] = useState(() => resolveLobbyResumeCard(gamePersistence));
   const [draft, setDraft] = useState<LobbyDraftConfig>(DEFAULT_LOBBY_DRAFT);
+  const seedRollCountRef = useRef(0);
   const [activeModal, setActiveModal] = useState<LobbyModalId | null>(null);
   const [audioSnap, setAudioSnap] = useState<AudioSnapshot>(() =>
     sharedAudioManager.getSnapshot(),
@@ -218,6 +223,9 @@ export function LobbyView() {
                   </span>
                   <span className="rounded-full border border-border-hairline bg-surface-cloud px-2.5 py-0.5 text-caption text-ink-secondary">
                     {resumeState.summary.pressureMode === 'standard' ? '标准硬核' : '舒缓囤积'}
+                  </span>
+                  <span className="rounded-full border border-border-hairline bg-surface-parchment-alt px-2.5 py-0.5 text-caption text-ink-secondary">
+                    {formatSummaryMapBadge(resumeState.summary)}
                   </span>
                   {resumeState.summary.hasPendingInteraction && (
                     <span className="rounded-full border border-warning bg-warning-soft px-2.5 py-0.5 text-caption font-semibold text-warning">
@@ -402,6 +410,89 @@ export function LobbyView() {
                   ))}
                 </div>
               </div>
+            </div>
+
+            {/* 第一点五行：异形航图选择与过程化种子 */}
+            <div className="space-y-2.5">
+              <span className="block text-label text-ink-primary">
+                异形浮空航图（预设主题包 / 种子过程化生成）
+              </span>
+              <div
+                className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                role="radiogroup"
+                aria-label="选择浮空群岛地图"
+              >
+                {MAP_CATALOG.map((mapEntry) => {
+                  const active = draft.mapId === mapEntry.id;
+                  return (
+                    <button
+                      key={mapEntry.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          mapId: mapEntry.id,
+                        }))
+                      }
+                      className={`atlas-focus-ring flex min-h-[76px] cursor-pointer flex-col items-start justify-between rounded-xl border p-3 text-left transition-colors ${
+                        active
+                          ? 'border-2 border-primary bg-surface-cloud shadow-(--shadow-tile)'
+                          : 'border-border-hairline bg-surface-cloud/70 hover:bg-surface-parchment-alt'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="text-label text-ink-primary">{mapEntry.name}</span>
+                        <span className="font-numeric-badge rounded-full border border-border-hairline bg-surface-parchment px-2 py-0.5 text-[11px] text-ink-secondary">
+                          {mapEntry.nodeCountLabel} · {mapEntry.bridgeCountLabel}
+                        </span>
+                      </div>
+                      <span className="mt-1 text-caption leading-snug text-ink-secondary">
+                        {mapEntry.geometrySummary}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {draft.mapId === 'procedural' && (
+                <div className="rounded-xl border border-border-hairline bg-surface-cloud/80 p-3">
+                  <label
+                    htmlFor="lobby-map-seed"
+                    className="mb-1.5 block text-caption font-semibold text-ink-primary"
+                  >
+                    过程化群岛种子（同种子在任意设备生成 100% 一致拓扑）
+                  </label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      id="lobby-map-seed"
+                      type="text"
+                      maxLength={MAX_MAP_SEED_LENGTH}
+                      value={draft.mapSeed ?? ''}
+                      onChange={(ev) =>
+                        setDraft((prev) => ({ ...prev, mapSeed: ev.target.value }))
+                      }
+                      placeholder="输入任意文字或数字种子，例如 sky-voyage-1"
+                      className="atlas-focus-ring min-h-[44px] flex-1 rounded-lg border border-border-bronze bg-surface-parchment px-3 text-body text-ink-primary placeholder:text-ink-muted"
+                    />
+                    <AtlasButton
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        seedRollCountRef.current += 1;
+                        setDraft((prev) => ({
+                          ...prev,
+                          mapSeed: createRandomMapSeedTag(Date.now(), seedRollCountRef.current),
+                        }));
+                      }}
+                      className="min-h-[44px] shrink-0 px-4"
+                    >
+                      随机种子
+                    </AtlasButton>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* 第二行：胜利模式 + 三档现金目标 */}

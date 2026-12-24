@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { AI_PROFILE_ORDER } from '../config/aiProfiles.ts';
 import { DEFAULT_BALANCE_CONFIG } from '../config/balance.ts';
+import {
+  DEFAULT_MAP_ID,
+  MAP_IDS,
+  MAX_MAP_SEED_LENGTH,
+  type MapId,
+} from '../config/mapRegistry.ts';
 import type { GameCommand } from '../engine/commands.ts';
 import type { DomainEvent } from '../engine/events.ts';
 import { GameStateSchema } from '../storage/schemas.ts';
@@ -93,6 +99,7 @@ const CashGoalPresetSchema = z.union([
   z.literal(15000),
   z.literal(25000),
 ]) satisfies z.ZodType<CashGoalPreset>;
+const MapIdSchema = z.enum([...MAP_IDS] as [MapId, ...MapId[]]);
 
 export const RoomConfigSchema = z
   .object({
@@ -106,6 +113,8 @@ export const RoomConfigSchema = z
       .min(MIN_TURN_DURATION_SEC)
       .max(MAX_TURN_DURATION_SEC)
       .default(DEFAULT_TURN_DURATION_SEC),
+    mapId: MapIdSchema.default(DEFAULT_MAP_ID),
+    mapSeed: z.string().trim().max(MAX_MAP_SEED_LENGTH).default(''),
     aiFillProfiles: z.array(AiProfileIdSchema).max(MAX_ROOM_SEATS - 1),
   })
   .superRefine((cfg, ctx) => {
@@ -130,6 +139,8 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = Object.freeze<RoomConfig>({
   pressureMode: 'standard',
   bountiesEnabled: true,
   turnDurationSec: DEFAULT_TURN_DURATION_SEC,
+  mapId: DEFAULT_MAP_ID,
+  mapSeed: '',
   aiFillProfiles: ['crimson', 'astral'],
 });
 

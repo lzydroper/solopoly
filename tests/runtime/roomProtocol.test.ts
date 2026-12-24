@@ -226,4 +226,50 @@ describe('roomProtocol schemas & room code helpers', () => {
       }).success,
     ).toBe(true);
   });
+
+  it('validates Story 6.3 RoomConfigSchema multi-theme mapId and procedural mapSeed constraints', () => {
+    // Legacy config without mapId/mapSeed defaults safely to archipelago_v2 + ''
+    const parsedLegacy = RoomConfigSchema.parse({
+      victoryMode: 'dual',
+      cashGoal: 15000,
+      pressureMode: 'standard',
+      bountiesEnabled: true,
+      aiFillProfiles: ['crimson'],
+    });
+    expect(parsedLegacy.mapId).toBe('archipelago_v2');
+    expect(parsedLegacy.mapSeed).toBe('');
+
+    // Preset maps and trimmed procedural seed pass
+    for (const preset of ['archipelago_v2', 'twin_rings_v1', 'crescent_rift_v1'] as const) {
+      expect(
+        RoomConfigSchema.safeParse({ ...DEFAULT_ROOM_CONFIG, mapId: preset, mapSeed: '' }).success,
+      ).toBe(true);
+    }
+    const trimmedProc = RoomConfigSchema.parse({
+      ...DEFAULT_ROOM_CONFIG,
+      mapId: 'procedural',
+      mapSeed: '  star-rift-63  ',
+    });
+    expect(trimmedProc.mapId).toBe('procedural');
+    expect(trimmedProc.mapSeed).toBe('star-rift-63');
+
+    // Unknown mapId and oversized mapSeed (> 32 characters) are rejected
+    expect(
+      RoomConfigSchema.safeParse({ ...DEFAULT_ROOM_CONFIG, mapId: 'unknown_map' }).success,
+    ).toBe(false);
+    expect(
+      RoomConfigSchema.safeParse({
+        ...DEFAULT_ROOM_CONFIG,
+        mapId: 'procedural',
+        mapSeed: 'a'.repeat(33),
+      }).success,
+    ).toBe(false);
+    expect(
+      RoomConfigSchema.safeParse({
+        ...DEFAULT_ROOM_CONFIG,
+        mapId: 'procedural',
+        mapSeed: '𠀀'.repeat(33),
+      }).success,
+    ).toBe(false);
+  });
 });

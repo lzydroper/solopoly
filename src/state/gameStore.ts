@@ -5,8 +5,15 @@ import { DEFAULT_AI_COUNT, selectAiProfiles } from '../config/aiProfiles.ts';
 import { DEFAULT_BALANCE_CONFIG } from '../config/balance.ts';
 import { ITEM_DEFINITIONS, RELIC_DEFINITIONS } from '../config/entities.ts';
 import { ARCHIPELAGO_V2_MAP } from '../config/mapArchipelagoV2.ts';
+import {
+  DEFAULT_MAP_ID,
+  normalizeMapSeed,
+  resolveEffectiveProceduralSeed,
+  type MapId,
+} from '../config/mapRegistry.ts';
 import type { GameCommand } from '../engine/commands.ts';
 import type { DomainEvent } from '../engine/events.ts';
+import { resolveMapDefinition } from '../engine/mapGenerator.ts';
 import { executeCommand } from '../engine/reducer.ts';
 import { findRngStateForForcedDice } from '../engine/rng.ts';
 import {
@@ -55,6 +62,25 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   map: ARCHIPELAGO_V2_MAP,
   balance: DEFAULT_BALANCE_CONFIG,
 };
+
+function resolveStoreGameConfig(
+  currentConfig: GameConfig,
+  mapId?: MapId | string,
+  mapSeed?: string | null,
+): GameConfig {
+  const effectiveMapId = mapId ?? DEFAULT_MAP_ID;
+  const effectiveSeed =
+    effectiveMapId === 'procedural' ? resolveEffectiveProceduralSeed(mapSeed) : '';
+  const targetId =
+    effectiveMapId === 'procedural' ? `procedural:${effectiveSeed}` : effectiveMapId;
+  if (currentConfig.map.id === targetId) {
+    return currentConfig;
+  }
+  return {
+    ...currentConfig,
+    map: resolveMapDefinition(effectiveMapId, effectiveSeed),
+  };
+}
 
 const DEFAULT_OPTIONS: GameOptions = {
   seed: 'archipelago-v2-slice',
@@ -1061,12 +1087,23 @@ export const useGameStore = create<GameStoreState>()(
         cancelAllRuntimeWork();
         leaveAndDisposeRemoteTransport();
         runConclusionRecorded = false;
+        const resolvedMapId = override?.mapId ?? DEFAULT_MAP_ID;
+        const normalizedOverrideMapSeed = normalizeMapSeed(override?.mapSeed);
+        const resolvedMapSeed =
+          resolvedMapId === 'procedural'
+            ? resolveEffectiveProceduralSeed(normalizedOverrideMapSeed || override?.seed)
+            : '';
+        const { mapSeed: _ignoredMapSeed, ...restOverride } = override ?? {};
         const options: GameOptions = {
           ...DEFAULT_OPTIONS,
-          ...override,
+          ...restOverride,
+          mapId: resolvedMapId,
+          ...(resolvedMapSeed.length > 0 ? { mapSeed: resolvedMapSeed } : {}),
         };
-        const nextGame = createInitialGameState(options, get().config);
+        const nextConfig = resolveStoreGameConfig(get().config, resolvedMapId, resolvedMapSeed);
+        const nextGame = createInitialGameState(options, nextConfig);
         set({
+          config: nextConfig,
           gameState: nextGame,
           localPlayerId: 'human',
           transportMode: 'local',
@@ -1099,8 +1136,14 @@ export const useGameStore = create<GameStoreState>()(
           savedState.options.endlessMode ||
           savedHuman?.bankrupt === true;
         const hydratedRunEnd = resolveRunEndFromHydratedState(savedState, resolvedLocalId);
+        const nextConfig = resolveStoreGameConfig(
+          get().config,
+          savedState.options.mapId,
+          savedState.options.mapSeed,
+        );
         const gen = sessionGeneration;
         set({
+          config: nextConfig,
           gameState: savedState,
           localPlayerId: resolvedLocalId,
           transportMode: 'local',
@@ -1174,7 +1217,14 @@ export const useGameStore = create<GameStoreState>()(
             ? { ...initialHydratedEnd, runOrigin: 'remote' as const }
             : null;
 
+        const initialRemoteConfig = resolveStoreGameConfig(
+          get().config,
+          snapshotGame?.options.mapId ?? joinResult.snapshot.config.mapId,
+          snapshotGame?.options.mapSeed ?? joinResult.snapshot.config.mapSeed,
+        );
+
         set({
+          config: initialRemoteConfig,
           localPlayerId: joinResult.playerId,
           transportMode: 'remote',
           remoteRoom: initialRoomState,
@@ -1292,7 +1342,13 @@ export const useGameStore = create<GameStoreState>()(
               if (snapGame.phase === 'GAME_OVER' || remoteEnd !== null) {
                 clearRemoteSession();
               }
+              const nextSnapConfig = resolveStoreGameConfig(
+                get().config,
+                snapGame.options.mapId ?? snapshot.config.mapId,
+                snapGame.options.mapSeed ?? snapshot.config.mapSeed,
+              );
               set({
+                config: nextSnapConfig,
                 gameState: snapGame,
                 selectedNodeId: null,
                 lastEvents: [],
@@ -1339,8 +1395,14 @@ export const useGameStore = create<GameStoreState>()(
             if (state.phase === 'GAME_OVER' || remoteEnd !== null) {
               clearRemoteSession();
             }
+            const nextSyncConfig = resolveStoreGameConfig(
+              get().config,
+              state.options.mapId ?? cur.remoteRoom.snapshot?.config.mapId,
+              state.options.mapSeed ?? cur.remoteRoom.snapshot?.config.mapSeed,
+            );
             const nextServerOffsetMs = serverTimeMs - Date.now();
             set((s) => ({
+              config: nextSyncConfig,
               gameState: state,
               lastError: null,
               nextClientSeq: buildSeqsFromGameState(state),

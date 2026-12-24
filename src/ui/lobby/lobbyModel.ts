@@ -7,6 +7,16 @@ import {
 } from '../../config/aiProfiles.ts';
 import { DEFAULT_BALANCE_CONFIG } from '../../config/balance.ts';
 import { MAX_AI_OPPONENTS, MIN_AI_OPPONENTS } from '../../config/constants.ts';
+import {
+  DEFAULT_MAP_ID,
+  DEFAULT_PROCEDURAL_MAP_SEED,
+  MAP_CATALOG,
+  MAX_MAP_SEED_LENGTH,
+  normalizeMapSeed,
+  resolveEffectiveProceduralSeed,
+  type MapId,
+} from '../../config/mapRegistry.ts';
+import { formatMapDisplayName } from '../../engine/mapGenerator.ts';
 import type { GameOptions } from '../../engine/state.ts';
 import {
   isValidRoomCode,
@@ -67,12 +77,16 @@ export const PRESSURE_MODE_OPTIONS: readonly PressureModeOption[] = Object.freez
   },
 ] as const);
 
+export { MAP_CATALOG, MAX_MAP_SEED_LENGTH };
+
 export interface LobbyDraftConfig {
   readonly humanName: string;
   readonly aiCount: number;
   readonly victoryMode: VictoryMode;
   readonly cashGoal: CashGoalPreset;
   readonly pressureMode: PressureMode;
+  readonly mapId?: MapId;
+  readonly mapSeed?: string;
 }
 
 export const DEFAULT_LOBBY_DRAFT: LobbyDraftConfig = Object.freeze({
@@ -81,7 +95,19 @@ export const DEFAULT_LOBBY_DRAFT: LobbyDraftConfig = Object.freeze({
   victoryMode: 'dual',
   cashGoal: DEFAULT_BALANCE_CONFIG.defaultCashGoal,
   pressureMode: 'standard',
+  mapId: DEFAULT_MAP_ID,
+  mapSeed: DEFAULT_PROCEDURAL_MAP_SEED,
 });
+
+export function formatSummaryMapBadge(summary: ActiveRunSummary): string {
+  return formatMapDisplayName(summary.mapId, summary.mapSeed);
+}
+
+export function createRandomMapSeedTag(nowMs: number = Date.now(), salt: number = 0): string {
+  const timePart = Math.abs(Math.floor(nowMs)).toString(36).slice(-5);
+  const saltPart = ((Math.abs(Math.floor(salt)) % 1296) + 36).toString(36).slice(-2);
+  return `sky-${timePart}${saltPart}`;
+}
 
 export function normalizeHumanName(raw: string): string {
   const trimmed = raw.trim().replace(/\s+/g, ' ');
@@ -108,6 +134,11 @@ export function buildNewGameOptions(
   seed: string | number = `voyage-${Date.now().toString(36)}`,
 ): GameOptions {
   const clampedAi = clampAiCount(draft.aiCount);
+  const resolvedMapId = draft.mapId ?? DEFAULT_MAP_ID;
+  const effectiveMapSeed =
+    resolvedMapId === 'procedural'
+      ? resolveEffectiveProceduralSeed(normalizeMapSeed(draft.mapSeed) || seed)
+      : '';
   return {
     seed,
     humanName: normalizeHumanName(draft.humanName),
@@ -116,6 +147,8 @@ export function buildNewGameOptions(
     pressureMode: draft.pressureMode,
     victoryMode: draft.victoryMode,
     cashGoal: draft.cashGoal,
+    mapId: resolvedMapId,
+    ...(effectiveMapSeed.length > 0 ? { mapSeed: effectiveMapSeed } : {}),
   };
 }
 

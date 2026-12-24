@@ -2,6 +2,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { BalanceConfigOverride } from '../src/config/balance.ts';
 import {
+  DEFAULT_MAP_ID,
+  isMapId,
+  MAP_IDS,
+  type MapId,
+} from '../src/config/mapRegistry.ts';
+import {
   runHeadlessSimulation,
   type HeadlessSimReport,
 } from '../src/runtime/headlessSim.ts';
@@ -16,6 +22,8 @@ interface CliArgs {
   cashGoal: CashGoalPreset;
   ruleProfile: RuleProfile;
   maxTurns: number;
+  mapId: MapId;
+  mapSeed?: string;
   override?: BalanceConfigOverride;
   json: boolean;
 }
@@ -30,6 +38,8 @@ const USAGE = [
   '  --cash-goal <10000|15000|25000>       现金目标（默认 15000）',
   '  --rule-profile <solo|multiplayer-symmetric>  规则档（默认 solo）',
   '  --max-turns <int>=20      单局最大回合上限（默认 120）',
+  `  --map <${MAP_IDS.join('|')}>  选择航图（默认 ${DEFAULT_MAP_ID}）`,
+  '  --map-seed <string>       过程化地图种子（仅 --map procedural 生效）',
   '  --override <json|path>    BalanceConfigOverride JSON 字符串或文件路径',
   '  --json                    以 JSON 格式输出完整报告',
   '  --help, -h                显示此帮助信息',
@@ -88,6 +98,7 @@ function parseArgs(argv: readonly string[]): CliArgs | { readonly help: true } {
     cashGoal: 15000,
     ruleProfile: 'solo',
     maxTurns: 120,
+    mapId: DEFAULT_MAP_ID,
     json: false,
   };
 
@@ -153,6 +164,19 @@ function parseArgs(argv: readonly string[]): CliArgs | { readonly help: true } {
         args.maxTurns = parseStrictInt(token, requireArgValue(token, next), 20);
         i += 1;
         break;
+      case '--map': {
+        const val = requireArgValue(token, next);
+        if (!isMapId(val)) {
+          throw new Error(`参数 --map 仅支持 ${MAP_IDS.join(' | ')}，收到 "${val}"`);
+        }
+        args.mapId = val;
+        i += 1;
+        break;
+      }
+      case '--map-seed':
+        args.mapSeed = requireArgValue(token, next);
+        i += 1;
+        break;
       case '--override':
         args.override = parseOverrideArg(requireArgValue(token, next));
         i += 1;
@@ -173,7 +197,7 @@ function formatReport(report: HeadlessSimReport): string {
   const lines: string[] = [];
   lines.push('======================================================================');
   lines.push(
-    `浮空秘藏 无头批量平衡模拟报告 (${report.options.games} 局 | ${report.options.aiCount} AI + 1 人类代理 | ${report.options.pressureMode} | 目标 ${report.options.cashGoal})`,
+    `浮空秘藏 无头批量平衡模拟报告 (${report.options.games} 局 | 地图 ${report.options.mapName} [${report.options.mapId}] | ${report.options.aiCount} AI + 1 人类代理 | ${report.options.pressureMode} | 目标 ${report.options.cashGoal})`,
   );
   lines.push('======================================================================');
   lines.push(

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SAVE_SCHEMA_VERSION } from '../config/constants.ts';
+import { MAP_IDS, MAX_MAP_SEED_LENGTH, type MapId } from '../config/mapRegistry.ts';
 import type { EvolutionBranch, GameState } from '../engine/state.ts';
 import {
   ITEM_IDS,
@@ -104,6 +105,9 @@ const CashGoalPresetSchema = z.union([
   z.literal(15000),
   z.literal(25000),
 ]);
+
+const MapIdSchema = z.enum([...MAP_IDS] as [MapId, ...MapId[]]);
+const MapSeedSchema = z.string().max(MAX_MAP_SEED_LENGTH);
 
 const TurnPhaseSchema = z.enum([
   'TURN_START_TAX_AND_WIN_CHECK',
@@ -304,6 +308,8 @@ export const GameStateSchema = z
       cashGoal: CashGoalPresetSchema,
       endlessMode: z.boolean(),
       bountiesEnabled: z.boolean().optional(),
+      mapId: MapIdSchema.optional(),
+      mapSeed: MapSeedSchema.optional(),
     }),
     playerOrder: z.array(z.string().min(1)).min(1),
     activePlayerIndex: z.number().int().min(0),
@@ -483,6 +489,8 @@ export const ActiveRunSummarySchema = z.object({
   pressureMode: PressureModeSchema,
   endlessMode: z.boolean(),
   hasPendingInteraction: z.boolean(),
+  mapId: MapIdSchema.optional(),
+  mapSeed: MapSeedSchema.optional(),
 });
 
 export type ActiveRunSummary = z.infer<typeof ActiveRunSummarySchema>;
@@ -590,6 +598,8 @@ export function extractActiveRunSummary(state: GameState): ActiveRunSummary {
     pressureMode: state.options.pressureMode,
     endlessMode: state.options.endlessMode,
     hasPendingInteraction: state.pendingInteraction !== null,
+    ...(state.options.mapId ? { mapId: state.options.mapId } : {}),
+    ...(state.options.mapSeed ? { mapSeed: state.options.mapSeed } : {}),
   };
 }
 

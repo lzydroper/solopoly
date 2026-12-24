@@ -50,6 +50,8 @@ describe('Story 4.2 — S01 开局航海日志大厅数据模型与续玩卡决�
       victoryMode: 'dual',
       cashGoal: 15000,
       pressureMode: 'standard',
+      mapId: 'archipelago_v2',
+      mapSeed: 'sky-voyage-1',
     });
     expect(CASH_GOAL_PRESETS).toEqual([10000, 15000, 25000]);
     expect(VICTORY_MODE_OPTIONS.map((o) => o.id)).toEqual(['dual', 'elimination', 'sandbox']);

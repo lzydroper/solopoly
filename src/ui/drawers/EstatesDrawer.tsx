@@ -14,6 +14,7 @@ import {
   countAdjacentSameOwner,
 } from '../../engine/economy.ts';
 import { previewPlayerHarborSettlement } from '../../engine/settlement.ts';
+import { canPerformSideAction, isNodeLockedByTileAction } from '../../engine/state.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { IslandId, NodeId } from '../../types/ids.ts';
@@ -35,14 +36,10 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
   const [islandFilter, setIslandFilter] = useState<IslandId | 'all'>('all');
 
   const human = gameState.players[localPlayerId];
-  const activePlayer = gameState.players[gameState.activePlayerId];
-  const canAct =
-    gameState.pendingInteraction === null &&
-    activePlayer?.id === localPlayerId &&
-    (gameState.phase === 'PRE_ROLL_ACTION' || gameState.phase === 'POST_ROLL_ACTION');
+  const canAct = canPerformSideAction(gameState, localPlayerId);
 
-  const { ownedNodes, totalOwnedCount } = useMemo(() => {
-    if (!human) return { ownedNodes: [], totalOwnedCount: 0 };
+  const { ownedNodes, totalOwnedCount, disposableCount } = useMemo(() => {
+    if (!human) return { ownedNodes: [], totalOwnedCount: 0, disposableCount: 0 };
     const list = config.map.nodes
       .map((meta) => {
         const rt = gameState.nodes[meta.id];
@@ -72,7 +69,8 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
         b.rt.level - a.rt.level ||
         b.sortValue - a.sortValue,
     );
-    return { ownedNodes: sorted, totalOwnedCount: list.length };
+    const disposable = list.filter((item) => !isNodeLockedByTileAction(gameState, item.meta.id)).length;
+    return { ownedNodes: sorted, totalOwnedCount: list.length, disposableCount: disposable };
   }, [config, gameState, human, islandFilter, localPlayerId]);
 
   const vaultSummary = useMemo(() => {
@@ -215,7 +213,7 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
 
         <button
           type="button"
-          disabled={!canAct || totalOwnedCount === 0}
+          disabled={!canAct || disposableCount === 0}
           onClick={onEnterSellMode}
           className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-lg border border-danger/65 bg-danger-soft px-3.5 text-caption font-semibold text-danger transition-colors enabled:hover:bg-danger enabled:hover:text-ink-inverse disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/60 disabled:text-ink-muted"
         >

@@ -1,8 +1,12 @@
 import { decideAiCommand } from '../src/ai/agent.ts';
 import { getAiDisplayName } from '../src/config/aiProfiles.ts';
 import { DEFAULT_BALANCE_CONFIG } from '../src/config/balance.ts';
-import { ARCHIPELAGO_V2_MAP } from '../src/config/mapArchipelagoV2.ts';
+import {
+  DEFAULT_MAP_ID,
+  resolveEffectiveProceduralSeed,
+} from '../src/config/mapRegistry.ts';
 import type { GameCommand } from '../src/engine/commands.ts';
+import { resolveMapDefinition } from '../src/engine/mapGenerator.ts';
 import { executeCommand, forfeitPlayerInState } from '../src/engine/reducer.ts';
 import {
   createInitialGameState,
@@ -29,11 +33,6 @@ import {
   type ServerWsMessage,
 } from '../src/runtime/roomProtocol.ts';
 import type { PlayerId } from '../src/types/ids.ts';
-
-const GAME_CONFIG: GameConfig = {
-  map: ARCHIPELAGO_V2_MAP,
-  balance: DEFAULT_BALANCE_CONFIG,
-};
 
 const STORAGE_KEY = 'room_record_v1';
 const MAX_AI_STEPS_PER_AI_TURN = 40;
@@ -346,6 +345,8 @@ export class RoomDurableObject {
   private mutex: Promise<void> = Promise.resolve();
   private record: PersistedRoomRecord | null = null;
   private loaded = false;
+  private cachedRoomMapKey: string | null = null;
+  private cachedRoomGameConfig: GameConfig | null = null;
 
   constructor(ctx: DurableObjectStateLike, _env?: unknown, deps?: RoomDurableObjectDeps) {
     this.ctx = ctx;
@@ -364,6 +365,27 @@ export class RoomDurableObject {
     this.waitingRoomTtlMs = deps?.waitingRoomTtlMs ?? WAITING_ROOM_TTL_MS;
     this.autopilotGraceMs = deps?.autopilotGraceMs ?? AUTOPILOT_GRACE_MS;
     this.emoteCooldownMs = deps?.emoteCooldownMs ?? EMOTE_COOLDOWN_MS;
+  }
+
+  private resolveRoomGameConfig(
+    roomConfig: RoomConfig,
+    gameState?: GameState | null,
+  ): GameConfig {
+    const mapId = gameState?.options.mapId ?? roomConfig.mapId ?? DEFAULT_MAP_ID;
+    const mapSeed =
+      mapId === 'procedural'
+        ? resolveEffectiveProceduralSeed(gameState?.options.mapSeed ?? roomConfig.mapSeed)
+        : '';
+    const key = `${mapId}:${mapSeed}`;
+    if (this.cachedRoomGameConfig !== null && this.cachedRoomMapKey === key) {
+      return this.cachedRoomGameConfig;
+    }
+    this.cachedRoomMapKey = key;
+    this.cachedRoomGameConfig = {
+      map: resolveMapDefinition(mapId, mapSeed),
+      balance: DEFAULT_BALANCE_CONFIG,
+    };
+    return this.cachedRoomGameConfig;
   }
 
   private runSerialized<T>(fn: () => Promise<T>): Promise<T> {
@@ -1086,6 +1108,20 @@ export class RoomDurableObject {
         const host =
           this.record.humanSeats.find((s) => s.seatId === this.record!.hostSeatId) ??
           this.record.humanSeats[0]!;
+        const effectiveMapId = this.record.config.mapId ?? DEFAULT_MAP_ID;
+        const effectiveMapSeed =
+          effectiveMapId === 'procedural'
+            ? resolveEffectiveProceduralSeed(
+                this.record.config.mapSeed || this.generateSeedFn(),
+              )
+            : '';
+        if (effectiveMapId === 'procedural' && this.record.config.mapSeed !== effectiveMapSeed) {
+          this.record.config = {
+            ...this.record.config,
+            mapSeed: effectiveMapSeed,
+          };
+        }
+        const roomGameConfig = this.resolveRoomGameConfig(this.record.config);
         const gameState = createInitialGameState(
           {
             seed: this.generateSeedFn(),
@@ -1096,8 +1132,10 @@ export class RoomDurableObject {
             victoryMode: this.record.config.victoryMode,
             cashGoal: this.record.config.cashGoal,
             bountiesEnabled: this.record.config.bountiesEnabled,
+            mapId: effectiveMapId,
+            ...(effectiveMapSeed.length > 0 ? { mapSeed: effectiveMapSeed } : {}),
           },
-          GAME_CONFIG,
+          roomGameConfig,
         );
 
         const nowMs = this.nowFn();
@@ -1154,7 +1192,8 @@ export class RoomDurableObject {
         }
 
         const command = msg.command as unknown as GameCommand;
-        const outcome = executeCommand(this.record.gameState, command, GAME_CONFIG);
+        const roomGameConfig = this.resolveRoomGameConfig(this.record.config, this.record.gameState);
+        const outcome = executeCommand(this.record.gameState, command, roomGameConfig);
         if (!outcome.ok) {
           this.sendToSocket(ws, {
             type: 'COMMAND_REJECTED',
@@ -1350,13 +1389,14 @@ export class RoomDurableObject {
       seat.consecutiveTimeouts = (seat.consecutiveTimeouts ?? 0) + 1;
     }
 
-    let command = decideAiCommand(state, actorId, GAME_CONFIG);
-    let outcome = command ? executeCommand(state, command, GAME_CONFIG) : null;
+    const roomGameConfig = this.resolveRoomGameConfig(this.record.config, state);
+    let command = decideAiCommand(state, actorId, roomGameConfig);
+    let outcome = command ? executeCommand(state, command, roomGameConfig) : null;
 
     if (!command || !outcome || !outcome.ok) {
       const fallback = buildAutopilotFallbackCommand(state, actorId);
       if (fallback) {
-        const fallbackOutcome = executeCommand(state, fallback, GAME_CONFIG);
+        const fallbackOutcome = executeCommand(state, fallback, roomGameConfig);
         if (fallbackOutcome.ok) {
           command = fallback;
           outcome = fallbackOutcome;
@@ -1453,7 +1493,8 @@ export class RoomDurableObject {
           return;
         }
 
-        const aiCommand = decideAiCommand(state, aiActorId, GAME_CONFIG);
+        const roomGameConfig = this.resolveRoomGameConfig(this.record.config, state);
+        const aiCommand = decideAiCommand(state, aiActorId, roomGameConfig);
         if (!aiCommand) {
           stalled = true;
           stallErrorMessage = {
@@ -1465,7 +1506,7 @@ export class RoomDurableObject {
           return;
         }
 
-        const outcome = executeCommand(state, aiCommand, GAME_CONFIG);
+        const outcome = executeCommand(state, aiCommand, roomGameConfig);
         if (!outcome.ok) {
           stalled = true;
           stallErrorMessage = {
@@ -1629,7 +1670,7 @@ export class RoomDurableObject {
       const forfeitOutcome = forfeitPlayerInState(
         this.record.gameState,
         seat.playerId,
-        GAME_CONFIG,
+        this.resolveRoomGameConfig(this.record.config, this.record.gameState),
       );
       if (forfeitOutcome !== null) {
         const nowMs = this.nowFn();

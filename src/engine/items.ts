@@ -15,7 +15,7 @@ import type { DomainEvent } from './events.ts';
 import { applyLeylineCoreBonus, checkAndAdvanceBounties } from './progression.ts';
 import { nextInt } from './rng.ts';
 import { advanceMovement, settleLanding, withNode, withPlayer } from './settlement.ts';
-import type { GameConfig, GameState } from './state.ts';
+import { canPerformSideAction, type GameConfig, type GameState } from './state.ts';
 import { getBridgesAtNode, isBridgeOpen } from './topology.ts';
 
 export type TerraformTargetTerrain = 'gold' | 'timber' | 'crystal' | 'swamp';
@@ -192,6 +192,16 @@ export function computeTargetPreview(
 /**
  * 评估指定道具在当前状态下的可用性、禁用原因与是否需要进入 S13 选目标态。
  */
+const PENDING_SAFE_SIDE_ITEMS: ReadonlySet<ItemId> = new Set([
+  'market_manipulator',
+  'harvest_surge',
+  'plunder_drone',
+  'damage_shield',
+  'absolute_barricade',
+  'bridge_decree',
+  'rps_robot',
+]);
+
 export function evaluateItemUsability(
   state: GameState,
   playerId: PlayerId,
@@ -206,17 +216,20 @@ export function evaluateItemUsability(
     return { usable: false, requiresTargeting: false, reasonCode: 'INVALID_ACTOR' };
   }
   if (state.pendingInteraction !== null) {
-    return { usable: false, requiresTargeting: false, reasonCode: 'INVALID_PHASE' };
-  }
-  const isPreRoll = state.phase === 'PRE_ROLL_ACTION';
-  const isActionPhase = isPreRoll || state.phase === 'POST_ROLL_ACTION';
-
-  if (itemId === 'remote_dice' || itemId === 'double_dice') {
-    if (!isPreRoll) {
+    if (!canPerformSideAction(state, playerId) || !PENDING_SAFE_SIDE_ITEMS.has(itemId)) {
       return { usable: false, requiresTargeting: false, reasonCode: 'INVALID_PHASE' };
     }
-  } else if (!isActionPhase) {
-    return { usable: false, requiresTargeting: false, reasonCode: 'INVALID_PHASE' };
+  } else {
+    const isPreRoll = state.phase === 'PRE_ROLL_ACTION';
+    const isActionPhase = isPreRoll || state.phase === 'POST_ROLL_ACTION';
+
+    if (itemId === 'remote_dice' || itemId === 'double_dice') {
+      if (!isPreRoll) {
+        return { usable: false, requiresTargeting: false, reasonCode: 'INVALID_PHASE' };
+      }
+    } else if (!isActionPhase) {
+      return { usable: false, requiresTargeting: false, reasonCode: 'INVALID_PHASE' };
+    }
   }
 
   // Story 2.1 AC #3：市场操盘书校验优先级固定为 阶段/挂起 -> 是否已生效 -> 是否持有

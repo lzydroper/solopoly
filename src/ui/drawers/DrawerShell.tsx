@@ -1,7 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import type { AtlasIconId } from '../../assets/svg/index.ts';
-import { MAX_INVENTORY_SIZE } from '../../config/constants.ts';
-import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore, type DrawerId } from '../../state/uiStore.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 
@@ -41,9 +39,6 @@ export function DrawerShell({
   const [dragStartY, setDragStartY] = useState<number | null>(null);
   const activeDrawer = useUiStore((s) => s.activeDrawer);
   const openDrawer = useUiStore((s) => s.openDrawer);
-  const itemCount = useGameStore(
-    (s) => s.gameState.players[s.localPlayerId]?.items.length ?? 0,
-  );
 
   return (
     <aside
@@ -103,19 +98,14 @@ export function DrawerShell({
                 role="tab"
                 aria-selected={active}
                 onClick={() => openDrawer(tab.id)}
-                className={`atlas-focus-ring flex min-h-[38px] cursor-pointer items-center justify-center gap-1 rounded-lg px-1.5 text-caption font-semibold transition-colors ${
+                className={`atlas-focus-ring flex min-h-[38px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-caption font-semibold transition-colors ${
                   active
                     ? 'bg-primary text-ink-primary shadow-(--shadow-tile)'
                     : 'text-ink-secondary hover:text-ink-primary'
                 }`}
               >
                 <AtlasIcon id={tab.iconId} size={14} className="shrink-0" />
-                <span>{tab.label}</span>
-                {tab.id === 'items' && itemCount > 0 && (
-                  <span className="font-numeric-badge text-[10px] opacity-85">
-                    {itemCount}/{MAX_INVENTORY_SIZE}
-                  </span>
-                )}
+                <span className="whitespace-nowrap">{tab.label}</span>
               </button>
             );
           })}

@@ -5,9 +5,15 @@ import {
   type BalanceConfigOverride,
 } from '../config/balance.ts';
 import { ISLAND_DEFINITIONS } from '../config/entities.ts';
-import { ARCHIPELAGO_V2_MAP } from '../config/mapArchipelagoV2.ts';
+import type { MapDefinition } from '../config/mapArchipelagoV2.ts';
+import {
+  DEFAULT_MAP_ID,
+  resolveEffectiveProceduralSeed,
+  type MapId,
+} from '../config/mapRegistry.ts';
 import type { GameCommand } from '../engine/commands.ts';
 import type { DomainEvent } from '../engine/events.ts';
+import { resolveMapDefinition } from '../engine/mapGenerator.ts';
 import { executeCommand } from '../engine/reducer.ts';
 import {
   createInitialGameState,
@@ -44,6 +50,9 @@ export interface HeadlessSimOptions {
   readonly maxTurns?: number;
   readonly maxStepsPerGame?: number;
   readonly balanceOverride?: BalanceConfigOverride;
+  readonly mapId?: MapId;
+  readonly mapSeed?: string;
+  readonly map?: MapDefinition;
 }
 
 export interface IslandHeatmapStat {
@@ -98,6 +107,9 @@ export interface HeadlessSimReport {
     readonly cashGoal: CashGoalPreset;
     readonly ruleProfile: RuleProfile;
     readonly maxTurns: number;
+    readonly mapId: string;
+    readonly mapName: string;
+    readonly mapSeed?: string;
   };
   readonly stability: {
     readonly totalGames: number;
@@ -211,8 +223,13 @@ export function runHeadlessSimulation(rawOptions: HeadlessSimOptions): HeadlessS
   const maxTurns = Math.max(20, Math.trunc(rawOptions.maxTurns ?? 120));
   const maxStepsPerGame = Math.max(200, Math.trunc(rawOptions.maxStepsPerGame ?? 4000));
 
+  const mapId: MapId = rawOptions.mapId ?? DEFAULT_MAP_ID;
+  const mapSeed =
+    mapId === 'procedural' ? resolveEffectiveProceduralSeed(rawOptions.mapSeed) : undefined;
+  const resolvedMap = rawOptions.map ?? resolveMapDefinition(mapId, mapSeed);
+
   const config: GameConfig = {
-    map: ARCHIPELAGO_V2_MAP,
+    map: resolvedMap,
     balance,
   };
 
@@ -638,6 +655,9 @@ export function runHeadlessSimulation(rawOptions: HeadlessSimOptions): HeadlessS
       cashGoal,
       ruleProfile,
       maxTurns,
+      mapId: resolvedMap.id,
+      mapName: resolvedMap.name,
+      ...(mapSeed ? { mapSeed } : {}),
     },
     stability: {
       totalGames: games,

@@ -3,7 +3,7 @@ import { Application, Container, type Ticker } from 'pixi.js';
 import { ISLAND_DEFINITIONS, isBuyableTerrain } from '../config/entities.ts';
 import type { MapNode } from '../config/mapArchipelagoV2.ts';
 import { detectPlatformConfig } from '../config/platform.ts';
-import type { GameState } from '../engine/state.ts';
+import { isNodeLockedByTileAction, type GameState } from '../engine/state.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import {
@@ -247,6 +247,7 @@ export class BoardRenderer {
 
     this.unsubscribe = useGameStore.subscribe(
       (s) => ({
+        mapId: s.config.map.id,
         gameState: s.gameState,
         localPlayerId: s.localPlayerId,
         selectedNodeId: s.selectedNodeId,
@@ -265,6 +266,7 @@ export class BoardRenderer {
       },
       {
         equalityFn: (a, b) =>
+          a.mapId === b.mapId &&
           a.gameState === b.gameState &&
           a.localPlayerId === b.localPlayerId &&
           a.selectedNodeId === b.selectedNodeId &&
@@ -483,7 +485,12 @@ export class BoardRenderer {
 
     if (uiState.debtDisposalOverlay !== null) {
       const rt = game.gameState.nodes[nodeId];
-      if (rt && rt.ownerId === localPlayerId && isBuyableTerrain(rt.terrain)) {
+      if (
+        rt &&
+        rt.ownerId === localPlayerId &&
+        isBuyableTerrain(rt.terrain) &&
+        !isNodeLockedByTileAction(game.gameState, nodeId)
+      ) {
         uiState.setDebtDisposalFocusedNode(nodeId);
       } else {
         uiState.setDebtDisposalFocusedNode(null);
@@ -584,8 +591,15 @@ export class BoardRenderer {
       this.textureCacheVersion,
       localPlayerId,
     );
-    const dirty = computeBoardLayerDirtyFlags(this.lastRenderSnapshot, nextSnapshot);
+    const prevSnapshot = this.lastRenderSnapshot;
+    const mapChanged = prevSnapshot !== null && prevSnapshot.mapId !== map.id;
+    const dirty = computeBoardLayerDirtyFlags(prevSnapshot, nextSnapshot);
     this.lastRenderSnapshot = nextSnapshot;
+
+    if (mapChanged) {
+      this.tokenLayer.reset();
+      this.vfxLayer.clearActiveEffects();
+    }
 
     if (dirty.sky) {
       this.skyCloudLayer.setTheme(theme);
@@ -637,6 +651,9 @@ export class BoardRenderer {
         debtDisposalOverlay,
         localPlayerId,
       );
+    }
+    if (mapChanged) {
+      this.fitAll(false);
     }
   }
 }

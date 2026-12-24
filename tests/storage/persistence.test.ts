@@ -166,6 +166,7 @@ describe('Story 4.1 — 三键隔离持久化引擎、Zod 校验迁移与中断�
         pressureMode: 'standard',
         endlessMode: false,
         hasPendingInteraction: false,
+        mapId: 'archipelago_v2',
       });
     }
 
@@ -880,5 +881,52 @@ describe('Story 4.1 — 三键隔离持久化引擎、Zod 校验迁移与中断�
     useGameStore.getState().resumeActiveTurn();
     vi.advanceTimersByTime(200);
     expect(useGameStore.getState().lastEvents.length).toBeGreaterThan(0);
+  });
+
+  it('向后兼容无 mapId/mapSeed 的历史旧存档，读档与水合安全回退至 archipelago_v2', () => {
+    const storage = new MemoryStorageMock();
+    const manager = createPersistenceManager({ storage });
+    const base = makeState('legacy-no-map-fields');
+    const { mapId: _dropId, mapSeed: _dropSeed, ...legacyOptions } = base.options;
+    const legacyState = {
+      ...base,
+      options: legacyOptions,
+    };
+    const legacyEnvelope = {
+      schemaVersion: SAVE_SCHEMA_VERSION,
+      savedAt: 1_700_000_999_000,
+      summary: {
+        turn: legacyState.turn,
+        humanName: '远航领主',
+        humanCash: legacyState.players.human!.cash,
+        stampsCount: 0,
+        aliveAiCount: 4,
+        totalAiCount: 4,
+        victoryMode: 'dual',
+        cashGoal: 15000,
+        pressureMode: 'standard',
+        endlessMode: false,
+        hasPendingInteraction: false,
+      },
+      state: legacyState,
+    };
+    storage.data.set(STORAGE_KEYS.ACTIVE_RUN, JSON.stringify(legacyEnvelope));
+
+    const summaryRes = manager.readActiveRunSummary();
+    expect(summaryRes.ok).toBe(true);
+    if (summaryRes.ok) {
+      expect(summaryRes.value?.mapId).toBeUndefined();
+      expect(summaryRes.value?.mapSeed).toBeUndefined();
+    }
+
+    const loadRes = manager.loadActiveRun();
+    expect(loadRes.ok && loadRes.value !== null).toBe(true);
+    if (loadRes.ok && loadRes.value) {
+      useGameStore.getState().startNewGame({ mapId: 'twin_rings_v1' });
+      expect(useGameStore.getState().config.map.id).toBe('twin_rings_v1');
+
+      useGameStore.getState().hydrateSavedRun(loadRes.value.state);
+      expect(useGameStore.getState().config.map.id).toBe('archipelago_v2');
+    }
   });
 });

@@ -18,7 +18,13 @@ import {
   withNode,
   withPlayer,
 } from './settlement.ts';
-import type { EvolutionBranch, GameConfig, GameState, PlayerState } from './state.ts';
+import {
+  canPerformSideAction,
+  type EvolutionBranch,
+  type GameConfig,
+  type GameState,
+  type PlayerState,
+} from './state.ts';
 
 export type BountyTriggerKind =
   | 'SYNERGY_CHECK'
@@ -91,15 +97,12 @@ export function evaluateTalentUnlock(
   if (state.activePlayerId !== playerId) {
     return { canUnlock: false, reasonCode: 'INVALID_ACTOR' };
   }
-  if (
-    (state.phase !== 'PRE_ROLL_ACTION' && state.phase !== 'POST_ROLL_ACTION') ||
-    state.pendingInteraction !== null
-  ) {
-    return { canUnlock: false, reasonCode: 'INVALID_PHASE' };
-  }
   const player = state.players[playerId];
   if (!player || player.bankrupt) {
     return { canUnlock: false, reasonCode: 'INVALID_ACTOR' };
+  }
+  if (!canPerformSideAction(state, playerId)) {
+    return { canUnlock: false, reasonCode: 'INVALID_PHASE' };
   }
   const def = TALENT_DEFINITIONS[talentId];
   if (!def) {

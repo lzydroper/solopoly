@@ -37,7 +37,7 @@
 # - Readiness note (2026-12-19): Consider splitting 2-2/2-3 during story creation and scaffolding lightweight DEV drawer early in E1/E2
 
 generated: 2026-12-19
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 project: DaFuWen
 project_key: NOKEY
 tracking_system: file-system
@@ -90,5 +90,5 @@ development_status:
   epic-6: in-progress
   6-1-friend-room-invite-ai-fill-symmetric-server: done  # 好友房间创建/房间码邀请、空位补 AI 与对称规则权威房间服务端接入
   6-2-realtime-turn-sync-timer-reconnect: done  # 实时回合同步、30–45 秒倒计时、超时 AI 托管与断线原位重连
-  6-3-multi-theme-maps-procedural-generator: backlog  # 多主题异形浮空群岛地图包与过程化异形拓扑生成器
+  6-3-multi-theme-maps-procedural-generator: done  # 多主题异形浮空群岛地图包与过程化异形拓扑生成器
   epic-6-retrospective: optional

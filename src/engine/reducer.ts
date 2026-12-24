@@ -51,7 +51,12 @@ import {
   withNode,
   withPlayer,
 } from './settlement.ts';
-import type { GameConfig, GameState } from './state.ts';
+import {
+  canPerformSideAction,
+  isNodeLockedByTileAction,
+  type GameConfig,
+  type GameState,
+} from './state.ts';
 
 export interface CommandOutcome {
   readonly nextState: GameState;
@@ -604,10 +609,7 @@ export function executeCommand(
     }
 
     case 'TRADE_MARKET': {
-      if (
-        (state.phase !== 'PRE_ROLL_ACTION' && state.phase !== 'POST_ROLL_ACTION') ||
-        state.pendingInteraction !== null
-      ) {
+      if (!canPerformSideAction(state, command.actorId)) {
         return fail('INVALID_PHASE');
       }
       if (command.resource !== 'timber' && command.resource !== 'crystal') {
@@ -1123,11 +1125,11 @@ export function executeCommand(
         state.phase === 'LANDING_SETTLEMENT' &&
         state.pendingInteraction?.kind === 'DEBT_LIQUIDATION' &&
         state.pendingInteraction.playerId === command.actorId;
-      const isNormalActionPhase =
-        (state.phase === 'PRE_ROLL_ACTION' || state.phase === 'POST_ROLL_ACTION') &&
-        state.pendingInteraction === null;
-      if (!isNormalActionPhase && !isDebtMode) {
+      if (!canPerformSideAction(state, command.actorId) && !isDebtMode) {
         return fail('INVALID_PHASE');
+      }
+      if (isNodeLockedByTileAction(state, command.nodeId)) {
+        return fail('INVALID_TARGET_NODE');
       }
       const node = nextState.nodes[command.nodeId];
       if (!node || !isBuyableTerrain(node.terrain) || node.ownerId !== command.actorId || node.mortgaged) {
@@ -1157,11 +1159,11 @@ export function executeCommand(
         state.phase === 'LANDING_SETTLEMENT' &&
         state.pendingInteraction?.kind === 'DEBT_LIQUIDATION' &&
         state.pendingInteraction.playerId === command.actorId;
-      const isNormalActionPhase =
-        (state.phase === 'PRE_ROLL_ACTION' || state.phase === 'POST_ROLL_ACTION') &&
-        state.pendingInteraction === null;
-      if (!isNormalActionPhase && !isDebtMode) {
+      if (!canPerformSideAction(state, command.actorId) && !isDebtMode) {
         return fail('INVALID_PHASE');
+      }
+      if (isNodeLockedByTileAction(state, command.nodeId)) {
+        return fail('INVALID_TARGET_NODE');
       }
       const node = nextState.nodes[command.nodeId];
       if (!node || !isBuyableTerrain(node.terrain) || node.ownerId !== command.actorId) {
@@ -1241,10 +1243,7 @@ export function executeCommand(
     }
 
     case 'REDEEM_PROPERTY': {
-      if (
-        (state.phase !== 'PRE_ROLL_ACTION' && state.phase !== 'POST_ROLL_ACTION') ||
-        state.pendingInteraction !== null
-      ) {
+      if (!canPerformSideAction(state, command.actorId)) {
         return fail('INVALID_PHASE');
       }
       const node = nextState.nodes[command.nodeId];

@@ -3,6 +3,12 @@ import type { BalanceConfig } from '../config/balance.ts';
 import { SAVE_SCHEMA_VERSION } from '../config/constants.ts';
 import { createInitialBridgeStateMap } from '../config/entities.ts';
 import type { MapDefinition } from '../config/mapArchipelagoV2.ts';
+import {
+  DEFAULT_MAP_ID,
+  isMapId,
+  normalizeMapSeed,
+  type MapId,
+} from '../config/mapRegistry.ts';
 import { ITEM_IDS } from '../types/ids.ts';
 import type {
   BountyId,
@@ -206,6 +212,8 @@ export interface GameOptions {
   readonly victoryMode: VictoryMode;
   readonly cashGoal: CashGoalPreset;
   readonly bountiesEnabled?: boolean;
+  readonly mapId?: MapId;
+  readonly mapSeed?: string;
 }
 
 export interface GameConfig {
@@ -236,6 +244,8 @@ export interface GameState {
     readonly cashGoal: CashGoalPreset;
     readonly endlessMode: boolean;
     readonly bountiesEnabled?: boolean;
+    readonly mapId?: MapId;
+    readonly mapSeed?: string;
   };
   readonly playerOrder: readonly PlayerId[];
   readonly activePlayerIndex: number;
@@ -352,6 +362,20 @@ export function createInitialGameState(
     };
   }
 
+  const inferredMapId: MapId = options.mapId
+    ? options.mapId
+    : config.map.id.startsWith('procedural:')
+      ? 'procedural'
+      : isMapId(config.map.id)
+        ? config.map.id
+        : DEFAULT_MAP_ID;
+  const explicitMapSeed = normalizeMapSeed(options.mapSeed);
+  const configMapSeed = config.map.id.startsWith('procedural:')
+    ? normalizeMapSeed(config.map.id.slice('procedural:'.length))
+    : '';
+  const inferredMapSeed =
+    inferredMapId === 'procedural' ? explicitMapSeed || configMapSeed : '';
+
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     turn: 1,
@@ -365,6 +389,8 @@ export function createInitialGameState(
       cashGoal: options.cashGoal,
       endlessMode: options.victoryMode === 'sandbox',
       bountiesEnabled: options.bountiesEnabled ?? options.ruleProfile === 'solo',
+      mapId: inferredMapId,
+      ...(inferredMapSeed.length > 0 ? { mapSeed: inferredMapSeed } : {}),
     },
     playerOrder,
     activePlayerIndex: 0,
@@ -385,4 +411,46 @@ export function createInitialGameState(
     pendingInteraction: null,
     lastSeqByPlayer,
   };
+}
+
+/**
+ * 常规落格决策期允许玩家自由进行黑市买卖、领地抵押/抛售/赎回、天赋解锁与不改位/不覆盖挂起态的即时道具；
+ * 仅在特殊不可打断交互（岔路选路、护盾抵伤、机器人决斗、债务赎身、满包替换、地貌选择、Lv.4 进化、胜负提示）封锁旁路操作。
+ */
+export const SIDE_ACTION_ALLOWED_PENDING_KINDS: ReadonlySet<PendingInteraction['kind']> = new Set([
+  'TILE_ACTION',
+  'BLACK_MARKET_STALL',
+  'FIRST_DISCOVERY_CHOICE',
+  'MYSTERY_CHOICE',
+  'PORTAL_CHOICE',
+]);
+
+export function canPerformSideAction(state: GameState, playerId: PlayerId): boolean {
+  if (state.activePlayerId !== playerId) {
+    return false;
+  }
+  const player = state.players[playerId];
+  if (!player || player.bankrupt) {
+    return false;
+  }
+  const pending = state.pendingInteraction;
+  if (pending === null) {
+    return state.phase === 'PRE_ROLL_ACTION' || state.phase === 'POST_ROLL_ACTION';
+  }
+  return (
+    state.phase === 'LANDING_SETTLEMENT' &&
+    'playerId' in pending &&
+    pending.playerId === playerId &&
+    SIDE_ACTION_ALLOWED_PENDING_KINDS.has(pending.kind)
+  );
+}
+
+/**
+ * 脚下正等待 TILE_ACTION（购买/升级/强买）的目标地块不可被顺手抵押或抛售，避免状态冲突。
+ */
+export function isNodeLockedByTileAction(state: GameState, nodeId: NodeId): boolean {
+  return (
+    state.pendingInteraction?.kind === 'TILE_ACTION' &&
+    state.pendingInteraction.nodeId === nodeId
+  );
 }
