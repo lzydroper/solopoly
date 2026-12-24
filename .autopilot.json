@@ -17,7 +17,7 @@
     "taskSource": "auto",
     "specStyle": "auto",
     "deliveryMode": "commit",
-    "offloadMode": "auto",
+    "offloadMode": "always",
     "strictReview": false,
     "adaptiveRouting": true,
     "adaptiveStrictFiles": 10,
