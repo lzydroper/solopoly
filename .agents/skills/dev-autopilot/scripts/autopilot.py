@@ -829,11 +829,18 @@ def measure_diff_size(root, baseline_commit):
     return {"files": files, "lines": lines}
 
 
-def create_lane_worktree(main_root, runtime_dir, item_id):
+def create_lane_worktree(main_root, runtime_dir, item_id, project_slug):
     lane_slug = slugify(item_id)
     branch = f"autopilot/lane-{lane_slug}"
-    wt_root = runtime_dir / "worktrees"
-    wt_root.mkdir(parents=True, exist_ok=True)
+    # Colocate worktrees beside workspace root so external hubs (e.g. allowedRoots on E:\Code) can access them
+    # while keeping the git repo itself 100% clean.
+    sibling_base = main_root.parent / ".autopilot-worktrees" / project_slug
+    try:
+        sibling_base.mkdir(parents=True, exist_ok=True)
+        wt_root = sibling_base
+    except Exception:
+        wt_root = runtime_dir / "worktrees"
+        wt_root.mkdir(parents=True, exist_ok=True)
     wt_path = wt_root / lane_slug
 
     if wt_path.exists():
@@ -1311,9 +1318,12 @@ def build_clerk_prompt(item, cfg, work_dir, deferred_items, resolved_blocking, d
     else:
         tracker_step = "1. No sprint tracker update needed for inline task."
 
-    deferred_step = (
-        f"2. If `deferred_items` is non-empty and `{paths['deferredWork']}` exists, append a dated section for `{item['id']}`."
-    )
+    if lane_branch:
+        deferred_step = "2. Parallel lane mode: do NOT modify shared `deferred-work.md` inside this lane (avoids cross-lane merge conflicts)."
+    else:
+        deferred_step = (
+            f"2. If `deferred_items` is non-empty and `{paths['deferredWork']}` exists, append a dated section for `{item['id']}`."
+        )
 
     if cfg["defaults"]["lessonsEnabled"] and resolved_blocking:
         lessons_step = (
@@ -2020,7 +2030,7 @@ else:
                 try:
                     for it in wave:
                         wt_path, branch = await asyncio.to_thread(
-                            create_lane_worktree, workspace_root, telemetry.runtime_dir, it["id"]
+                            create_lane_worktree, workspace_root, telemetry.runtime_dir, it["id"], telemetry.slug
                         )
                         rep = {}
                         item_reports.append(rep)
