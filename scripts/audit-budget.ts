@@ -9,11 +9,11 @@ const USAGE = [
 ].join('\n');
 
 function formatKb(bytes: number): string {
-  return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024).toFixed(1)} KiB`;
 }
 
 function formatMb(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
 function formatReport(report: FullBudgetAuditReport): string {
@@ -74,7 +74,7 @@ function formatReport(report: FullBudgetAuditReport): string {
   }
 
   lines.push(
-    `[5] 66 格中后期满建筑自动存盘基准: ${p.passed ? 'PASS' : 'FAIL'} (${p.iterations} 次写入, ${p.nodeCount} 格/${p.ownedNodeCount} 占领格, 载荷 ${formatKb(p.payloadBytes)})`,
+    `[5] 68 格中后期满建筑自动存盘基准: ${p.passed ? 'PASS' : 'FAIL'} (${p.iterations} 次写入, ${p.nodeCount} 格/${p.ownedNodeCount} 占领格, 载荷 ${formatKb(p.payloadBytes)})`,
   );
   lines.push(
     `    - min ${p.minMs}ms | avg ${p.avgMs}ms | P95 ${p.p95Ms}ms | max ${p.maxMs}ms / 预算 < ${p.budgetMs}ms`,

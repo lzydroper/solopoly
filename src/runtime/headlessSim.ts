@@ -1,6 +1,7 @@
 import { decideAiCommand } from '../ai/agent.ts';
 import { getAiDisplayName, selectAiProfiles } from '../config/aiProfiles.ts';
 import {
+  DEFAULT_BALANCE_CONFIG,
   resolveBalanceConfig,
   type BalanceConfigOverride,
 } from '../config/balance.ts';
@@ -205,7 +206,7 @@ export function runHeadlessSimulation(rawOptions: HeadlessSimOptions): HeadlessS
   const seedPrefix = rawOptions.seedPrefix ?? 'sim-v1';
   const pressureMode: PressureMode = rawOptions.pressureMode ?? 'standard';
   const victoryMode: VictoryMode = rawOptions.victoryMode ?? 'dual';
-  const cashGoal: CashGoalPreset = rawOptions.cashGoal ?? 15000;
+  const cashGoal: CashGoalPreset = rawOptions.cashGoal ?? DEFAULT_BALANCE_CONFIG.defaultCashGoal;
   const ruleProfile: RuleProfile = rawOptions.ruleProfile ?? 'solo';
   const maxTurns = Math.max(20, Math.trunc(rawOptions.maxTurns ?? 120));
   const maxStepsPerGame = Math.max(200, Math.trunc(rawOptions.maxStepsPerGame ?? 4000));

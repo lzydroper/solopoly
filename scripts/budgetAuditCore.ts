@@ -46,6 +46,31 @@ const KNOWN_EXTERNAL_CDN_HOSTS: readonly string[] = Object.freeze([
 
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.mjs', '.js', '.css'];
 
+export const ALLOWED_SVG_NAMESPACE_RE = /^https?:\/\/www\.w3\.org\/2000\/svg\/?$/i;
+
+const HTTP_URL_RE = /https?:\/\/[^\s'"`<>)\]]+/gi;
+const PROTOCOL_RELATIVE_URL_RE =
+  /(?:['"`(]|(?:src|href)\s*=\s*['"]?)\s*(\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:[:/][^\s'"`<>)\]]*)?)/gi;
+const HEADER_PROTOCOL_RELATIVE_URL_RE =
+  /(?:^|[\s'"(])(\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:[:/][^\s'"`<>)\];]*)?)/gi;
+
+export function findExternalUrls(content: string): string[] {
+  const found: string[] = [];
+  const httpMatches = content.match(HTTP_URL_RE) ?? [];
+  for (const u of httpMatches) {
+    if (!ALLOWED_SVG_NAMESPACE_RE.test(u)) {
+      found.push(u);
+    }
+  }
+  for (const match of content.matchAll(PROTOCOL_RELATIVE_URL_RE)) {
+    const u = match[1];
+    if (u) {
+      found.push(u);
+    }
+  }
+  return found;
+}
+
 export interface FileSizeRecord {
   readonly path: string;
   readonly rawBytes: number;
@@ -396,8 +421,8 @@ export function auditDistBudgets(
     }
 
     for (const ref of assetRefs) {
-      if (/^https?:\/\//i.test(ref)) continue;
-      const cleanRel = ref.replace(/^\/+/, '');
+      if (/^(?:https?:)?\/\//i.test(ref)) continue;
+      const cleanRel = ref.replace(/^(?:\.\/|\/)+/, '');
       if (cleanRel.toLowerCase().includes('vendor-pixi')) {
         pixiDecoupledFromEntry = false;
         violations.push(`First-paint index.html synchronously references Pixi chunk: ${cleanRel}`);
@@ -534,6 +559,11 @@ export function auditZeroCdn(projectRoot: string, distDir: string): ZeroCdnAudit
     for (const url of urlMatches) {
       violations.push(`${label} contains external URL: ${url}`);
     }
+    for (const match of content.matchAll(HEADER_PROTOCOL_RELATIVE_URL_RE)) {
+      if (match[1]) {
+        violations.push(`${label} contains external URL: ${match[1]}`);
+      }
+    }
   };
 
   const publicHeaders = resolve(projectRoot, 'public/_headers');
@@ -549,28 +579,22 @@ export function auditZeroCdn(projectRoot: string, distDir: string): ZeroCdnAudit
   const checkHtmlFile = (filePath: string, label: string): void => {
     if (!existsSync(filePath)) return;
     const html = readFileSync(filePath, 'utf8');
-    const urls = html.match(/https?:\/\/[^\s'"`<>)]+/gi) ?? [];
-    for (const u of urls) {
-      if (!u.includes('w3.org/2000/svg')) {
-        violations.push(`${label} references external URL: ${u}`);
-      }
+    for (const u of findExternalUrls(html)) {
+      violations.push(`${label} references external URL: ${u}`);
     }
   };
 
   checkHtmlFile(resolve(projectRoot, 'index.html'), 'index.html');
   checkHtmlFile(resolve(distDir, 'index.html'), 'dist/index.html');
 
-  // 扫描 src/（使用字符串字面量感知注释剥离，保留引号与 CSS url() 中的 https://，仅排除 SVG XMLNS）
+  // 扫描 src/（使用字符串字面量感知注释剥离，保留引号与 CSS url() 中的 https:// 与协议相对 //，仅排除精确 SVG XMLNS）
   const srcDir = resolve(projectRoot, 'src');
   if (existsSync(srcDir)) {
     for (const file of walkFiles(srcDir)) {
       if (!SOURCE_EXTENSIONS.some((ext) => file.endsWith(ext))) continue;
       const code = stripComments(readFileSync(file, 'utf8'), file.endsWith('.css'));
-      const urls = code.match(/https?:\/\/[^\s'"`)\]>]+/gi) ?? [];
-      for (const u of urls) {
-        if (!u.includes('w3.org/2000/svg')) {
-          violations.push(`${normalizePosix(relative(projectRoot, file))} contains external URL: ${u}`);
-        }
+      for (const u of findExternalUrls(code)) {
+        violations.push(`${normalizePosix(relative(projectRoot, file))} contains external URL: ${u}`);
       }
     }
   }
@@ -578,7 +602,7 @@ export function auditZeroCdn(projectRoot: string, distDir: string): ZeroCdnAudit
   // 扫描 dist/assets/*.css 与 *.js
   if (existsSync(distDir)) {
     const activeNetworkRe =
-      /(?:@import\s+(?:url\()?['"]?https?:\/\/|url\(\s*['"]?https?:\/\/|\bfetch\s*\(\s*['"`]https?:\/\/|\bnew\s+Audio\s*\(\s*['"`]https?:\/\/|(?:src|href)\s*=\s*['"]https?:\/\/)/gi;
+      /(?:@import\s+(?:url\()?['"]?|url\(\s*['"]?|\bfetch\s*\(\s*['"`]|\bnew\s+Audio\s*\(\s*['"`]|(?:src|href)\s*=\s*['"])((?:https?:\/\/[^\s'"`<>)\]]+|\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:[:/][^\s'"`<>)\]]*)?))/gi;
     for (const file of walkFiles(distDir)) {
       const rel = normalizePosix(relative(distDir, file));
       if (!rel.endsWith('.js') && !rel.endsWith('.css')) continue;
@@ -589,10 +613,10 @@ export function auditZeroCdn(projectRoot: string, distDir: string): ZeroCdnAudit
           violations.push(`dist/${rel} references known external CDN host: ${host}`);
         }
       }
-      const matches = content.match(activeNetworkRe) ?? [];
-      for (const m of matches) {
-        if (!m.includes('w3.org/2000/svg')) {
-          violations.push(`dist/${rel} contains active external URL pattern: ${m}`);
+      for (const match of content.matchAll(activeNetworkRe)) {
+        const url = match[1];
+        if (url && !ALLOWED_SVG_NAMESPACE_RE.test(url)) {
+          violations.push(`dist/${rel} contains active external URL pattern: ${match[0]}`);
         }
       }
     }
@@ -735,7 +759,7 @@ class InMemoryBenchmarkStorage implements StorageLike {
 }
 
 /**
- * 构造 66 格中后期高密度满建筑战局状态（6 名玩家、满编道具、大量 Lv.1–Lv.4 要塞/奇观、
+ * 构造 68 格中后期高密度满建筑战局状态（6 名玩家、满编道具、大量 Lv.1–Lv.4 要塞/奇观、
  * 浮桥开合、路障、猜拳机器人奖池、遗物与挂起交互），用于复现真实重负载存盘耗时基准。
  */
 export function buildDenseLateGameState(): { readonly state: GameState; readonly ownedCount: number } {

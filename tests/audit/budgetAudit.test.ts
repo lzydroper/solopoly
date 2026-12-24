@@ -142,6 +142,41 @@ describe('Story 5.2 — budgetAuditCore 自动化硬预算与红线审计单测'
     expect(sideCycleRes.circularChunkCycles.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('auditDistBudgets 兼容 index.html 中的相对 ./assets/... 资源引用并精准识别首屏 Pixi 违规', () => {
+    const okRoot = createTempDir('dafuwen-dist-rel-ok-');
+    const okDist = join(okRoot, 'dist');
+    mkdirSync(join(okDist, 'assets'), { recursive: true });
+    writeFileSync(
+      join(okDist, 'index.html'),
+      '<!doctype html><html><head><link rel="stylesheet" href="./assets/index.css"><script type="module" src="./assets/index.js"></script></head><body></body></html>',
+    );
+    writeFileSync(join(okDist, 'assets/index.css'), 'body{color:#3a2b1f}');
+    writeFileSync(join(okDist, 'assets/index.js'), 'console.log("relative-entry");');
+
+    const okRes = auditDistBudgets(okDist);
+    expect(okRes.passed).toBe(true);
+    expect(okRes.pixiDecoupledFromEntry).toBe(true);
+    expect(okRes.entrySyncAssets.map((a) => a.path).sort()).toEqual([
+      'assets/index.css',
+      'assets/index.js',
+    ]);
+    expect(okRes.entrySyncTotalBytes).toBeGreaterThan(0);
+
+    const badRoot = createTempDir('dafuwen-dist-rel-pixi-');
+    const badDist = join(badRoot, 'dist');
+    mkdirSync(join(badDist, 'assets'), { recursive: true });
+    writeFileSync(
+      join(badDist, 'index.html'),
+      '<!doctype html><html><head><script type="module" src="./assets/vendor-pixi-bad.js"></script></head><body></body></html>',
+    );
+    writeFileSync(join(badDist, 'assets/vendor-pixi-bad.js'), 'export const p = 1;');
+
+    const badRes = auditDistBudgets(badDist);
+    expect(badRes.passed).toBe(false);
+    expect(badRes.pixiDecoupledFromEntry).toBe(false);
+    expect(badRes.violations.some((v) => v.includes('assets/vendor-pixi-bad.js'))).toBe(true);
+  });
+
   it('auditZeroCdn 检出外链 CDN、外链字体与缺失 CSP，并对 SVG XMLNS 零误报', () => {
     const cleanRoot = createTempDir('dafuwen-cdn-ok-');
     const cleanDist = join(cleanRoot, 'dist');
@@ -203,6 +238,84 @@ describe('Story 5.2 — budgetAuditCore 自动化硬预算与红线审计单测'
     expect(srcLeakRes.violations.some((v) => v.includes('src/leak.css') && v.includes('cdn.jsdelivr.net'))).toBe(true);
     expect(srcLeakRes.violations.some((v) => v.includes('src/leak.css') && v.includes('unpkg.com'))).toBe(true);
     expect(srcLeakRes.violations.some((v) => v.includes('comment-only.example.com'))).toBe(false);
+  });
+
+  it('auditZeroCdn 拦截伪造 SVG 命名空间与协议相对外链，且对普通 // 注释与合法 SVG xmlns 零误报', () => {
+    const cleanRoot = createTempDir('dafuwen-cdn-d1-ok-');
+    const cleanDist = join(cleanRoot, 'dist');
+    mkdirSync(join(cleanRoot, 'public'), { recursive: true });
+    mkdirSync(join(cleanRoot, 'src'), { recursive: true });
+    mkdirSync(join(cleanDist, 'assets'), { recursive: true });
+
+    writeFileSync(
+      join(cleanRoot, 'public/_headers'),
+      "/*\n  Content-Security-Policy: default-src 'self'\n",
+    );
+    writeFileSync(
+      join(cleanRoot, 'index.html'),
+      '<!doctype html><html><body><svg xmlns="http://www.w3.org/2000/svg"></svg></body></html>',
+    );
+    writeFileSync(
+      join(cleanDist, 'index.html'),
+      '<!doctype html><html><body><svg xmlns="https://www.w3.org/2000/svg/"></svg></body></html>',
+    );
+    writeFileSync(
+      join(cleanRoot, 'src/safe.ts'),
+      '// foo.bar/baz\nexport const svgNs = "http://www.w3.org/2000/svg";\nexport const note = "// not-a-domain";\n',
+    );
+    writeFileSync(join(cleanDist, 'assets/app.js'), 'export const ns = "http://www.w3.org/2000/svg";');
+
+    const cleanRes = auditZeroCdn(cleanRoot, cleanDist);
+    expect(cleanRes.passed).toBe(true);
+    expect(cleanRes.violations).toEqual([]);
+
+    const badRoot = createTempDir('dafuwen-cdn-d1-bad-');
+    const badDist = join(badRoot, 'dist');
+    mkdirSync(join(badRoot, 'public'), { recursive: true });
+    mkdirSync(join(badRoot, 'src'), { recursive: true });
+    mkdirSync(join(badDist, 'assets'), { recursive: true });
+
+    writeFileSync(
+      join(badRoot, 'public/_headers'),
+      "/*\n  Content-Security-Policy: default-src 'self'\n",
+    );
+    writeFileSync(
+      join(badRoot, 'index.html'),
+      '<!doctype html><html><head><script src="//cdn.jsdelivr.net/npm/foo.js"></script></head><body></body></html>',
+    );
+    writeFileSync(join(badDist, 'index.html'), '<!doctype html><html><body></body></html>');
+    writeFileSync(
+      join(badRoot, 'src/spoof.ts'),
+      'export const spoof = "https://evil.example/?ns=w3.org/2000/svg";\nexport const proto = "//cdn.jsdelivr.net/npm/foo.js";\n// foo.bar/baz\n',
+    );
+    writeFileSync(
+      join(badDist, 'assets/app.css'),
+      '.x { background: url("https://evil.example/?ns=w3.org/2000/svg"); }',
+    );
+
+    const badRes = auditZeroCdn(badRoot, badDist);
+    expect(badRes.passed).toBe(false);
+    expect(
+      badRes.violations.some(
+        (v) => v.includes('src/spoof.ts') && v.includes('https://evil.example/?ns=w3.org/2000/svg'),
+      ),
+    ).toBe(true);
+    expect(
+      badRes.violations.some(
+        (v) => v.includes('src/spoof.ts') && v.includes('//cdn.jsdelivr.net/npm/foo.js'),
+      ),
+    ).toBe(true);
+    expect(
+      badRes.violations.some(
+        (v) => v.includes('index.html') && v.includes('//cdn.jsdelivr.net/npm/foo.js'),
+      ),
+    ).toBe(true);
+    expect(
+      badRes.violations.some(
+        (v) => v.includes('dist/assets/app.css') && v.includes('https://evil.example/?ns=w3.org/2000/svg'),
+      ),
+    ).toBe(true);
+    expect(badRes.violations.some((v) => v.includes('foo.bar/baz'))).toBe(false);
   });
 
   it('auditDevTreeShake 在生产 JS 干净时通过，存在任意 DEV 调试符号残留时失败', () => {

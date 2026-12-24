@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { stripComments } from '../../scripts/budgetAuditCore.ts';
+import { findExternalUrls, stripComments } from '../../scripts/budgetAuditCore.ts';
 
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.mjs', '.js'];
 
@@ -219,18 +219,22 @@ describe('Story 5.2 architectural redlines, audio streaming, zero-CDN, and banne
   it('guarantees zero external CDN URLs across index.html, public/_headers, and src/', () => {
     const root = process.cwd();
     const indexHtml = readFileSync(resolve(root, 'index.html'), 'utf8');
-    expect(/https?:\/\//i.test(indexHtml), 'index.html contains external URL').toBe(false);
+    expect(findExternalUrls(indexHtml), 'index.html contains external URL').toEqual([]);
 
     const headers = readFileSync(resolve(root, 'public/_headers'), 'utf8');
     expect(headers).toContain("default-src 'self'");
-    expect(/https?:\/\//i.test(headers), 'public/_headers contains external URL').toBe(false);
+    expect(findExternalUrls(headers), 'public/_headers contains external URL').toEqual([]);
+    expect(
+      /(?:^|[\s'"(])\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/i.test(
+        headers,
+      ),
+      'public/_headers contains protocol-relative external URL',
+    ).toBe(false);
 
     const srcFiles = collectSourceFiles(resolve(root, 'src'), [...SOURCE_EXTENSIONS, '.css']);
-    const externalUrlPattern = /https?:\/\/[^\s'"`)\]>]+/gi;
     for (const file of srcFiles) {
       const code = stripComments(readFileSync(file, 'utf8'), file.endsWith('.css'));
-      const matches = code.match(externalUrlPattern) ?? [];
-      const forbidden = matches.filter((u) => !u.includes('w3.org/2000/svg'));
+      const forbidden = findExternalUrls(code);
       expect(forbidden, `${file} contains external CDN/network URLs`).toEqual([]);
     }
   });

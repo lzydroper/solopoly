@@ -6,7 +6,7 @@
 - **构建工具链**：`vite v8.4.4` (Rolldown `1.5.1`) + `typescript v7.0.2` + `pixi.js v8.23.0` + `vitest v5.1.2` + Node.js `v24.18.0`
 - **可重复自动化入口**：`pnpm verify` (`pnpm test && pnpm build`) & `pnpm audit:budget`
 
-> **数据口径说明**：本报告严格区分 **(A) 自动化 CLI / 基准测试实测数据** 与 **(B) 本地 `vite preview` 真实浏览器实测观测项**；未在沙盒中暴露的指标（如浏览器受限沙盒下的 `performance.memory` 读数）如实标注，严禁虚报。
+> **数据口径说明**：本报告严格区分 **(A) 自动化 CLI / 基准测试实测数据** 与 **(B) 本地 `vite preview` 真实浏览器实测观测项**；未在沙盒中暴露的指标（如浏览器受限沙盒下的 `performance.memory` 读数）如实标注，严禁虚报。体积单位口径：自动化审计 CLI（`pnpm audit:budget`）统一采用二进制单位 **`KiB` / `MiB`**（`1 KiB = 1,024 B`，`1 MiB = 1,048,576 B`）；Vite 8 构建分块明细表保留 Vite 原生十进制单位 **`kB`**（`1 kB = 1,000 B`）。
 
 ---
 
@@ -14,18 +14,18 @@
 
 | 审计维度 | 硬预算上限 | 实测结果 | 状态 |
 | --- | --- | --- | --- |
-| 非音频视觉/JS/CSS 静态产物总计（`dist/` 排除 `assets/audio/bgm/` 与 `sfx/`） | `≤ 3.00 MB` | **1,432.6 KB（1.40 MB / gzip 390.8 KB）**，占预算 46.6% | **PASS** |
-| 首屏 S01 同步入口资源（`dist/index.html` 直接引用与 `modulepreload`） | 与 PixiJS 引擎解耦、消除 1 MB+ 同步单块 | **688.4 KB（gzip 185.5 KB）**（较优化前 1,078 KB 单块 + 88.5 KB CSS 同步路径削减 ~41%） | **PASS** |
+| 非音频视觉/JS/CSS 静态产物总计（`dist/` 排除 `assets/audio/bgm/` 与 `sfx/`） | `≤ 3.00 MiB` | **1,432.6 KiB（1.40 MiB / gzip 390.8 KiB）**，占预算 46.6% | **PASS** |
+| 首屏 S01 同步入口资源（`dist/index.html` 直接引用与 `modulepreload`） | 与 PixiJS 引擎解耦、消除 1 MiB+ 同步单块 | **688.4 KiB（gzip 185.5 KiB）**（对应 Vite 十进制口径约 `704.9 kB`，较优化前 1,078 KiB 单块 + 88.5 KiB CSS 同步路径削减 ~41%） | **PASS** |
 | PixiJS 引擎与首屏 S01 解耦 | 零同步引用 `vendor-pixi` | **YES**（仅在进入战局时随 `PlayableBoardView` 动态懒加载） | **PASS** |
 | JS 分块静态 import 图无环校验 | `0` 循环依赖 | **0 循环**（严格 DAG） | **PASS** |
-| 交互 SFX 静态资源（`public/` + `dist/`） | `≤ 500.0 KB` | **0.0 KB**（全部 9 种 SFX 由 Web Audio API 轻量实时合成） | **PASS** |
-| BGM 流式单首体积（`public/assets/audio/bgm/*.m4a`） | 每首 `≤ 8.00 MB` | 4 首均达标：`2.95 MB – 4.15 MB`（`preload="none"` 按需流式） | **PASS** |
+| 交互 SFX 静态资源（`public/` + `dist/`） | `≤ 500.0 KiB` | **0.0 KiB**（全部 9 种 SFX 由 Web Audio API 轻量实时合成） | **PASS** |
+| BGM 流式单首体积（`public/assets/audio/bgm/*.m4a`） | 每首 `≤ 8.00 MiB` | 4 首均达标：`2.95 MiB – 4.15 MiB`（`preload="none"` 按需流式） | **PASS** |
 | DEV 调试符号 Tree-Shake（5 个符号扫描全部生产 JS） | `0` 命中 | **0 命中**（扫描 7 个生产 JS 分块） | **PASS** |
 | 零外部 CDN 与 `public/_headers` CSP 合规 | `0` 外部域名 + `default-src 'self'` | **0 外部 URL**，CSP 严格锁定 `'self'` | **PASS** |
 
-### 生产 JS / CSS 分块明细（Vite 8 `rolldownOptions.output.codeSplitting`）
+### 生产 JS / CSS 分块明细（Vite 8 `rolldownOptions.output.codeSplitting`，十进制 `kB`，`1 kB = 1,000 B`）
 
-| 产物文件 | 原始体积 | Gzip 体积 | 加载时机 |
+| 产物文件 | 原始体积（kB） | Gzip 体积（kB） | 加载时机 |
 | --- | ---: | ---: | --- |
 | `dist/index.html` | 0.93 kB | 0.50 kB | 首屏 S01 同步 |
 | `dist/assets/index-*.css` | 88.53 kB | 14.78 kB | 首屏 S01 同步 |
@@ -37,14 +37,14 @@
 | `dist/assets/PlayableBoardView-*.js` | 184.08 kB | 45.26 kB | **路由级 `React.lazy` 懒加载**（进入战局后按需拉取） |
 | `dist/assets/vendor-pixi-*.js` | 576.51 kB | 165.55 kB | **随 `PlayableBoardView` 懒加载**（长期缓存） |
 
-### BGM 音频流式资源明细
+### BGM 音频流式资源明细（二进制 `MiB`，`1 MiB = 1,048,576 B`）
 
 | 曲目文件 | 体积 | 预算上限 | 加载机制 |
 | --- | ---: | ---: | --- |
-| `assets/audio/bgm/cloud_gen_shin.m4a` | 2.95 MB | ≤ 8.00 MB | HTML5 `<audio preload="none">` Range 流式 |
-| `assets/audio/bgm/skyward_cartography.m4a` | 3.18 MB | ≤ 8.00 MB | HTML5 `<audio preload="none">` Range 流式 |
-| `assets/audio/bgm/catharsis.m4a` | 3.64 MB | ≤ 8.00 MB | HTML5 `<audio preload="none">` Range 流式 |
-| `assets/audio/bgm/distant_horizon.m4a` | 4.15 MB | ≤ 8.00 MB | HTML5 `<audio preload="none">` Range 流式 |
+| `assets/audio/bgm/cloud_gen_shin.m4a` | 2.95 MiB | ≤ 8.00 MiB | HTML5 `<audio preload="none">` Range 流式 |
+| `assets/audio/bgm/skyward_cartography.m4a` | 3.18 MiB | ≤ 8.00 MiB | HTML5 `<audio preload="none">` Range 流式 |
+| `assets/audio/bgm/catharsis.m4a` | 3.64 MiB | ≤ 8.00 MiB | HTML5 `<audio preload="none">` Range 流式 |
+| `assets/audio/bgm/distant_horizon.m4a` | 4.15 MiB | ≤ 8.00 MiB | HTML5 `<audio preload="none">` Range 流式 |
 
 ---
 
@@ -52,7 +52,7 @@
 
 ### 1. 68 格中后期满建筑自动存盘基准（`benchmarkPersistenceWrite(50)` 实测）
 
-- **压测构造**：68 格完整群岛拓扑、42 格已占领建筑（Lv.1–Lv.4 要塞/奇观混编）、6 名玩家满编 8 道具 + 4 遗物 + 天赋 + 赏金、浮桥开合、路障、猜拳机器人奖池与 `DEBT_LIQUIDATION(AFTER_ROBOT_DUEL)` 挂起态（序列化 JSON 载荷 **19.5 KB**）。
+- **压测构造**：68 格完整群岛拓扑、42 格已占领建筑（Lv.1–Lv.4 要塞/奇观混编）、6 名玩家满编 8 道具 + 4 遗物 + 天赋 + 赏金、浮桥开合、路障、猜拳机器人奖池与 `DEBT_LIQUIDATION(AFTER_ROBOT_DUEL)` 挂起态（序列化 JSON 载荷 **19.5 KiB**）。
 - **50 次连续落盘实测**（含 5 次 JIT 预热）：
   - `min`：**0.074 ms**
   - `avg`：**0.091 ms**
