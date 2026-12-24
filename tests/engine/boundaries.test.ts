@@ -1,27 +1,22 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { stripComments } from '../../scripts/budgetAuditCore.ts';
 
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.mjs', '.js'];
 
-function collectSourceFiles(dir: string): string[] {
+function collectSourceFiles(dir: string, extensions: readonly string[] = SOURCE_EXTENSIONS): string[] {
   const entries = readdirSync(dir);
   const files: string[] = [];
   for (const entry of entries) {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) {
-      files.push(...collectSourceFiles(full));
-    } else if (SOURCE_EXTENSIONS.some((ext) => full.endsWith(ext))) {
+      files.push(...collectSourceFiles(full, extensions));
+    } else if (extensions.some((ext) => full.endsWith(ext))) {
       files.push(full);
     }
   }
   return files;
-}
-
-function stripComments(source: string): string {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/[^\r\n]*/g, '');
 }
 
 const FORBIDDEN_PATTERNS: readonly RegExp[] = [
@@ -172,19 +167,87 @@ describe('src/config, src/ui, and src/renderer unidirectional dependency boundar
     }
   });
 
-  it('keeps src/storage strictly isolated from ui/renderer/state/ai/audio/react/pixi/zustand', () => {
+  it('keeps src/storage strictly isolated from ui/renderer/state/ai/audio/assets/react/pixi/zustand', () => {
     const storageDir = resolve(process.cwd(), 'src/storage');
     const files = collectSourceFiles(storageDir);
     expect(files.length).toBeGreaterThan(0);
 
     const storageForbidden: readonly RegExp[] = [
-      /from\s+['"](?:\.\.\/)+(?:ui|renderer|state|ai|audio)(?:\/[^'"]*)?['"]/,
+      /from\s+['"](?:\.\.\/)+(?:ui|renderer|state|ai|audio|assets)(?:\/[^'"]*)?['"]/,
       /from\s+['"](?:react|react-dom|pixi\.js|zustand)(?:\/[^'"]*)?['"]/,
     ];
     for (const file of files) {
       const code = stripComments(readFileSync(file, 'utf8'));
       for (const pattern of storageForbidden) {
         expect(pattern.test(code), `${file} matched forbidden pattern ${pattern}`).toBe(false);
+      }
+    }
+  });
+});
+
+describe('Story 5.2 architectural redlines, audio streaming, zero-CDN, and banned regressions', () => {
+  it('bans logger.* in renderer and AI hot paths', () => {
+    for (const relDir of ['src/renderer', 'src/ai']) {
+      const files = collectSourceFiles(resolve(process.cwd(), relDir));
+      expect(files.length).toBeGreaterThan(0);
+      for (const file of files) {
+        const code = stripComments(readFileSync(file, 'utf8'));
+        expect(/\blogger\s*\./.test(code), `${file} calls logger.* in hot path`).toBe(false);
+        expect(
+          /from\s+['"](?:\.\.\/)+utils\/logger(?:\.ts)?['"]/.test(code),
+          `${file} imports utils/logger`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  it('enforces HTML5 streaming BGM (preload = none) and bans decodeAudioData across src/', () => {
+    const srcFiles = collectSourceFiles(resolve(process.cwd(), 'src'));
+    for (const file of srcFiles) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      expect(/\bdecodeAudioData\b/.test(code), `${file} references forbidden decodeAudioData`).toBe(
+        false,
+      );
+    }
+
+    const audioManagerCode = stripComments(
+      readFileSync(resolve(process.cwd(), 'src/audio/audioManager.ts'), 'utf8'),
+    );
+    expect(/\.preload\s*=\s*['"]none['"]/.test(audioManagerCode)).toBe(true);
+  });
+
+  it('guarantees zero external CDN URLs across index.html, public/_headers, and src/', () => {
+    const root = process.cwd();
+    const indexHtml = readFileSync(resolve(root, 'index.html'), 'utf8');
+    expect(/https?:\/\//i.test(indexHtml), 'index.html contains external URL').toBe(false);
+
+    const headers = readFileSync(resolve(root, 'public/_headers'), 'utf8');
+    expect(headers).toContain("default-src 'self'");
+    expect(/https?:\/\//i.test(headers), 'public/_headers contains external URL').toBe(false);
+
+    const srcFiles = collectSourceFiles(resolve(root, 'src'), [...SOURCE_EXTENSIONS, '.css']);
+    const externalUrlPattern = /https?:\/\/[^\s'"`)\]>]+/gi;
+    for (const file of srcFiles) {
+      const code = stripComments(readFileSync(file, 'utf8'), file.endsWith('.css'));
+      const matches = code.match(externalUrlPattern) ?? [];
+      const forbidden = matches.filter((u) => !u.includes('w3.org/2000/svg'));
+      expect(forbidden, `${file} contains external CDN/network URLs`).toEqual([]);
+    }
+  });
+
+  it('prevents regressions of deprecated GDD features across src/', () => {
+    const srcFiles = collectSourceFiles(resolve(process.cwd(), 'src'));
+    const forbiddenRegressions: readonly RegExp[] = [
+      /总估值分/,
+      /原主加价反制|加价反制弹窗|\bcounterBid\b|\bCOUNTER_BID\b/,
+      /一键快进|\bfastForward\b|\bFAST_FORWARD\b/,
+      /1x\/2x|2x\/4x|\bplaybackSpeed\b|\bspeedMultiplier\b|\bsetPlaybackSpeed\b/,
+    ];
+
+    for (const file of srcFiles) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      for (const pattern of forbiddenRegressions) {
+        expect(pattern.test(code), `${file} matched forbidden regression ${pattern}`).toBe(false);
       }
     }
   });

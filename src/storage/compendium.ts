@@ -1,4 +1,4 @@
-import type { AtlasIconId } from '../assets/svg/index.ts';
+import type { AtlasIconId } from '../types/icons.ts';
 import { DEFAULT_BALANCE_CONFIG, type BalanceConfig } from '../config/balance.ts';
 import {
   ITEM_DEFINITIONS,

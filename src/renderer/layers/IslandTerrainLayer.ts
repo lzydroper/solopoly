@@ -1,5 +1,4 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
-import { CAMERA_ZOOM_MAX } from '../../config/constants.ts';
 import { APP_COPY } from '../../config/copyTemplates.ts';
 import { ISLAND_DEFINITIONS } from '../../config/entities.ts';
 import type { MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
@@ -11,6 +10,7 @@ import {
   computeSmoothIslandCurve,
   type Point2D,
 } from '../boardVisualModel.ts';
+import { computeMapTextResolution } from '../renderDirtyFlags.ts';
 
 const PARCHMENT_ISLAND_COLORS: Readonly<Record<IslandId, number>> = {
   harbor: 0xefe6cf,
@@ -212,8 +212,7 @@ export class IslandTerrainLayer {
       const titleText = isAstral
         ? `✦ ${ISLAND_DEFINITIONS[islandId].name} ✦`
         : ISLAND_DEFINITIONS[islandId].name;
-      const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-      const textResolution = Math.min(4, Math.max(3, Math.ceil(dpr * CAMERA_ZOOM_MAX)));
+      const textResolution = computeMapTextResolution();
       const label = new Text({
         text: titleText,
         style: isAstral ? this.astralTitleStyle : this.parchmentTitleStyle,
@@ -307,8 +306,7 @@ export class IslandTerrainLayer {
     gfx.moveTo(x + 6, y + 28).lineTo(x + 196, y + 28);
     gfx.stroke({ color: lineColor, width: 0.7, alpha: isAstral ? 0.18 : 0.24 });
 
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const textResolution = Math.min(4, Math.max(3, Math.ceil(dpr * CAMERA_ZOOM_MAX)));
+    const textResolution = computeMapTextResolution();
 
     const title = new Text({
       text: APP_COPY.gameTitle,

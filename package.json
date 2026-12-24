@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify": "pnpm test && pnpm build",
-    "sim": "node --experimental-strip-types scripts/simulate.ts"
+    "sim": "node --experimental-strip-types scripts/simulate.ts",
+    "audit:budget": "node --experimental-strip-types scripts/audit-budget.ts"
   },
   "dependencies": {
     "pixi.js": "^8.23.0",

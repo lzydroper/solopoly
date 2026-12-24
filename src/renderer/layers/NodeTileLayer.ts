@@ -6,19 +6,14 @@ import {
   type AtlasIconId,
 } from '../../assets/svg/index.ts';
 import { getPlayerColorHex } from '../../config/aiProfiles.ts';
-import { CAMERA_ZOOM_MAX } from '../../config/constants.ts';
 import { isBuyableTerrain } from '../../config/entities.ts';
 import type { MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { GameConfig, GameState } from '../../engine/state.ts';
 import type { BoardTheme, DebtDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
 import type { IslandId, NodeId } from '../../types/ids.ts';
 import { evaluateDangerToll } from '../../engine/economy.ts';
+import { computeMapTextResolution } from '../renderDirtyFlags.ts';
 import type { TextureAtlasCache } from '../TextureAtlasCache.ts';
-
-function computeMapTextResolution(): number {
-  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  return Math.min(4, Math.max(3, Math.ceil(dpr * CAMERA_ZOOM_MAX)));
-}
 
 interface AnimatedTerritoryAura {
   readonly outerGlow: Graphics;

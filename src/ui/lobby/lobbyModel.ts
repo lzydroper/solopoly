@@ -4,6 +4,7 @@ import {
   selectAiProfiles,
   type AiProfileDefinition,
 } from '../../config/aiProfiles.ts';
+import { DEFAULT_BALANCE_CONFIG } from '../../config/balance.ts';
 import { MAX_AI_OPPONENTS, MIN_AI_OPPONENTS } from '../../config/constants.ts';
 import type { GameOptions } from '../../engine/state.ts';
 import type { PersistenceManager } from '../../storage/persistence.ts';
@@ -13,11 +14,8 @@ import type { CashGoalPreset, PressureMode, VictoryMode } from '../../types/ids.
 export const DEFAULT_HUMAN_NAME = '领主' as const;
 export const MAX_HUMAN_NAME_LENGTH = 12 as const;
 
-export const CASH_GOAL_PRESETS: readonly CashGoalPreset[] = Object.freeze([
-  10000,
-  15000,
-  25000,
-] as const);
+export const CASH_GOAL_PRESETS: readonly CashGoalPreset[] =
+  DEFAULT_BALANCE_CONFIG.cashGoalPresets;
 
 export interface VictoryModeOption {
   readonly id: VictoryMode;
@@ -74,7 +72,7 @@ export const DEFAULT_LOBBY_DRAFT: LobbyDraftConfig = Object.freeze({
   humanName: DEFAULT_HUMAN_NAME,
   aiCount: DEFAULT_AI_COUNT,
   victoryMode: 'dual',
-  cashGoal: 15000,
+  cashGoal: DEFAULT_BALANCE_CONFIG.defaultCashGoal,
   pressureMode: 'standard',
 });
 

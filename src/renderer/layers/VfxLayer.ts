@@ -1,11 +1,19 @@
-import { Container, Graphics, Text, TextStyle } from 'pixi.js';
-import { CAMERA_ZOOM_MAX } from '../../config/constants.ts';
+import {
+  Container,
+  Graphics,
+  Particle,
+  ParticleContainer,
+  Text,
+  TextStyle,
+  Texture,
+} from 'pixi.js';
 import { isBuyableTerrain } from '../../config/entities.ts';
 import type { MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { GameState } from '../../engine/state.ts';
 import type { DebtDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
 import type { NodeId } from '../../types/ids.ts';
 import type { JunctionHighlightMap } from '../boardVisualModel.ts';
+import { computeMapTextResolution } from '../renderDirtyFlags.ts';
 
 const SUCCESS_COLOR = 0x1f6e4a;
 const GOLD_PRIMARY = 0xd4942a;
@@ -24,12 +32,34 @@ export function computeParticleBudget(isMobile: boolean, reducedMotion: boolean)
 }
 
 interface PooledParticle {
-  readonly gfx: Graphics;
+  readonly particle: Particle;
   active: boolean;
   vx: number;
   vy: number;
   life: number;
   maxLife: number;
+}
+
+function createSharedParticleTexture(): { readonly texture: Texture; readonly owned: boolean } {
+  if (typeof document === 'undefined') {
+    return { texture: Texture.WHITE, owned: false };
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 16;
+  canvas.height = 16;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { texture: Texture.WHITE, owned: false };
+  }
+  ctx.clearRect(0, 0, 16, 16);
+  ctx.beginPath();
+  ctx.arc(8, 8, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = '#3A2B1F';
+  ctx.stroke();
+  return { texture: Texture.from(canvas), owned: true };
 }
 
 interface PooledFloatingText {
@@ -67,7 +97,9 @@ const MAX_FLOATING_TEXTS = 16;
 export class VfxLayer {
   readonly container = new Container();
   private readonly overlayContainer = new Container();
-  private readonly particleHost = new Container();
+  private readonly particleTexture: Texture;
+  private readonly ownsParticleTexture: boolean;
+  readonly particleHost: ParticleContainer<Particle>;
   private readonly floatingTextHost = new Container();
   private readonly particles: PooledParticle[] = [];
   private readonly floatingTexts: PooledFloatingText[] = [];
@@ -87,6 +119,17 @@ export class VfxLayer {
     this.container.label = 'VfxLayer';
     this.container.eventMode = 'none';
     this.overlayContainer.label = 'VfxHighlightOverlay';
+    const created = createSharedParticleTexture();
+    this.particleTexture = created.texture;
+    this.ownsParticleTexture = created.owned;
+    this.particleHost = new ParticleContainer<Particle>({
+      texture: this.particleTexture,
+      dynamicProperties: {
+        position: true,
+        vertex: true,
+        color: true,
+      },
+    });
     this.particleHost.label = 'VfxParticleHost';
     this.floatingTextHost.label = 'VfxFloatingTextHost';
     this.container.addChild(this.overlayContainer, this.particleHost, this.floatingTextHost);
@@ -95,17 +138,22 @@ export class VfxLayer {
 
   private initPools(): void {
     for (let i = 0; i < DESKTOP_PARTICLE_BUDGET; i += 1) {
-      const gfx = new Graphics();
-      gfx.circle(0, 0, 4);
-      gfx.fill({ color: 0xffffff });
-      gfx.stroke({ color: 0x3a2b1f, width: 1 });
-      gfx.visible = false;
-      this.particleHost.addChild(gfx);
-      this.particles.push({ gfx, active: false, vx: 0, vy: 0, life: 0, maxLife: 0.7 });
+      const particle = new Particle({
+        texture: this.particleTexture,
+        x: 0,
+        y: 0,
+        scaleX: 0,
+        scaleY: 0,
+        anchorX: 0.5,
+        anchorY: 0.5,
+        tint: 0xffffff,
+        alpha: 0,
+      });
+      this.particleHost.addParticle(particle);
+      this.particles.push({ particle, active: false, vx: 0, vy: 0, life: 0, maxLife: 0.7 });
     }
 
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const textResolution = Math.min(4, Math.max(3, Math.ceil(dpr * CAMERA_ZOOM_MAX)));
+    const textResolution = computeMapTextResolution();
     for (let i = 0; i < MAX_FLOATING_TEXTS; i += 1) {
       const label = new Text({
         text: '',
@@ -148,16 +196,18 @@ export class VfxLayer {
       if (p.active) continue;
       const angle = this.nextRand() * Math.PI * 2;
       const speed = 55 + this.nextRand() * 115;
+      const scale = 0.7 + this.nextRand() * 0.45;
       p.active = true;
       p.vx = Math.cos(angle) * speed;
       p.vy = Math.sin(angle) * speed - 65;
       p.life = 0;
       p.maxLife = 0.55 + this.nextRand() * 0.35;
-      p.gfx.tint = colorHex;
-      p.gfx.position.set(x, y);
-      p.gfx.scale.set(0.85 + this.nextRand() * 0.5);
-      p.gfx.alpha = 1;
-      p.gfx.visible = true;
+      p.particle.tint = colorHex;
+      p.particle.x = x;
+      p.particle.y = y;
+      p.particle.scaleX = scale;
+      p.particle.scaleY = scale;
+      p.particle.alpha = 1;
       spawned += 1;
     }
   }
@@ -206,7 +256,9 @@ export class VfxLayer {
     for (let i = 0; i < this.particles.length; i += 1) {
       const p = this.particles[i]!;
       p.active = false;
-      p.gfx.visible = false;
+      p.particle.alpha = 0;
+      p.particle.scaleX = 0;
+      p.particle.scaleY = 0;
     }
     for (let i = 0; i < this.floatingTexts.length; i += 1) {
       const f = this.floatingTexts[i]!;
@@ -224,19 +276,23 @@ export class VfxLayer {
       if (!p.active) continue;
       if (reducedMotion) {
         p.active = false;
-        p.gfx.visible = false;
+        p.particle.alpha = 0;
+        p.particle.scaleX = 0;
+        p.particle.scaleY = 0;
         continue;
       }
       p.life += dt;
       if (p.life >= p.maxLife) {
         p.active = false;
-        p.gfx.visible = false;
+        p.particle.alpha = 0;
+        p.particle.scaleX = 0;
+        p.particle.scaleY = 0;
         continue;
       }
       p.vy += 260 * dt;
-      p.gfx.position.x += p.vx * dt;
-      p.gfx.position.y += p.vy * dt;
-      p.gfx.alpha = 1 - p.life / p.maxLife;
+      p.particle.x += p.vx * dt;
+      p.particle.y += p.vy * dt;
+      p.particle.alpha = 1 - p.life / p.maxLife;
     }
 
     for (let i = 0; i < this.floatingTexts.length; i += 1) {
@@ -444,6 +500,9 @@ export class VfxLayer {
     this.animatedRings.length = 0;
     this.animatedArrows.length = 0;
     this.container.destroy({ children: true, texture: false, textureSource: false });
+    if (this.ownsParticleTexture && this.particleTexture !== Texture.EMPTY) {
+      this.particleTexture.destroy(true);
+    }
     this.particles.length = 0;
     this.floatingTexts.length = 0;
   }

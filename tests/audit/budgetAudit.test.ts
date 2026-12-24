@@ -1,0 +1,265 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
+import {
+  auditDevTreeShake,
+  auditDistBudgets,
+  auditStaticRedlines,
+  auditZeroCdn,
+  benchmarkPersistenceWrite,
+  NON_AUDIO_DIST_BUDGET_BYTES,
+  PERSISTENCE_P95_BUDGET_MS,
+  SFX_BUDGET_BYTES,
+} from '../../scripts/budgetAuditCore.ts';
+
+const tempDirs: string[] = [];
+
+function createTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('Story 5.2 — budgetAuditCore 自动化硬预算与红线审计单测', () => {
+  it('auditDistBudgets 在合规产物夹具下通过，且验证首屏与 PixiJS 懒加载解耦', () => {
+    const root = createTempDir('dafuwen-dist-ok-');
+    const dist = join(root, 'dist');
+    mkdirSync(join(dist, 'assets/audio/bgm'), { recursive: true });
+
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<!doctype html><html><head><link rel="stylesheet" href="/assets/index.css"><script type="module" src="/assets/index.js"></script></head><body></body></html>',
+    );
+    writeFileSync(join(dist, 'assets/index.css'), 'body{color:#3a2b1f}');
+    writeFileSync(join(dist, 'assets/index.js'), 'console.log("lobby-entry");');
+    writeFileSync(join(dist, 'assets/vendor-pixi-abc.js'), '/* lazy pixi chunk */');
+    writeFileSync(join(dist, 'assets/audio/bgm/track.m4a'), Buffer.alloc(1024 * 128));
+
+    const res = auditDistBudgets(dist);
+    expect(res.passed).toBe(true);
+    expect(res.pixiDecoupledFromEntry).toBe(true);
+    expect(res.nonAudioTotalBytes).toBeLessThan(NON_AUDIO_DIST_BUDGET_BYTES);
+    expect(res.sfxTotalBytes).toBe(0);
+    expect(res.bgmTracks).toHaveLength(1);
+    expect(res.violations).toEqual([]);
+  });
+
+  it('auditDistBudgets 在非音频包超 3MB、SFX 超 500KB 或首屏同步引入 Pixi 时精准失败', () => {
+    const root = createTempDir('dafuwen-dist-fail-');
+    const dist = join(root, 'dist');
+    mkdirSync(join(dist, 'assets/audio/sfx'), { recursive: true });
+
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<!doctype html><html><head><script type="module" src="/assets/vendor-pixi-bad.js"></script></head><body></body></html>',
+    );
+    writeFileSync(join(dist, 'assets/vendor-pixi-bad.js'), Buffer.alloc(NON_AUDIO_DIST_BUDGET_BYTES + 2048));
+    writeFileSync(join(dist, 'assets/audio/sfx/heavy.wav'), Buffer.alloc(SFX_BUDGET_BYTES + 1024));
+
+    const res = auditDistBudgets(dist);
+    expect(res.passed).toBe(false);
+    expect(res.pixiDecoupledFromEntry).toBe(false);
+    expect(res.violations.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('auditDistBudgets 检出 JS 分块间的静态循环依赖以防止运行时 TDZ 崩溃', () => {
+    const root = createTempDir('dafuwen-dist-cycle-');
+    const dist = join(root, 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<!doctype html><html><head><script type="module" src="/assets/index.js"></script></head><body></body></html>',
+    );
+    writeFileSync(join(dist, 'assets/index.js'), 'export const app = 1;');
+    writeFileSync(join(dist, 'assets/chunk-a.js'), 'import{b}from"./chunk-b.js";export const a=b;');
+    writeFileSync(join(dist, 'assets/chunk-b.js'), 'import{a}from"./chunk-a.js";export const b=a;');
+
+    const res = auditDistBudgets(dist);
+    expect(res.passed).toBe(false);
+    expect(res.circularChunkCycles.length).toBeGreaterThanOrEqual(1);
+    expect(res.violations.some((v) => v.includes('Circular static JS chunk dependency'))).toBe(true);
+  });
+
+  it('auditDistBudgets 检出入口块通过 from 或副作用 import 传递引入 vendor-pixi 与副作用循环依赖', () => {
+    // 1. 传递 `from "./vendor-pixi-*.js"`（index.html 未直接引用 vendor-pixi）
+    const rootTransitive = createTempDir('dafuwen-dist-trans-pixi-');
+    const distTransitive = join(rootTransitive, 'dist');
+    mkdirSync(join(distTransitive, 'assets'), { recursive: true });
+    writeFileSync(
+      join(distTransitive, 'index.html'),
+      '<!doctype html><html><head><script type="module" src="/assets/index.js"></script></head><body></body></html>',
+    );
+    writeFileSync(join(distTransitive, 'assets/index.js'), 'import{h}from"./helper.js";console.log(h);');
+    writeFileSync(join(distTransitive, 'assets/helper.js'), 'import{p}from"./vendor-pixi-1.js";export const h=p;');
+    writeFileSync(join(distTransitive, 'assets/vendor-pixi-1.js'), 'export const p=1;');
+
+    const transitiveRes = auditDistBudgets(distTransitive);
+    expect(transitiveRes.passed).toBe(false);
+    expect(transitiveRes.pixiDecoupledFromEntry).toBe(false);
+    expect(
+      transitiveRes.violations.some((v) => v.includes('transitively imports Pixi chunk')),
+    ).toBe(true);
+
+    // 2. 副作用 `import"./vendor-pixi-2.js"`（无空格、无 from）
+    const rootSideEffect = createTempDir('dafuwen-dist-sideeffect-pixi-');
+    const distSideEffect = join(rootSideEffect, 'dist');
+    mkdirSync(join(distSideEffect, 'assets'), { recursive: true });
+    writeFileSync(
+      join(distSideEffect, 'index.html'),
+      '<!doctype html><html><head><script type="module" src="/assets/index.js"></script></head><body></body></html>',
+    );
+    writeFileSync(join(distSideEffect, 'assets/index.js'), 'import"./vendor-pixi-2.js";export const x=1;');
+    writeFileSync(join(distSideEffect, 'assets/vendor-pixi-2.js'), 'console.log("pixi");');
+
+    const sideEffectRes = auditDistBudgets(distSideEffect);
+    expect(sideEffectRes.passed).toBe(false);
+    expect(sideEffectRes.pixiDecoupledFromEntry).toBe(false);
+
+    // 3. 副作用循环依赖 `import"./b.js"` <-> `import"./a.js"`
+    const rootSideCycle = createTempDir('dafuwen-dist-sidecycle-');
+    const distSideCycle = join(rootSideCycle, 'dist');
+    mkdirSync(join(distSideCycle, 'assets'), { recursive: true });
+    writeFileSync(
+      join(distSideCycle, 'index.html'),
+      '<!doctype html><html><head><script type="module" src="/assets/index.js"></script></head><body></body></html>',
+    );
+    writeFileSync(join(distSideCycle, 'assets/index.js'), 'export const ok=1;');
+    writeFileSync(join(distSideCycle, 'assets/a.js'), 'import"./b.js";');
+    writeFileSync(join(distSideCycle, 'assets/b.js'), 'import"./a.js";');
+
+    const sideCycleRes = auditDistBudgets(distSideCycle);
+    expect(sideCycleRes.passed).toBe(false);
+    expect(sideCycleRes.circularChunkCycles.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('auditZeroCdn 检出外链 CDN、外链字体与缺失 CSP，并对 SVG XMLNS 零误报', () => {
+    const cleanRoot = createTempDir('dafuwen-cdn-ok-');
+    const cleanDist = join(cleanRoot, 'dist');
+    mkdirSync(join(cleanRoot, 'public'), { recursive: true });
+    mkdirSync(join(cleanRoot, 'src'), { recursive: true });
+    mkdirSync(join(cleanDist, 'assets'), { recursive: true });
+
+    writeFileSync(
+      join(cleanRoot, 'public/_headers'),
+      "/*\n  Content-Security-Policy: default-src 'self'; script-src 'self'\n",
+    );
+    writeFileSync(join(cleanRoot, 'index.html'), '<!doctype html><html><body></body></html>');
+    writeFileSync(
+      join(cleanRoot, 'src/icon.ts'),
+      'export const ns = "http://www.w3.org/2000/svg";',
+    );
+    writeFileSync(join(cleanDist, 'index.html'), '<!doctype html><html><body></body></html>');
+    writeFileSync(join(cleanDist, 'assets/app.js'), 'export const x = 1;');
+
+    const okRes = auditZeroCdn(cleanRoot, cleanDist);
+    expect(okRes.passed).toBe(true);
+    expect(okRes.cspHasSelf).toBe(true);
+    expect(okRes.violations).toEqual([]);
+
+    // 注入外链字体 CDN 到 dist/assets/app.css 应直接触发失败
+    writeFileSync(
+      join(cleanDist, 'assets/app.css'),
+      '@import url("https://fonts.googleapis.com/css2?family=Inter");',
+    );
+    const badRes = auditZeroCdn(cleanRoot, cleanDist);
+    expect(badRes.passed).toBe(false);
+    expect(badRes.violations.some((v) => v.includes('fonts.googleapis.com'))).toBe(true);
+
+    // 回归 B1: 注入外链 URL 到 src/*.ts 与 src/*.css（含引号及无引号 url()）必须被字符串感知剥离器精准检出
+    const srcLeakRoot = createTempDir('dafuwen-cdn-src-leak-');
+    const srcLeakDist = join(srcLeakRoot, 'dist');
+    mkdirSync(join(srcLeakRoot, 'public'), { recursive: true });
+    mkdirSync(join(srcLeakRoot, 'src'), { recursive: true });
+    mkdirSync(join(srcLeakDist, 'assets'), { recursive: true });
+    writeFileSync(
+      join(srcLeakRoot, 'public/_headers'),
+      "/*\n  Content-Security-Policy: default-src 'self'\n",
+    );
+    writeFileSync(join(srcLeakRoot, 'index.html'), '<!doctype html><html><body></body></html>');
+    writeFileSync(join(srcLeakDist, 'index.html'), '<!doctype html><html><body></body></html>');
+    writeFileSync(join(srcLeakDist, 'assets/app.js'), 'export const x = 1;');
+    writeFileSync(
+      join(srcLeakRoot, 'src/leak.ts'),
+      'export const font = "https://fonts.googleapis.com/css2?family=Inter";\n// https://comment-only.example.com',
+    );
+    writeFileSync(
+      join(srcLeakRoot, 'src/leak.css'),
+      '@import url("https://cdn.jsdelivr.net/npm/foo/bar.css");\n.bg { background: url(https://unpkg.com/bg.png); }',
+    );
+
+    const srcLeakRes = auditZeroCdn(srcLeakRoot, srcLeakDist);
+    expect(srcLeakRes.passed).toBe(false);
+    expect(srcLeakRes.violations.some((v) => v.includes('src/leak.ts') && v.includes('fonts.googleapis.com'))).toBe(true);
+    expect(srcLeakRes.violations.some((v) => v.includes('src/leak.css') && v.includes('cdn.jsdelivr.net'))).toBe(true);
+    expect(srcLeakRes.violations.some((v) => v.includes('src/leak.css') && v.includes('unpkg.com'))).toBe(true);
+    expect(srcLeakRes.violations.some((v) => v.includes('comment-only.example.com'))).toBe(false);
+  });
+
+  it('auditDevTreeShake 在生产 JS 干净时通过，存在任意 DEV 调试符号残留时失败', () => {
+    const root = createTempDir('dafuwen-treeshake-');
+    const dist = join(root, 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+
+    writeFileSync(join(dist, 'assets/index.js'), 'export function main() { return 42; }');
+    expect(auditDevTreeShake(dist).passed).toBe(true);
+
+    writeFileSync(
+      join(dist, 'assets/leaked.js'),
+      'export const x = { setDevForcedDice: () => {}, DebugDrawer: true };',
+    );
+    const failed = auditDevTreeShake(dist);
+    expect(failed.passed).toBe(false);
+    expect(failed.matches.map((m) => m.symbol)).toContain('DebugDrawer');
+    expect(failed.matches.map((m) => m.symbol)).toContain('setDevForcedDice');
+  });
+
+  it('auditStaticRedlines 对当前真实工程 100% 通过，并对违规夹具精准报错', () => {
+    const realRes = auditStaticRedlines(resolve(process.cwd()));
+    expect(realRes.violations).toEqual([]);
+    expect(realRes.passed).toBe(true);
+
+    const badRoot = createTempDir('dafuwen-redline-fail-');
+    mkdirSync(join(badRoot, 'src/engine'), { recursive: true });
+    mkdirSync(join(badRoot, 'src/renderer'), { recursive: true });
+    mkdirSync(join(badRoot, 'src/audio'), { recursive: true });
+    writeFileSync(join(badRoot, 'src/engine/bad.ts'), 'export const r = () => Math.random();');
+    writeFileSync(
+      join(badRoot, 'src/engine/sneaky.ts'),
+      'const s = "http://a"; export const sneaky = () => Math.random();',
+    );
+    writeFileSync(join(badRoot, 'src/renderer/bad.ts'), 'logger.info("hot");');
+    writeFileSync(
+      join(badRoot, 'src/audio/audioManager.ts'),
+      'export function load(ctx: AudioContext, buf: ArrayBuffer) { return ctx.decodeAudioData(buf); }',
+    );
+
+    const badRes = auditStaticRedlines(badRoot);
+    expect(badRes.passed).toBe(false);
+    expect(badRes.violations.length).toBeGreaterThanOrEqual(5);
+    expect(
+      badRes.violations.some((v) => v.includes('src/engine/sneaky.ts') && v.includes('Math.random')),
+    ).toBe(true);
+  });
+
+  it('benchmarkPersistenceWrite 实测全图满建筑中后期存盘 P95 与单次最大耗时均 < 50 ms', () => {
+    const bench = benchmarkPersistenceWrite(50);
+    expect(bench.nodeCount).toBe(ARCHIPELAGO_V2_MAP.nodes.length);
+    expect(bench.nodeCount).toBeGreaterThanOrEqual(64);
+    expect(bench.nodeCount).toBeLessThanOrEqual(72);
+    expect(bench.ownedNodeCount).toBeGreaterThanOrEqual(30);
+    expect(bench.payloadBytes).toBeGreaterThan(2000);
+    expect(bench.p95Ms).toBeLessThan(PERSISTENCE_P95_BUDGET_MS);
+    expect(bench.maxMs).toBeLessThan(PERSISTENCE_P95_BUDGET_MS);
+    expect(bench.passed).toBe(true);
+  });
+});

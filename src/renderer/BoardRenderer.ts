@@ -1,6 +1,7 @@
 import { Application, Container, type Ticker } from 'pixi.js';
 import { ISLAND_DEFINITIONS, isBuyableTerrain } from '../config/entities.ts';
 import type { MapNode } from '../config/mapArchipelagoV2.ts';
+import { detectPlatformConfig } from '../config/platform.ts';
 import type { GameState } from '../engine/state.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { useGameStore } from '../state/gameStore.ts';
@@ -20,6 +21,11 @@ import { SkyCloudLayer } from './layers/SkyCloudLayer.ts';
 import { TokenLayer } from './layers/TokenLayer.ts';
 import { TopologyOverlayLayer, type BridgeClickInfo } from './layers/TopologyOverlayLayer.ts';
 import { VfxLayer } from './layers/VfxLayer.ts';
+import {
+  buildBoardRenderKeySnapshot,
+  computeBoardLayerDirtyFlags,
+  type BoardRenderKeySnapshot,
+} from './renderDirtyFlags.ts';
 import { TextureAtlasCache, type TextureAtlasCacheStats } from './TextureAtlasCache.ts';
 
 const SKY_COLOR_PARCHMENT = 0xdceef8;
@@ -85,6 +91,10 @@ export class BoardRenderer {
   private lastTrackedActivePlayerId: PlayerId | null = null;
   private destroyed = false;
   private renderScheduled = false;
+  private lastRenderSnapshot: BoardRenderKeySnapshot | null = null;
+  private textureCacheVersion = 0;
+  private cachedNodeLookupMapId: string | null = null;
+  private cachedNodeLookup = new Map<NodeId, MapNode>();
 
   private readonly onReducedMotionChange = (ev: MediaQueryListEvent): void => {
     this.reducedMotion = ev.matches;
@@ -144,13 +154,14 @@ export class BoardRenderer {
 
   async mount(container: HTMLElement): Promise<void> {
     const initialTheme = useUiStore.getState().boardTheme;
+    const platform = detectPlatformConfig();
     const app = new Application();
     await app.init({
       resizeTo: container,
       preference: 'webgpu',
       antialias: true,
       background: initialTheme === 'astral' ? SKY_COLOR_ASTRAL : SKY_COLOR_PARCHMENT,
-      resolution: Math.min(window.devicePixelRatio || 1, 2),
+      resolution: platform.dprCap,
       autoDensity: true,
     });
 
@@ -216,6 +227,7 @@ export class BoardRenderer {
     this.fitAll(false);
     void this.textureCache.preloadBoardEssentials().then(() => {
       if (!this.destroyed) {
+        this.textureCacheVersion += 1;
         this.scheduleRender();
       }
     });
@@ -304,7 +316,7 @@ export class BoardRenderer {
     this.unsubscribeBusBurst = runtimeBus.on('vfx:burst', ({ nodeId, colorHex, count }) => {
       const node = useGameStore.getState().config.map.nodes.find((n) => n.id === nodeId);
       if (node) {
-        const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+        const { isMobile } = detectPlatformConfig();
         const effectiveReduced =
           useUiStore.getState().reducedMotionOverride ?? this.reducedMotion;
         this.vfxLayer.spawnBurst(node.x, node.y, colorHex, count, isMobile, effectiveReduced);
@@ -323,6 +335,7 @@ export class BoardRenderer {
     );
     this.unsubscribeBusReset = runtimeBus.on('board:reset', () => {
       this.autoFollowPaused = true;
+      this.lastRenderSnapshot = null;
       this.tokenLayer.reset();
       this.vfxLayer.clearActiveEffects();
       this.fitAll(false);
@@ -405,7 +418,11 @@ export class BoardRenderer {
   }
 
   dispose(): void {
+    if (this.destroyed) {
+      return;
+    }
     this.destroyed = true;
+    this.lastRenderSnapshot = null;
     if (activeRendererInstance === this) {
       activeRendererInstance = null;
     }
@@ -430,8 +447,24 @@ export class BoardRenderer {
     this.unsubscribeBusReset = null;
     this.camera?.dispose();
     this.camera = null;
+
     if (this.app) {
       this.app.ticker.remove(this.onTickerUpdate);
+      this.app.stage.removeChildren();
+    }
+    this.world.removeChildren();
+
+    // 显式释放全部 7 个图层（含 SkyCloudLayer 4 张自定义 Canvas GPU 纹理与 VfxLayer 粒子纹理）
+    this.skyCloudLayer.dispose();
+    this.islandTerrainLayer.dispose();
+    this.topologyOverlayLayer.dispose();
+    this.nodeTileLayer.dispose();
+    this.fogSecretLayer.dispose();
+    this.tokenLayer.dispose();
+    this.vfxLayer.dispose();
+    this.world.destroy({ children: false, texture: false, textureSource: false });
+
+    if (this.app) {
       this.app.destroy(true, { children: true, texture: false, textureSource: false });
       this.app = null;
     }
@@ -502,6 +535,19 @@ export class BoardRenderer {
     });
   };
 
+  private getNodeLookup(mapId: string, nodes: readonly MapNode[]): ReadonlyMap<NodeId, MapNode> {
+    if (this.cachedNodeLookupMapId !== mapId) {
+      const nextLookup = new Map<NodeId, MapNode>();
+      for (let i = 0; i < nodes.length; i += 1) {
+        const n = nodes[i]!;
+        nextLookup.set(n.id, n);
+      }
+      this.cachedNodeLookup = nextLookup;
+      this.cachedNodeLookupMapId = mapId;
+    }
+    return this.cachedNodeLookup;
+  }
+
   private renderFromState(
     state: GameState,
     selectedNodeId: NodeId | null,
@@ -511,51 +557,78 @@ export class BoardRenderer {
     theme: BoardTheme,
     debtDisposalOverlay: DebtDisposalOverlayState | null = null,
   ): void {
-    const config = useGameStore.getState().config;
+    const store = useGameStore.getState();
+    const config = store.config;
     const map = config.map;
-    const nodeLookup = new Map<NodeId, MapNode>();
-    for (const n of map.nodes) {
-      nodeLookup.set(n.id, n);
-    }
+    const nodeLookup = this.getNodeLookup(map.id, map.nodes);
 
-    const junctionMap = useGameStore.getState().isPlaybackBusy
+    const junctionMap = store.isPlaybackBusy
       ? null
       : buildJunctionHighlightMap(state);
 
-    this.skyCloudLayer.setTheme(theme);
-    this.skyCloudLayer.setWeather(state.weather);
-    this.islandTerrainLayer.render(map, theme);
-    this.topologyOverlayLayer.render(
+    const nextSnapshot = buildBoardRenderKeySnapshot(
       map,
-      nodeLookup,
-      state,
-      this.handleBridgeTap,
-      () => this.camera?.wasDragGesture() ?? false,
-      theme,
-    );
-    this.nodeTileLayer.render(
-      config,
       state,
       selectedNodeId,
       targetingState,
-      this.textureCache,
-      {
-        onNodeTap: this.handleNodeTap,
-        wasDragGesture: () => this.camera?.wasDragGesture() ?? false,
-      },
-      theme,
-      debtDisposalOverlay,
-    );
-    this.fogSecretLayer.render(map, state, this.textureCache, theme);
-    this.tokenLayer.render(nodeLookup, state, visualTokenOverrides, this.textureCache);
-    this.vfxLayer.renderHighlights(
-      map,
-      nodeLookup,
-      targetingState,
+      visualTokenOverrides,
       junctionMap,
       hoveredJunctionOptionIndex,
-      state,
+      theme,
       debtDisposalOverlay,
+      this.textureCacheVersion,
     );
+    const dirty = computeBoardLayerDirtyFlags(this.lastRenderSnapshot, nextSnapshot);
+    this.lastRenderSnapshot = nextSnapshot;
+
+    if (dirty.sky) {
+      this.skyCloudLayer.setTheme(theme);
+      this.skyCloudLayer.setWeather(state.weather);
+    }
+    if (dirty.island) {
+      this.islandTerrainLayer.render(map, theme);
+    }
+    if (dirty.topology) {
+      this.topologyOverlayLayer.render(
+        map,
+        nodeLookup,
+        state,
+        this.handleBridgeTap,
+        () => this.camera?.wasDragGesture() ?? false,
+        theme,
+      );
+    }
+    if (dirty.nodes) {
+      this.nodeTileLayer.render(
+        config,
+        state,
+        selectedNodeId,
+        targetingState,
+        this.textureCache,
+        {
+          onNodeTap: this.handleNodeTap,
+          wasDragGesture: () => this.camera?.wasDragGesture() ?? false,
+        },
+        theme,
+        debtDisposalOverlay,
+      );
+    }
+    if (dirty.fog) {
+      this.fogSecretLayer.render(map, state, this.textureCache, theme);
+    }
+    if (dirty.tokens) {
+      this.tokenLayer.render(nodeLookup, state, visualTokenOverrides, this.textureCache);
+    }
+    if (dirty.highlights) {
+      this.vfxLayer.renderHighlights(
+        map,
+        nodeLookup,
+        targetingState,
+        junctionMap,
+        hoveredJunctionOptionIndex,
+        state,
+        debtDisposalOverlay,
+      );
+    }
   }
 }

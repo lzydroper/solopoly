@@ -15,6 +15,8 @@ interface TokenAnimState {
   readonly pulseRing: Graphics;
   readonly bodyContainer: Container;
   isActive: boolean;
+  lastRenderedActive: boolean;
+  lastRenderedHasCrest: boolean;
   x: number;
   y: number;
   startX: number;
@@ -77,8 +79,13 @@ export class TokenLayer {
         const isActive = playerId === state.activePlayerId && state.phase !== 'GAME_OVER';
         const tokenRadius = isActive ? 13.5 : 10.5;
 
+        const tex = textureCache.get(getPlayerCrestIconId(playerId));
+        const hasCrest = tex !== Texture.EMPTY;
+
         let anim = this.animMap.get(playerId);
+        let isNew = false;
         if (!anim) {
+          isNew = true;
           const nodeContainer = new Container();
           const pulseRing = new Graphics();
           const bodyContainer = new Container();
@@ -90,6 +97,8 @@ export class TokenLayer {
             pulseRing,
             bodyContainer,
             isActive,
+            lastRenderedActive: !isActive,
+            lastRenderedHasCrest: !hasCrest,
             x: tx,
             y: ty,
             startX: tx,
@@ -109,54 +118,71 @@ export class TokenLayer {
         }
         anim.isActive = isActive;
 
-        // 重绘脚底扩散呼吸光环（当前行动棋子专属）
-        anim.pulseRing.clear();
-        if (isActive) {
-          anim.pulseRing.circle(0, 0, tokenRadius + 4.5);
-          anim.pulseRing.stroke({ color: GOLD_PRIMARY, width: 2.6, alpha: 0.9 });
-          anim.pulseRing.circle(0, 0, tokenRadius + 1.5);
-          anim.pulseRing.fill({ color: GOLD_PRIMARY, alpha: 0.16 });
-          anim.pulseRing.visible = true;
-          // 行动棋子置于同层最上方，避免被其他棋子遮住
-          this.container.setChildIndex(anim.nodeContainer, this.container.children.length - 1);
-        } else {
-          anim.pulseRing.visible = false;
-          anim.bodyContainer.position.set(0, 0);
-          anim.bodyContainer.scale.set(1);
-        }
+        // 仅在首次创建、激活态变更或纹章纹理就绪态变更时重建棋子视觉子容器
+        const needsVisualRebuild =
+          isNew ||
+          anim.lastRenderedActive !== isActive ||
+          anim.lastRenderedHasCrest !== hasCrest;
 
-        // 重绘棋子视觉（保留 nodeContainer 的平滑位置状态）
-        const removed = anim.bodyContainer.removeChildren();
-        for (const child of removed) {
-          child.destroy({ children: true, texture: false, textureSource: false });
-        }
+        if (needsVisualRebuild) {
+          anim.lastRenderedActive = isActive;
+          anim.lastRenderedHasCrest = hasCrest;
 
-        const tokenGfx = new Graphics();
-        tokenGfx.ellipse(0, tokenRadius - 1, tokenRadius * 0.9, tokenRadius * 0.42);
-        tokenGfx.fill({ color: INK_PRIMARY, alpha: 0.28 });
+          anim.pulseRing.clear();
+          if (isActive) {
+            anim.pulseRing.circle(0, 0, tokenRadius + 4.5);
+            anim.pulseRing.stroke({ color: GOLD_PRIMARY, width: 2.6, alpha: 0.9 });
+            anim.pulseRing.circle(0, 0, tokenRadius + 1.5);
+            anim.pulseRing.fill({ color: GOLD_PRIMARY, alpha: 0.16 });
+            anim.pulseRing.visible = true;
+          } else {
+            anim.pulseRing.visible = false;
+            anim.bodyContainer.position.set(0, 0);
+            anim.bodyContainer.scale.set(1);
+          }
 
-        if (isActive) {
-          tokenGfx.circle(0, 0, tokenRadius + 3.2);
-          tokenGfx.stroke({ color: GOLD_PRIMARY, width: 2, alpha: 0.88 });
-        }
+          const removed = anim.bodyContainer.removeChildren();
+          for (const child of removed) {
+            child.destroy({ children: true, texture: false, textureSource: false });
+          }
 
-        tokenGfx.circle(0, 0, tokenRadius);
-        tokenGfx.fill({ color: getPlayerColorHex(playerId) });
-        tokenGfx.stroke({
-          color: isActive ? GOLD_PRIMARY : SURFACE_CLOUD,
-          width: isActive ? 2.8 : 2,
-        });
-        anim.bodyContainer.addChild(tokenGfx);
+          const tokenGfx = new Graphics();
+          tokenGfx.ellipse(0, tokenRadius - 1, tokenRadius * 0.9, tokenRadius * 0.42);
+          tokenGfx.fill({ color: INK_PRIMARY, alpha: 0.28 });
 
-        const tex = textureCache.get(getPlayerCrestIconId(playerId));
-        if (tex !== Texture.EMPTY) {
-          const crest = new Sprite(tex);
-          crest.anchor.set(0.5);
-          crest.width = tokenRadius * 1.55;
-          crest.height = tokenRadius * 1.55;
-          anim.bodyContainer.addChild(crest);
+          if (isActive) {
+            tokenGfx.circle(0, 0, tokenRadius + 3.2);
+            tokenGfx.stroke({ color: GOLD_PRIMARY, width: 2, alpha: 0.88 });
+          }
+
+          tokenGfx.circle(0, 0, tokenRadius);
+          tokenGfx.fill({ color: getPlayerColorHex(playerId) });
+          tokenGfx.stroke({
+            color: isActive ? GOLD_PRIMARY : SURFACE_CLOUD,
+            width: isActive ? 2.8 : 2,
+          });
+          anim.bodyContainer.addChild(tokenGfx);
+
+          if (hasCrest) {
+            const crest = new Sprite(tex);
+            crest.anchor.set(0.5);
+            crest.width = tokenRadius * 1.55;
+            crest.height = tokenRadius * 1.55;
+            anim.bodyContainer.addChild(crest);
+          }
         }
       });
+    }
+
+    // 全部棋子挂载完成后再将当前行动棋子置顶，保证首次渲染也不会被后续创建的棋子遮挡
+    if (state.phase !== 'GAME_OVER' && this.container.children.length > 1) {
+      const activeAnim = this.animMap.get(state.activePlayerId);
+      if (activeAnim) {
+        const topIdx = this.container.children.length - 1;
+        if (this.container.getChildIndex(activeAnim.nodeContainer) !== topIdx) {
+          this.container.setChildIndex(activeAnim.nodeContainer, topIdx);
+        }
+      }
     }
   }
 

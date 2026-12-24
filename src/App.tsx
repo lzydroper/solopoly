@@ -5,7 +5,10 @@ import { runtimeBus } from './runtime/eventBus.ts';
 import { useUiStore } from './state/uiStore.ts';
 import { gamePersistence } from './storage/persistence.ts';
 import { LobbyView } from './ui/lobby/LobbyView.tsx';
-import { PlayableBoardView } from './ui/PlayableBoardView.tsx';
+
+const PlayableBoardView = lazy(() =>
+  import('./ui/PlayableBoardView.tsx').then((m) => ({ default: m.PlayableBoardView })),
+);
 
 const DevDebugDrawer = import.meta.env.DEV
   ? lazy(() => import('./ui/debug/DebugDrawer.tsx'))
@@ -138,7 +141,27 @@ export function App() {
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      {activeScreen === 'lobby' ? <LobbyView /> : <PlayableBoardView />}
+      {activeScreen === 'lobby' ? (
+        <LobbyView />
+      ) : (
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-sky px-6 text-center text-ink-primary"
+            >
+              <div className="h-9 w-9 animate-spin rounded-full border-2 border-border-bronze border-t-primary" />
+              <div className="text-title text-ink-primary">正在展开浮空群岛海图…</div>
+              <div className="text-caption text-ink-secondary">
+                正在初始化本地矢量地图与渲染管线
+              </div>
+            </div>
+          }
+        >
+          <PlayableBoardView />
+        </Suspense>
+      )}
 
       {/* 大厅态全局轻提示（局内态由 PlayableBoardView 顶部中央统一消息槽承接，绝不互相遮挡） */}
       {activeScreen === 'lobby' && activeToast && (

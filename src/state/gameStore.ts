@@ -45,7 +45,7 @@ const DEFAULT_OPTIONS: GameOptions = {
   ruleProfile: 'solo',
   pressureMode: 'standard',
   victoryMode: 'dual',
-  cashGoal: 15000,
+  cashGoal: DEFAULT_BALANCE_CONFIG.defaultCashGoal,
 };
 
 const AI_COMMAND_BREATHER_MS = 120;
@@ -386,15 +386,9 @@ function cancelAllRuntimeWork(): void {
   }
 }
 
-function resolveInitialGameState(): GameState {
-  const loaded = gamePersistence.loadActiveRun();
-  if (loaded.ok && loaded.value !== null) {
-    return loaded.value.state;
-  }
-  return createInitialGameState(DEFAULT_OPTIONS, DEFAULT_GAME_CONFIG);
-}
-
-const initialGameState = resolveInitialGameState();
+// 冷启动惰性水合（DF1）：模块加载期禁止执行全量 Zod active-run 校验，
+// 大厅通过 readActiveRunSummary() 零全量校验展示续玩卡，点击「继续上次战局」时再 hydrateSavedRun()。
+const initialGameState = createInitialGameState(DEFAULT_OPTIONS, DEFAULT_GAME_CONFIG);
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   const flushOnUnload = (): void => {
@@ -700,7 +694,7 @@ export const useGameStore = create<GameStoreState>()(
           } else if (ev.type === 'toll:paid') {
             const payerCash = Math.max(1, prevState.players[ev.payerId]?.cash ?? 1);
             const payerIsHuman = nextState.players[ev.payerId]?.isHuman === true;
-            if (ev.amount >= payerCash * 0.3) {
+            if (ev.amount >= payerCash * current.config.balance.dangerTollCashRatio) {
               runtimeBus.emit('audio:playSfx', { sfxId: 'danger_gong' });
               if (payerIsHuman) {
                 runtimeBus.emit('vfx:dangerFlash', { active: true });

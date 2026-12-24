@@ -1,5 +1,5 @@
 # generated: 2026-12-19
-# last_updated: 2026-12-23
+# last_updated: 2026-12-24
 # project: DaFuWen
 # project_key: NOKEY
 # tracking_system: file-system
@@ -37,7 +37,7 @@
 # - Readiness note (2026-12-19): Consider splitting 2-2/2-3 during story creation and scaffolding lightweight DEV drawer early in E1/E2
 
 generated: 2026-12-19
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 project: DaFuWen
 project_key: NOKEY
 tracking_system: file-system
@@ -82,7 +82,7 @@ development_status:
   # Epic 5: 百局无头平衡定标、全端性能达标与 Cloudflare Pages 正式上线
   epic-5: in-progress
   5-1-dev-drawer-headless-sim-balance-calibration: done  # DEV 调试抽屉、pnpm sim 无头百局平衡模拟与 N-1 ~ N-6 数值定标
-  5-2-zero-cdn-bundle-perf-budget-audit: backlog  # 零外部 CDN 离线打包、帧率/内存/体积硬预算达标与架构红线审计
+  5-2-zero-cdn-bundle-perf-budget-audit: done  # 零外部 CDN 离线打包、帧率/内存/体积硬预算达标与架构红线审计
   5-3-cross-device-qa-cloudflare-pages-launch: backlog  # 双端全回归验收与 Cloudflare Pages 正式部署上线
   epic-5-retrospective: optional
 
