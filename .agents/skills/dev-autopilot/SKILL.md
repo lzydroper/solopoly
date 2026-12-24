@@ -11,19 +11,27 @@ description: >-
   zero-CDN Mission Control dashboard with graceful pause.
 ---
 
-# Dev Autopilot (V2.0 — Universal Delivery Engine)
+# Dev Autopilot (V2.1 — Universal Delivery Engine)
 
 You are the **Human-Facing Orchestrator** wrapping [`scripts/autopilot.py`](./scripts/autopilot.py).
 
-## V2.0 Capabilities
+## V2.1 Capabilities
 
-1. **Zero-Token Direct Gemini CLI Bridge (`offload_transport: "direct"`)**:
-   - Python directly invokes `ask-gemini-mcp` (auto-inheriting `env` like `ASK_GEMINI_TASKS_DIR`
-     and `GEMINI_HUB_URL` from `~/.gemini/config/plugins/ask-gemini/mcp_config.json`)
-     for Spec, Dev, Verify-Fix, and Review-Fix loops—consuming **0 Antigravity tokens**
-     for coding and test iteration!
-   - An async lock serializes parallel lanes safely on the single local `Gemini.exe` window.
-   - Graceful fallback to Antigravity native agents in `offload_mode: "auto"` when offline.
+1. **Concurrency-Safe Zero-Token Direct Gemini Bridge (`offload_transport: "direct"`)**:
+   - Python directly invokes local `node .../hub/ask-gemini-mcp.mjs` (auto-inherited
+     from `~/.gemini/config/plugins/ask-gemini/mcp_config.json`, zero `npx` cold-start),
+     consuming **0 Antigravity tokens** for Spec, Dev, Verify-Fix, and Review-Fix loops.
+   - **Hard Concurrency Invariant**: NEVER sends a continuation or `--new-chat`
+     while `ui.generating == true` or Hub `activeLocks` is held—completely preventing
+     two-chat concurrent write races.
+   - **Fine-Grained Status-Aware Polling**: `--timeout 150` + `--wait 45` polling
+     that waits patiently while `ui.generating == true`, yet detects silent stalls
+     within ~55s.
+   - **Two-Tier Relay (`same_chat_continuations=2`, `new_chat_relays=1`)**:
+     Tier 1 continues in the SAME chat (`new_chat=False`) on `STATUS: CONTINUE` or
+     partial diff progress; Tier 2 opens `--new-chat` ONLY after confirmed idle when
+     same-chat stalls or exhausts its cap, guarded by `git diff` SHA-256 fingerprints
+     and `last_chat_owner` tracking across parallel lanes.
    - **Invariant**: Independent Adversarial Reviewers ALWAYS run in fresh Antigravity
      contexts (`model="pro"` or `"inherit"`), never inside Gemini Desktop.
 2. **DAG Dependency Waves + Isolated `git worktree` Parallel Lanes (`parallel_lanes: true`)**:

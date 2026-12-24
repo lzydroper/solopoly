@@ -8,7 +8,12 @@ If omitted, `scripts/autopilot.py` auto-detects project layout, task source
 
 | Key (`Args` / `.autopilot.json`) | Default | Description |
 | :--- | :--- | :--- |
-| `offload_transport` / `offloadTransport` | `"direct"` | `"direct"` = Python invokes `ask-gemini-mcp` CLI directly (0 AGY tokens); `"mcp"` = delegate via Antigravity Dev agent MCP |
+| `offload_transport` / `offloadTransport` | `"direct"` | `"direct"` = Python invokes local `ask-gemini-mcp` CLI directly (0 AGY tokens); `"mcp"` = delegate via Antigravity Dev agent MCP |
+| `same_chat_continuations` / `sameChatContinuations` | `2` | Tier-1 same-chat `"continue"` turns (`new_chat=False`) on `STATUS: CONTINUE` or partial progress after confirmed idle |
+| `new_chat_relays` / `newChatRelays` | `1` | Tier-2 fresh `--new-chat` fallback relays ONLY after confirmed `ui.generating == false && activeLocks == {}` |
+| `gemini_timeout_sec` / `geminiTimeoutSec` | `150` | Initial `--timeout` wait for each direct `ask-gemini-mcp --ask` call |
+| `gemini_poll_wait_sec` / `geminiPollWaitSec` | `45` | Fine-grained `--wait` duration per status-aware receipt poll |
+| `gemini_max_polls` / `geminiMaxPolls` | `10` | Max status-aware polls while `ui.generating == true` (stops in ~55s if idle with no receipt) |
 | `parallel_lanes` / `parallelLanes` | `false` | Enable DAG wave scheduling + isolated `git worktree` parallel lanes + post-merge integration verify |
 | `max_parallel` / `maxParallel` | `2` | Max concurrent worktree lanes per wave (only items with disjoint `touch_paths` run together) |
 | `adaptive_routing` / `adaptiveRouting` | `true` | Auto-upgrade review to 3-lens parallel `strict_review` when diff exceeds file/line thresholds |
