@@ -85,6 +85,11 @@ export class LocalSessionTransport implements GameSessionTransport {
 export {
   WebSocketSessionTransport,
   buildSameOriginRoomWsUrl,
+  DEFAULT_MAX_RECONNECT_ATTEMPTS,
+  DEFAULT_RECONNECT_BASE_DELAY_MS,
+  DEFAULT_RECONNECT_MAX_DELAY_MS,
+  type RoomEmoteBroadcastPayload,
+  type RoomTimerSyncMeta,
   type WebSocketConnectionStatus,
   type WebSocketLike,
   type WebSocketTransportHandlers,

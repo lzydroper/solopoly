@@ -25,6 +25,7 @@ import {
 } from '../runtime/battleTicker.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { EventPlaybackController } from '../runtime/playbackController.ts';
+import { clearRemoteSession, saveRemoteSession } from '../runtime/remoteSessionStorage.ts';
 import {
   LocalSessionTransport,
   WebSocketSessionTransport,
@@ -32,10 +33,16 @@ import {
   type WebSocketConnectionStatus,
   type WebSocketLike,
 } from '../runtime/transport.ts';
-import type {
-  RoomConfig,
-  RoomJoinResult,
-  RoomLobbySnapshot,
+import {
+  DEFAULT_MAX_RECONNECT_ATTEMPTS,
+  type RoomTimerSyncMeta,
+} from '../runtime/webSocketTransport.ts';
+import {
+  DEFAULT_TURN_DURATION_SEC,
+  type RoomConfig,
+  type RoomEmoteId,
+  type RoomJoinResult,
+  type RoomLobbySnapshot,
 } from '../runtime/roomProtocol.ts';
 import { extractCompendiumProgress, recordRunConclusion } from '../storage/compendium.ts';
 import { gamePersistence } from '../storage/persistence.ts';
@@ -83,6 +90,16 @@ export interface RunEndSummary {
   readonly humanCash: number;
   readonly sessionNewUnlocks: number;
   readonly runOrigin?: 'local' | 'remote';
+  readonly winnerForfeitedDuringPrompt?: boolean;
+}
+
+export interface RemoteEmoteNotice {
+  readonly id: string;
+  readonly seatId: string;
+  readonly playerId: PlayerId;
+  readonly displayName: string;
+  readonly emoteId: RoomEmoteId;
+  readonly receivedAtMs: number;
 }
 
 export interface RemoteRoomSessionState {
@@ -94,6 +111,13 @@ export interface RemoteRoomSessionState {
   readonly stateVersion: number;
   readonly connectionStatus: WebSocketConnectionStatus;
   readonly lastRoomError: string | null;
+  readonly turnDeadlineMs: number | null;
+  readonly turnDurationSec: number;
+  readonly timerOwnerId: PlayerId | null;
+  readonly serverOffsetMs: number;
+  readonly reconnectAttempt: number;
+  readonly maxReconnectAttempts: number;
+  readonly activeEmote: RemoteEmoteNotice | null;
 }
 
 function resolveLocalPlayer(state: GameState, localPlayerId: PlayerId) {
@@ -139,8 +163,11 @@ export function resolveRunEndFromTransition(
   }
 
   if (enteredGameOver) {
-    const winnerId = promptWin?.winnerId ?? victoryEvent?.winnerId ?? null;
-    const winReason = promptWin?.reason ?? victoryEvent?.reason ?? null;
+    const promptWinnerForfeited =
+      promptWin !== null && nextState.players[promptWin.winnerId]?.bankrupt === true;
+    const fallbackPromptWinner = promptWinnerForfeited ? null : promptWin;
+    const winnerId = victoryEvent?.winnerId ?? fallbackPromptWinner?.winnerId ?? null;
+    const winReason = victoryEvent?.reason ?? fallbackPromptWinner?.reason ?? null;
     if (winnerId !== null) {
       const winnerName =
         nextState.players[winnerId]?.name ??
@@ -154,6 +181,9 @@ export function resolveRunEndFromTransition(
           turn: nextState.turn,
           humanCash: human?.cash ?? 0,
           sessionNewUnlocks,
+          ...(promptWinnerForfeited && promptWin.winnerId !== humanId
+            ? { winnerForfeitedDuringPrompt: true }
+            : {}),
         };
       }
       return {
@@ -348,6 +378,10 @@ export interface GameStoreState {
   ) => void;
   readonly updateRemoteRoomConfig: (config: RoomConfig) => Result<void, GameError>;
   readonly startRemoteRoomGame: () => Result<void, GameError>;
+  readonly reconnectRemoteRoomNow: () => void;
+  readonly resumeRemoteManualControl: () => Result<void, GameError>;
+  readonly sendRemoteEmote: (emoteId: RoomEmoteId) => Result<void, GameError>;
+  readonly clearActiveRemoteEmote: () => void;
   readonly disconnectRemoteRoom: () => void;
   readonly setDevForcedDice?: (value: number | null) => void;
   readonly applyDevGameState?: (nextState: GameState) => void;
@@ -547,6 +581,8 @@ export const useGameStore = create<GameStoreState>()(
       opts: {
         readonly persistLocal: boolean;
         readonly stateVersion?: number;
+        readonly serverTimeMs?: number;
+        readonly timerMeta?: RoomTimerSyncMeta;
         readonly actorCommand?: { readonly actorId: PlayerId; readonly clientSeq: number };
       },
     ): void => {
@@ -643,6 +679,18 @@ export const useGameStore = create<GameStoreState>()(
                   ...s.remoteRoom,
                   stateVersion: opts.stateVersion,
                   lastRoomError: null,
+                  ...(opts.serverTimeMs !== undefined
+                    ? { serverOffsetMs: opts.serverTimeMs - Date.now() }
+                    : {}),
+                  ...(opts.timerMeta?.turnDeadlineMs !== undefined
+                    ? { turnDeadlineMs: opts.timerMeta.turnDeadlineMs }
+                    : {}),
+                  ...(opts.timerMeta?.timerOwnerId !== undefined
+                    ? { timerOwnerId: opts.timerMeta.timerOwnerId }
+                    : {}),
+                  ...(opts.timerMeta?.turnDurationSec !== undefined
+                    ? { turnDurationSec: opts.timerMeta.turnDurationSec }
+                    : {}),
                 },
               }
             : {}),
@@ -655,6 +703,8 @@ export const useGameStore = create<GameStoreState>()(
         } else {
           gamePersistence.scheduleActiveRunSave(nextState);
         }
+      } else if (nextState.phase === 'GAME_OVER' || nextRunEndSummary !== null) {
+        clearRemoteSession();
       }
 
       playbackController.enqueue(events, {
@@ -1077,6 +1127,15 @@ export const useGameStore = create<GameStoreState>()(
         cancelAllRuntimeWork();
         leaveAndDisposeRemoteTransport();
         runConclusionRecorded = false;
+        const localSeat = joinResult.snapshot.seats.find((s) => s.seatId === joinResult.seatId);
+        saveRemoteSession({
+          roomCode: joinResult.roomCode,
+          seatId: joinResult.seatId,
+          playerId: joinResult.playerId,
+          sessionToken: joinResult.sessionToken,
+          displayName: localSeat?.displayName ?? '领主',
+          savedAtMs: Date.now(),
+        });
         const initialRoomState: RemoteRoomSessionState = {
           roomCode: joinResult.roomCode,
           seatId: joinResult.seatId,
@@ -1086,6 +1145,16 @@ export const useGameStore = create<GameStoreState>()(
           stateVersion: joinResult.snapshot.stateVersion,
           connectionStatus: 'connecting',
           lastRoomError: null,
+          turnDeadlineMs: joinResult.snapshot.turnDeadlineMs ?? null,
+          turnDurationSec:
+            joinResult.snapshot.turnDurationSec ??
+            joinResult.snapshot.config.turnDurationSec ??
+            DEFAULT_TURN_DURATION_SEC,
+          timerOwnerId: joinResult.snapshot.timerOwnerId ?? null,
+          serverOffsetMs: joinResult.snapshot.serverTimeMs - Date.now(),
+          reconnectAttempt: 0,
+          maxReconnectAttempts: DEFAULT_MAX_RECONNECT_ATTEMPTS,
+          activeEmote: null,
         };
 
         const snapshotGame = joinResult.snapshot.gameState as GameState | null;
@@ -1096,6 +1165,14 @@ export const useGameStore = create<GameStoreState>()(
             snapshotGame.options.endlessMode ||
             localPlayer?.bankrupt === true;
         }
+
+        const initialHydratedEnd = snapshotGame
+          ? resolveRunEndFromHydratedState(snapshotGame, joinResult.playerId)
+          : null;
+        const initialRemoteEnd =
+          initialHydratedEnd !== null
+            ? { ...initialHydratedEnd, runOrigin: 'remote' as const }
+            : null;
 
         set({
           localPlayerId: joinResult.playerId,
@@ -1114,10 +1191,7 @@ export const useGameStore = create<GameStoreState>()(
             ? {
                 gameState: snapshotGame,
                 nextClientSeq: buildSeqsFromGameState(snapshotGame),
-                runEndSummary: resolveRunEndFromHydratedState(
-                  snapshotGame,
-                  joinResult.playerId,
-                ),
+                runEndSummary: initialRemoteEnd,
               }
             : {
                 runEndSummary: null,
@@ -1132,17 +1206,39 @@ export const useGameStore = create<GameStoreState>()(
           onConnectionStateChange: (status) => {
             set((s) =>
               s.remoteRoom && s.remoteRoom.roomCode === joinResult.roomCode
-                ? { remoteRoom: { ...s.remoteRoom, connectionStatus: status } }
+                ? {
+                    remoteRoom: {
+                      ...s.remoteRoom,
+                      connectionStatus: status,
+                      ...(status === 'open' ? { reconnectAttempt: 0, lastRoomError: null } : {}),
+                    },
+                  }
                 : s,
             );
           },
-          onRoomSnapshot: (snapshot) => {
+          onReconnectAttempt: (attempt, maxAttempts) => {
+            set((s) =>
+              s.remoteRoom && s.remoteRoom.roomCode === joinResult.roomCode
+                ? {
+                    remoteRoom: {
+                      ...s.remoteRoom,
+                      reconnectAttempt: attempt,
+                      maxReconnectAttempts: maxAttempts,
+                    },
+                  }
+                : s,
+            );
+          },
+          onRoomSnapshot: (snapshot, serverTimeMs) => {
             const cur = get();
             if (cur.transportMode !== 'remote' || cur.remoteRoom?.roomCode !== snapshot.roomCode) {
               return;
             }
             if (snapshot.stateVersion < cur.remoteRoom.stateVersion) {
               return;
+            }
+            if (snapshot.phase === 'CLOSED') {
+              clearRemoteSession();
             }
             const prevPhase = cur.remoteRoom.snapshot?.phase;
             const prevGameState = cur.remoteRoom.snapshot?.gameState ?? null;
@@ -1161,6 +1257,7 @@ export const useGameStore = create<GameStoreState>()(
               snapshot.phase === 'PLAYING' && snapGame === null && prevGameState !== null
                 ? { ...snapshot, gameState: prevGameState }
                 : snapshot;
+            const nextServerOffsetMs = serverTimeMs - Date.now();
             set((s) => ({
               remoteRoom: s.remoteRoom
                 ? {
@@ -1168,6 +1265,17 @@ export const useGameStore = create<GameStoreState>()(
                     snapshot: nextStoredSnapshot,
                     stateVersion: nextVersion,
                     lastRoomError: null,
+                    serverOffsetMs: nextServerOffsetMs,
+                    ...(snapshot.turnDeadlineMs !== undefined
+                      ? { turnDeadlineMs: snapshot.turnDeadlineMs }
+                      : {}),
+                    ...(snapshot.timerOwnerId !== undefined
+                      ? { timerOwnerId: snapshot.timerOwnerId }
+                      : {}),
+                    turnDurationSec:
+                      snapshot.turnDurationSec ??
+                      snapshot.config.turnDurationSec ??
+                      s.remoteRoom.turnDurationSec,
                   }
                 : null,
             }));
@@ -1178,6 +1286,12 @@ export const useGameStore = create<GameStoreState>()(
                 snapGame.phase === 'GAME_OVER' ||
                 snapGame.options.endlessMode ||
                 resolveLocalPlayer(snapGame, cur.localPlayerId)?.bankrupt === true;
+              const hydratedEnd = resolveRunEndFromHydratedState(snapGame, cur.localPlayerId);
+              const remoteEnd =
+                hydratedEnd !== null ? { ...hydratedEnd, runOrigin: 'remote' as const } : null;
+              if (snapGame.phase === 'GAME_OVER' || remoteEnd !== null) {
+                clearRemoteSession();
+              }
               set({
                 gameState: snapGame,
                 selectedNodeId: null,
@@ -1189,7 +1303,7 @@ export const useGameStore = create<GameStoreState>()(
                 tickerEntries: [],
                 battleLogs: [],
                 warnedAiIds: [],
-                runEndSummary: resolveRunEndFromHydratedState(snapGame, cur.localPlayerId),
+                runEndSummary: remoteEnd,
               });
               if (shouldEnterGame) {
                 runtimeBus.emit('board:reset', {});
@@ -1197,7 +1311,7 @@ export const useGameStore = create<GameStoreState>()(
               }
             }
           },
-          onGameSync: (state, stateVersion) => {
+          onGameSync: (state, stateVersion, serverTimeMs, meta) => {
             const cur = get();
             if (cur.transportMode !== 'remote' || !cur.remoteRoom) {
               return;
@@ -1219,18 +1333,35 @@ export const useGameStore = create<GameStoreState>()(
               state.phase === 'GAME_OVER' ||
               state.options.endlessMode ||
               resolveLocalPlayer(state, cur.localPlayerId)?.bankrupt === true;
+            const hydratedEnd = resolveRunEndFromHydratedState(state, cur.localPlayerId);
+            const remoteEnd =
+              hydratedEnd !== null ? { ...hydratedEnd, runOrigin: 'remote' as const } : null;
+            if (state.phase === 'GAME_OVER' || remoteEnd !== null) {
+              clearRemoteSession();
+            }
+            const nextServerOffsetMs = serverTimeMs - Date.now();
             set((s) => ({
               gameState: state,
               lastError: null,
               nextClientSeq: buildSeqsFromGameState(state),
               isPlaybackBusy: false,
               visualTokenOverrides: {},
-              runEndSummary: resolveRunEndFromHydratedState(state, cur.localPlayerId),
+              runEndSummary: remoteEnd,
               remoteRoom: s.remoteRoom
                 ? {
                     ...s.remoteRoom,
                     stateVersion,
                     lastRoomError: null,
+                    serverOffsetMs: nextServerOffsetMs,
+                    ...(meta?.turnDeadlineMs !== undefined
+                      ? { turnDeadlineMs: meta.turnDeadlineMs }
+                      : {}),
+                    ...(meta?.timerOwnerId !== undefined
+                      ? { timerOwnerId: meta.timerOwnerId }
+                      : {}),
+                    ...(meta?.turnDurationSec !== undefined
+                      ? { turnDurationSec: meta.turnDurationSec }
+                      : {}),
                     snapshot: s.remoteRoom.snapshot
                       ? { ...s.remoteRoom.snapshot, phase: 'PLAYING', gameState: state as never }
                       : null,
@@ -1242,7 +1373,7 @@ export const useGameStore = create<GameStoreState>()(
               useUiStore.getState().enterGame();
             }
           },
-          onGameEvents: (actorId, clientSeq, events, nextState, stateVersion) => {
+          onGameEvents: (actorId, clientSeq, events, nextState, stateVersion, serverTimeMs, meta) => {
             const cur = get();
             if (cur.transportMode !== 'remote' || !cur.remoteRoom) {
               return;
@@ -1261,7 +1392,29 @@ export const useGameStore = create<GameStoreState>()(
             applyStateTransition(cur.gameState, nextState, events, {
               persistLocal: false,
               stateVersion,
+              serverTimeMs,
+              timerMeta: meta,
             });
+          },
+          onEmoteBroadcast: (payload) => {
+            set((s) =>
+              s.remoteRoom && s.remoteRoom.roomCode === joinResult.roomCode
+                ? {
+                    remoteRoom: {
+                      ...s.remoteRoom,
+                      serverOffsetMs: payload.serverTimeMs - Date.now(),
+                      activeEmote: {
+                        id: `${payload.seatId}:${payload.emoteId}:${payload.serverTimeMs}`,
+                        seatId: payload.seatId,
+                        playerId: payload.playerId,
+                        displayName: payload.displayName,
+                        emoteId: payload.emoteId,
+                        receivedAtMs: Date.now(),
+                      },
+                    },
+                  }
+                : s,
+            );
           },
           onCommandRejected: (error, clientSeq) => {
             const cur = get();
@@ -1292,6 +1445,18 @@ export const useGameStore = create<GameStoreState>()(
             });
           },
           onRoomError: (code, message) => {
+            if (code === 'EMOTE_COOLDOWN') {
+              runtimeBus.emit('ui:showToast', { message, tone: 'info' });
+              return;
+            }
+            if (
+              code === 'ROOM_NOT_FOUND' ||
+              code === 'ROOM_EXPIRED' ||
+              code === 'UNAUTHORIZED' ||
+              code === 'ROOM_CLOSED'
+            ) {
+              clearRemoteSession();
+            }
             set((s) => {
               if (!s.remoteRoom) {
                 return s;
@@ -1331,9 +1496,39 @@ export const useGameStore = create<GameStoreState>()(
         return remoteTransport.startRoomGame();
       },
 
+      reconnectRemoteRoomNow: () => {
+        if (!remoteTransport || get().transportMode !== 'remote') {
+          return;
+        }
+        remoteTransport.reconnectNow();
+      },
+
+      resumeRemoteManualControl: () => {
+        if (!remoteTransport || get().transportMode !== 'remote') {
+          return err({ code: 'INVALID_PHASE', messageKey: 'INVALID_PHASE' });
+        }
+        return remoteTransport.resumeManualControl();
+      },
+
+      sendRemoteEmote: (emoteId) => {
+        if (!remoteTransport || get().transportMode !== 'remote') {
+          return err({ code: 'INVALID_PHASE', messageKey: 'INVALID_PHASE' });
+        }
+        return remoteTransport.sendEmote(emoteId);
+      },
+
+      clearActiveRemoteEmote: () => {
+        set((s) =>
+          s.remoteRoom && s.remoteRoom.activeEmote !== null
+            ? { remoteRoom: { ...s.remoteRoom, activeEmote: null } }
+            : s,
+        );
+      },
+
       disconnectRemoteRoom: () => {
         cancelAllRuntimeWork();
         leaveAndDisposeRemoteTransport();
+        clearRemoteSession();
         set({
           localPlayerId: 'human',
           transportMode: 'local',
@@ -1429,6 +1624,7 @@ export const useGameStore = create<GameStoreState>()(
             remoteTransport.leaveRoom();
           }
           disposeRemoteTransport();
+          clearRemoteSession();
         }
         if (!isRemote && !runConclusionRecorded) {
           const updated = recordRunConclusion(readCurrentCompendium(), {

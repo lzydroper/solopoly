@@ -48,6 +48,8 @@ import { BattleAnnouncementBanner, BattleLogPopover } from './hud/BattleTickerBa
 import { CameraControlRail } from './hud/CameraControlRail.tsx';
 import { ONBOARDING_HINTS, resolveActiveOnboardingHint } from './hud/onboardingHints.ts';
 import { PlayerCrestIcon } from './hud/PlayerCrestIcon.tsx';
+import { RemoteEmoteControls, RemoteEmoteToast } from './hud/RemoteEmoteBar.tsx';
+import { RemoteTurnTimerBadge } from './hud/RemoteTurnTimerBadge.tsx';
 import { RivalGlancePopover } from './hud/RivalGlancePopover.tsx';
 import { SelectedNodeCard } from './hud/SelectedNodeCard.tsx';
 import { StampProgressPopover } from './hud/StampProgressPopover.tsx';
@@ -65,6 +67,8 @@ export function PlayableBoardView() {
   const transportMode = useGameStore((s) => s.transportMode);
   const remoteRoom = useGameStore((s) => s.remoteRoom);
   const disconnectRemoteRoom = useGameStore((s) => s.disconnectRemoteRoom);
+  const reconnectRemoteRoomNow = useGameStore((s) => s.reconnectRemoteRoomNow);
+  const resumeRemoteManualControl = useGameStore((s) => s.resumeRemoteManualControl);
   const lastError = useGameStore((s) => s.lastError);
   const battleLogs = useGameStore((s) => s.battleLogs);
   const isPlaybackBusy = useGameStore((s) => s.isPlaybackBusy);
@@ -114,6 +118,8 @@ export function PlayableBoardView() {
   const setOnboardingHintsDisabled = useUiStore((s) => s.setOnboardingHintsDisabled);
   const dismissOnboardingHint = useUiStore((s) => s.dismissOnboardingHint);
   const resetOnboardingHints = useUiStore((s) => s.resetOnboardingHints);
+  const hideRemoteEmotes = useUiStore((s) => s.hideRemoteEmotes);
+  const setHideRemoteEmotes = useUiStore((s) => s.setHideRemoteEmotes);
   const boardTheme = useUiStore((s) => s.boardTheme);
   const toggleBoardTheme = useUiStore((s) => s.toggleBoardTheme);
 
@@ -226,6 +232,13 @@ export function PlayableBoardView() {
     setCompendiumOpen(false);
     const storeNow = useGameStore.getState();
     if (storeNow.transportMode === 'remote' || storeNow.runEndSummary?.runOrigin === 'remote') {
+      if (typeof window !== 'undefined' && window.location?.search) {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('room')) {
+          url.searchParams.delete('room');
+          window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+        }
+      }
       disconnectRemoteRoom();
     } else if (storeNow.runEndSummary !== null || storeNow.gameState.phase === 'GAME_OVER') {
       gamePersistence.clearActiveRun();
@@ -238,24 +251,43 @@ export function PlayableBoardView() {
     returnToLobby();
   };
 
+  const localRemoteSeat =
+    transportMode === 'remote' && remoteRoom?.snapshot
+      ? remoteRoom.snapshot.seats.find((s) => s.playerId === localPlayerId) ?? null
+      : null;
+  const isLocalAutopilot =
+    transportMode === 'remote' && runEndSummary === null && localRemoteSeat?.autopilot === true;
+  const isRemoteReconnecting =
+    transportMode === 'remote' &&
+    runEndSummary === null &&
+    remoteRoom !== null &&
+    remoteRoom.connectionStatus === 'reconnecting';
+  const isRemoteDisconnected =
+    transportMode === 'remote' &&
+    runEndSummary === null &&
+    remoteRoom !== null &&
+    (remoteRoom.connectionStatus === 'closed' || remoteRoom.connectionStatus === 'error');
+
   const remoteAlertMessage =
     transportMode === 'remote' && runEndSummary === null && remoteRoom !== null
-      ? remoteRoom.lastRoomError ??
-        (remoteRoom.connectionStatus === 'error'
-          ? '联机房间连接异常，建议返回大厅重试'
-          : remoteRoom.connectionStatus === 'closed'
-            ? '与权威房间的连接已断开，请返回大厅'
-            : null)
+      ? isRemoteReconnecting
+        ? `网络波动，正在尝试原位重连（第 ${Math.max(1, remoteRoom.reconnectAttempt)}/${remoteRoom.maxReconnectAttempts} 次）…`
+        : remoteRoom.lastRoomError ??
+          (remoteRoom.connectionStatus === 'error'
+            ? '联机房间连接异常，可点击立即重试或返回大厅'
+            : remoteRoom.connectionStatus === 'closed'
+              ? '与权威房间的连接已断开，可尝试立即重连或返回大厅'
+              : null)
       : null;
 
   useEffect(() => {
-    if (remoteAlertMessage !== null) {
+    if (remoteAlertMessage !== null && !isRemoteReconnecting) {
       runtimeBus.emit('ui:showToast', {
         message: remoteAlertMessage,
         tone: 'danger',
       });
     }
-  }, [remoteAlertMessage]);
+  }, [remoteAlertMessage, isRemoteReconnecting]);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -1088,6 +1120,9 @@ export function PlayableBoardView() {
               </>
             )}
 
+            {/* 联机同步回合倒计时胶囊 */}
+            <RemoteTurnTimerBadge />
+
             {/* 回合与天象（定宽锚定，稳固不漂移） */}
             <span className="font-numeric-badge min-w-[26px] text-center text-[12px] text-ink-secondary">
               R{gameState.turn}
@@ -1134,6 +1169,16 @@ export function PlayableBoardView() {
               </span>
             </button>
 
+            {/* 联机预设快捷短语（零自由输入） */}
+            <RemoteEmoteControls
+              hidden={hideRemoteEmotes}
+              onBeforeOpen={() => {
+                collapsePendingIfExpanded();
+                setSettingsOpen(false);
+                setWeatherInfoOpen(false);
+              }}
+            />
+
             {/* 系统设置（含画布主题、BGM/SFX 与全局静音；静音时附极小提示红点） */}
             <button
               type="button"
@@ -1165,9 +1210,22 @@ export function PlayableBoardView() {
           {remoteAlertMessage && (
             <div
               role="alert"
-              className="pointer-events-auto z-30 inline-flex max-w-xl items-center gap-2 rounded-2xl border border-danger/80 bg-surface-parchment/96 py-1 pr-1.5 pl-3.5 text-caption text-danger shadow-(--shadow-hud)"
+              className={`pointer-events-auto z-30 inline-flex max-w-xl flex-wrap items-center gap-2 rounded-2xl border bg-surface-parchment/96 py-1 pr-1.5 pl-3.5 text-caption shadow-(--shadow-hud) ${
+                isRemoteReconnecting
+                  ? 'border-warning/80 text-warning'
+                  : 'border-danger/80 text-danger'
+              }`}
             >
               <span className="font-semibold">{remoteAlertMessage}</span>
+              {(isRemoteReconnecting || isRemoteDisconnected) && (
+                <button
+                  type="button"
+                  onClick={reconnectRemoteRoomNow}
+                  className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-xl border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary hover:bg-primary-hover"
+                >
+                  立即重连
+                </button>
+              )}
               {remoteRoom?.lastRoomError !== null && remoteRoom?.connectionStatus === 'open' && (
                 <button
                   type="button"
@@ -1186,6 +1244,27 @@ export function PlayableBoardView() {
               </button>
             </div>
           )}
+
+          {isLocalAutopilot && (
+            <div
+              role="status"
+              className="pointer-events-auto z-30 inline-flex max-w-xl items-center gap-2 rounded-2xl border border-warning/80 bg-warning-soft/95 py-1 pr-1.5 pl-3.5 text-caption text-warning shadow-(--shadow-hud)"
+            >
+              <AtlasIcon id="badge_cooldown" size={14} />
+              <span className="font-semibold">回合超时，当前已由 AI 托管</span>
+              <button
+                type="button"
+                onClick={() => {
+                  resumeRemoteManualControl();
+                }}
+                className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-xl border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary hover:bg-primary-hover"
+              >
+                恢复手动控制
+              </button>
+            </div>
+          )}
+
+          <RemoteEmoteToast hidden={hideRemoteEmotes} />
 
           {/* 操盘书黑市暴涨态轻量浮标 */}
           {gameState.marketSurgeTurnsRemaining > 0 && (
@@ -2521,6 +2600,24 @@ export function PlayableBoardView() {
                 </div>
               </div>
 
+              {transportMode === 'remote' && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-border-hairline bg-surface-cloud px-3 py-2">
+                  <div>
+                    <div className="text-label text-ink-primary">联机快捷短语</div>
+                    <div className="text-[11px] text-ink-secondary">
+                      隐藏后不再展示好友发送的预设桌游短语气泡
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHideRemoteEmotes(!hideRemoteEmotes)}
+                    className="atlas-focus-ring min-h-[44px] min-w-[44px] shrink-0 cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-3 text-caption text-ink-primary hover:bg-surface-parchment-alt"
+                  >
+                    {hideRemoteEmotes ? '已隐藏' : '已开启'}
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-3 gap-2 pt-1">
                 <AtlasButton
                   variant="secondary"
@@ -2533,11 +2630,15 @@ export function PlayableBoardView() {
                   variant="danger"
                   disabled={!canSurrender}
                   holdToConfirmMs={IRREVERSIBLE_HOLD_MS}
-                  holdHint="长按 0.8 秒确认主动认输并结算战绩"
+                  holdHint={
+                    transportMode === 'remote'
+                      ? '长按 0.8 秒确认主动认输并离开好友房间'
+                      : '长按 0.8 秒确认主动认输并结算战绩'
+                  }
                   className="min-h-[44px] w-full px-2 text-caption"
                   onClick={handleSurrender}
                 >
-                  主动认输
+                  {transportMode === 'remote' ? '认输退房' : '主动认输'}
                 </AtlasButton>
                 <AtlasButton
                   variant="danger"
@@ -2593,9 +2694,13 @@ export function PlayableBoardView() {
               const subtitle = isVictoryPrompt
                 ? `胜者：${gameState.players[pending.winnerId]?.name ?? pending.winnerId}`
                 : resolvedEnd?.kind === 'SURRENDER'
-                  ? `于第 ${resolvedEnd.turn} 回合主动认输，本局图鉴与生涯纪录已保存。`
+                  ? resolvedEnd.runOrigin === 'remote'
+                    ? `于第 ${resolvedEnd.turn} 回合主动认输并离开好友房间，本局图鉴进度已同步。`
+                    : `于第 ${resolvedEnd.turn} 回合主动认输，本局图鉴与生涯纪录已保存。`
                   : resolvedEnd?.kind === 'CASH_GOAL_WIN' || resolvedEnd?.kind === 'ELIMINATION_WIN'
-                    ? `胜者：${resolvedEnd.winnerName ?? human?.name ?? '领主'} · 于第 ${resolvedEnd.turn} 回合圆满完赛，生涯战绩已铭刻。`
+                    ? resolvedEnd.winnerForfeitedDuringPrompt
+                      ? `原胜出方在结算阶段主动退出房间，你作为最后存活领主于第 ${resolvedEnd.turn} 回合获胜！`
+                      : `胜者：${resolvedEnd.winnerName ?? human?.name ?? '领主'} · 于第 ${resolvedEnd.turn} 回合圆满完赛，生涯战绩已铭刻。`
                     : resolvedEnd?.kind === 'AI_VICTORY'
                       ? `胜者：${resolvedEnd.winnerName ?? '对手'} · 于第 ${resolvedEnd.turn} 回合结束本局远征，本局图鉴与纪录已保存。`
                       : `于第 ${resolvedEnd?.turn ?? gameState.turn} 回合破产离场，本局图鉴与纪录已保存。`;

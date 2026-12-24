@@ -205,4 +205,87 @@ describe('WebSocketSessionTransport', () => {
     expect(transport.getConnectionStatus()).toBe('closed');
     expect(isErr(transport.dispatch({ type: 'END_TURN', actorId: 'seat_1', clientSeq: 2 }))).toBe(true);
   });
+
+  it('performs exponential-backoff auto-reconnect, supports reconnectNow(), skips permanent closes, and sends manual resume/emotes', () => {
+    const sockets: MockWebSocket[] = [];
+    const scheduled: Array<{ fn: () => void; delayMs: number }> = [];
+    const attempts: Array<{ attempt: number; max: number; delayMs: number }> = [];
+    const statuses: string[] = [];
+    const emotes: string[] = [];
+
+    const transport = new WebSocketSessionTransport({
+      roomCode: 'HK9W2M',
+      playerId: 'seat_1',
+      sessionToken: 'tok_reconnect_1234',
+      wsUrl: 'wss://example.test/ws/rooms/HK9W2M',
+      createWebSocket: () => {
+        const s = new MockWebSocket();
+        sockets.push(s);
+        return s;
+      },
+      baseReconnectDelayMs: 500,
+      maxReconnectDelayMs: 8000,
+      maxReconnectAttempts: 3,
+      jitterRatio: 0,
+      scheduleTimeout: (fn, delayMs) => {
+        const entry = { fn, delayMs };
+        scheduled.push(entry);
+        return entry;
+      },
+      clearScheduledTimeout: () => {},
+      onConnectionStateChange: (status) => statuses.push(status),
+      onReconnectAttempt: (attempt, max, delayMs) => attempts.push({ attempt, max, delayMs }),
+      onEmoteBroadcast: (payload) => emotes.push(`${payload.playerId}:${payload.emoteId}`),
+    });
+
+    transport.connect();
+    expect(sockets).toHaveLength(1);
+    sockets[0]!.open();
+
+    // Send manual resume & emote while connected
+    expect(isOk(transport.resumeManualControl())).toBe(true);
+    expect(isOk(transport.sendEmote('hurry_up'))).toBe(true);
+    expect(sockets[0]!.sent.some((raw) => raw.includes('"ROOM_RESUME_MANUAL"'))).toBe(true);
+    expect(sockets[0]!.sent.some((raw) => raw.includes('"ROOM_EMOTE"'))).toBe(true);
+
+    sockets[0]!.emitServerMessage({
+      type: 'ROOM_EMOTE_BROADCAST',
+      seatId: 'seat_2',
+      playerId: 'seat_2',
+      displayName: '好友',
+      emoteId: 'nice_move',
+      serverTimeMs: 2000,
+    });
+    expect(emotes).toEqual(['seat_2:nice_move']);
+
+    // Unexpected transient disconnect triggers exponential backoff (500ms -> 1000ms)
+    sockets[0]!.close();
+    expect(transport.getConnectionStatus()).toBe('reconnecting');
+    expect(attempts).toEqual([{ attempt: 1, max: 3, delayMs: 500 }]);
+
+    // Run first scheduled reconnect -> fails again -> 1000ms backoff
+    scheduled.shift()!.fn();
+    expect(sockets).toHaveLength(2);
+    sockets[1]!.close();
+    expect(attempts[1]).toEqual({ attempt: 2, max: 3, delayMs: 1000 });
+
+    // Manual reconnectNow() opens immediately and resets attempts upon open
+    transport.reconnectNow();
+    expect(sockets).toHaveLength(3);
+    sockets[2]!.open();
+    expect(transport.getConnectionStatus()).toBe('open');
+    expect(transport.getReconnectAttempts()).toBe(0);
+
+    // Permanent close code (4001 unauthorized) does NOT schedule reconnect
+    const prevAttemptCount = attempts.length;
+    sockets[2]!.readyState = 3;
+    (sockets[2]! as unknown as { emit: (type: string, ev: unknown) => void }).emit('close', {
+      code: 4001,
+      reason: 'unauthorized',
+    });
+    expect(transport.getConnectionStatus()).toBe('closed');
+    expect(attempts.length).toBe(prevAttemptCount);
+
+    transport.dispose();
+  });
 });

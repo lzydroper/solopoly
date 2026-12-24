@@ -5,7 +5,7 @@ import { runtimeBus } from '../runtime/eventBus.ts';
 import type { BridgeId, ItemId, NodeId } from '../types/ids.ts';
 
 export type DrawerId = 'items' | 'market' | 'estates' | 'talents';
-export type PopoverId = 'stamps' | 'rivals' | 'ticker';
+export type PopoverId = 'stamps' | 'rivals' | 'ticker' | 'emote';
 export type BoardTheme = 'astral' | 'parchment';
 export type AppScreen = 'lobby' | 'game';
 
@@ -59,6 +59,7 @@ interface UiStoreState {
   readonly boardTheme: BoardTheme;
   readonly onboardingHintsDisabled: boolean;
   readonly dismissedHintIds: readonly string[];
+  readonly hideRemoteEmotes: boolean;
   readonly toastQueue: readonly RuntimeToastItem[];
   readonly enterGame: () => void;
   readonly returnToLobby: () => void;
@@ -82,6 +83,7 @@ interface UiStoreState {
   readonly dismissOnboardingHint: (hintId: string) => void;
   readonly setDismissedHintIds: (ids: readonly string[]) => void;
   readonly resetOnboardingHints: () => void;
+  readonly setHideRemoteEmotes: (hidden: boolean) => void;
   readonly pushToast: (toast: RuntimeToastItem) => void;
   readonly dismissToast: () => void;
   readonly clearTransientUi: () => void;
@@ -105,6 +107,7 @@ export const useUiStore = create<UiStoreState>()(
     boardTheme: 'astral',
     onboardingHintsDisabled: false,
     dismissedHintIds: [],
+    hideRemoteEmotes: false,
     toastQueue: [],
     enterGame: () =>
       set({
@@ -190,6 +193,7 @@ export const useUiStore = create<UiStoreState>()(
       ),
     setDismissedHintIds: (dismissedHintIds) => set({ dismissedHintIds }),
     resetOnboardingHints: () => set({ onboardingHintsDisabled: false, dismissedHintIds: [] }),
+    setHideRemoteEmotes: (hideRemoteEmotes) => set({ hideRemoteEmotes }),
     pushToast: (toast) =>
       set((state) => {
         const last = state.toastQueue[state.toastQueue.length - 1];

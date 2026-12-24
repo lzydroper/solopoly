@@ -85,6 +85,7 @@ export function App() {
       useUiStore.getState().setBoardTheme(s.boardTheme);
       useUiStore.getState().setOnboardingHintsDisabled(s.onboardingHintsDisabled);
       useUiStore.getState().setDismissedHintIds(s.dismissedHintIds);
+      useUiStore.getState().setHideRemoteEmotes(Boolean(s.hideRemoteEmotes));
       document.documentElement.dataset.theme = s.boardTheme;
     }
 
@@ -114,7 +115,7 @@ export function App() {
 
     const unsubUiPrefs = useUiStore.subscribe(
       (s) =>
-        `${String(s.reducedMotionOverride)}:${s.boardTheme}:${String(s.onboardingHintsDisabled)}:${s.dismissedHintIds.join(',')}`,
+        `${String(s.reducedMotionOverride)}:${s.boardTheme}:${String(s.onboardingHintsDisabled)}:${s.dismissedHintIds.join(',')}:${String(s.hideRemoteEmotes)}`,
       () => {
         const ui = useUiStore.getState();
         gamePersistence.saveSettings({
@@ -122,6 +123,7 @@ export function App() {
           boardTheme: ui.boardTheme,
           onboardingHintsDisabled: ui.onboardingHintsDisabled,
           dismissedHintIds: ui.dismissedHintIds,
+          hideRemoteEmotes: ui.hideRemoteEmotes,
         });
       },
     );

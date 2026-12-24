@@ -7,6 +7,7 @@ import {
   MIN_AI_OPPONENTS,
 } from '../../config/constants.ts';
 import { runtimeBus } from '../../runtime/eventBus.ts';
+import { loadRemoteSession } from '../../runtime/remoteSessionStorage.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import { gamePersistence } from '../../storage/persistence.ts';
@@ -69,7 +70,9 @@ export function LobbyView() {
     [],
   );
   const [playModeTab, setPlayModeTab] = useState<LobbyPlayModeTab>(() =>
-    initialInviteCode !== null || remoteRoom !== null ? 'friend_room' : 'solo',
+    initialInviteCode !== null || remoteRoom !== null || loadRemoteSession() !== null
+      ? 'friend_room'
+      : 'solo',
   );
   const [resumeState, setResumeState] = useState(() => resolveLobbyResumeCard(gamePersistence));
   const [draft, setDraft] = useState<LobbyDraftConfig>(DEFAULT_LOBBY_DRAFT);

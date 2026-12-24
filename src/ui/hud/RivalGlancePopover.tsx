@@ -19,6 +19,8 @@ interface RivalGlancePopoverProps {
 export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
   const gameState = useGameStore((s) => s.gameState);
   const localPlayerId = useGameStore((s) => s.localPlayerId);
+  const transportMode = useGameStore((s) => s.transportMode);
+  const remoteSeats = useGameStore((s) => s.remoteRoom?.snapshot?.seats ?? null);
   const config = useGameStore((s) => s.config);
   const closePopover = useUiStore((s) => s.closePopover);
 
@@ -116,6 +118,10 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
               const isActive = gameState.activePlayerId === player.id && !player.bankrupt;
               const isSelf = player.id === localPlayerId;
               const rank = index + 1;
+              const remoteSeat =
+                transportMode === 'remote' && player.isHuman && remoteSeats
+                  ? remoteSeats.find((s) => s.playerId === player.id) ?? null
+                  : null;
 
               return (
                 <button
@@ -167,6 +173,16 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
                           {isActive && (
                             <span className="shrink-0 whitespace-nowrap rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-ink-primary">
                               行动中
+                            </span>
+                          )}
+                          {remoteSeat && !player.bankrupt && remoteSeat.autopilot && (
+                            <span className="shrink-0 whitespace-nowrap rounded bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                              托管中
+                            </span>
+                          )}
+                          {remoteSeat && !player.bankrupt && !remoteSeat.connected && (
+                            <span className="shrink-0 whitespace-nowrap rounded bg-danger-soft px-1.5 py-0.5 text-[10px] font-semibold text-danger">
+                              离线
                             </span>
                           )}
                           <span

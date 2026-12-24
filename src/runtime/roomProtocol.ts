@@ -4,6 +4,7 @@ import { DEFAULT_BALANCE_CONFIG } from '../config/balance.ts';
 import type { GameCommand } from '../engine/commands.ts';
 import type { DomainEvent } from '../engine/events.ts';
 import { GameStateSchema } from '../storage/schemas.ts';
+import type { AtlasIconId } from '../types/icons.ts';
 import {
   ITEM_IDS,
   MARKET_RESOURCES,
@@ -21,6 +22,36 @@ export const ROOM_CODE_LENGTH = 6 as const;
 export const MIN_ROOM_SEATS = 2 as const;
 export const MAX_ROOM_SEATS = 6 as const;
 export const MAX_ROOM_DISPLAY_NAME_LENGTH = 16 as const;
+export const TURN_DURATION_PRESETS = [30, 35, 40, 45] as const;
+export const MIN_TURN_DURATION_SEC = 30 as const;
+export const MAX_TURN_DURATION_SEC = 45 as const;
+export const DEFAULT_TURN_DURATION_SEC = 40 as const;
+
+export const ROOM_EMOTE_IDS = [
+  'hurry_up',
+  'nice_move',
+  'watch_out',
+  'bridge_oops',
+  'gg',
+  'brb',
+] as const;
+export type RoomEmoteId = (typeof ROOM_EMOTE_IDS)[number];
+export const RoomEmoteIdSchema = z.enum(ROOM_EMOTE_IDS);
+
+export interface RoomEmoteDefinition {
+  readonly id: RoomEmoteId;
+  readonly label: string;
+  readonly iconId: AtlasIconId;
+}
+
+export const ROOM_EMOTE_CATALOG: Record<RoomEmoteId, RoomEmoteDefinition> = Object.freeze({
+  hurry_up: { id: 'hurry_up', label: '该你掷骰啦', iconId: 'item_double_dice' },
+  nice_move: { id: 'nice_move', label: '好棋！', iconId: 'badge_star' },
+  watch_out: { id: 'watch_out', label: '小心过路费', iconId: 'badge_danger_toll' },
+  bridge_oops: { id: 'bridge_oops', label: '桥断啦！', iconId: 'item_bridge_decree' },
+  gg: { id: 'gg', label: '承让承让', iconId: 'badge_vault' },
+  brb: { id: 'brb', label: '稍等一下', iconId: 'badge_shield' },
+});
 
 const ROOM_CODE_REGEX = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
 
@@ -69,6 +100,12 @@ export const RoomConfigSchema = z
     cashGoal: CashGoalPresetSchema,
     pressureMode: PressureModeSchema,
     bountiesEnabled: z.boolean(),
+    turnDurationSec: z
+      .number()
+      .int()
+      .min(MIN_TURN_DURATION_SEC)
+      .max(MAX_TURN_DURATION_SEC)
+      .default(DEFAULT_TURN_DURATION_SEC),
     aiFillProfiles: z.array(AiProfileIdSchema).max(MAX_ROOM_SEATS - 1),
   })
   .superRefine((cfg, ctx) => {
@@ -92,16 +129,37 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = Object.freeze<RoomConfig>({
   cashGoal: DEFAULT_BALANCE_CONFIG.defaultCashGoal,
   pressureMode: 'standard',
   bountiesEnabled: true,
+  turnDurationSec: DEFAULT_TURN_DURATION_SEC,
   aiFillProfiles: ['crimson', 'astral'],
 });
+
+function hasValidCodePointDisplayNameLength(value: string): boolean {
+  return Array.from(value).length <= MAX_ROOM_DISPLAY_NAME_LENGTH;
+}
+
+const SeatDisplayNameSchema = z
+  .string()
+  .min(1)
+  .refine(hasValidCodePointDisplayNameLength, {
+    message: `displayName exceeds ${MAX_ROOM_DISPLAY_NAME_LENGTH} characters`,
+  });
+
+const RequestDisplayNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(hasValidCodePointDisplayNameLength, {
+    message: `displayName exceeds ${MAX_ROOM_DISPLAY_NAME_LENGTH} characters`,
+  });
 
 export const RoomSeatSchema = z.object({
   seatId: z.string().min(1),
   playerId: z.string().min(1),
-  displayName: z.string().min(1).max(MAX_ROOM_DISPLAY_NAME_LENGTH),
+  displayName: SeatDisplayNameSchema,
   isAi: z.boolean(),
   aiProfileId: AiProfileIdSchema.nullable(),
   connected: z.boolean(),
+  autopilot: z.boolean().default(false),
   ready: z.boolean(),
 });
 
@@ -119,21 +177,34 @@ export const RoomLobbySnapshotSchema = z.object({
   config: RoomConfigSchema,
   stateVersion: z.number().int().min(0),
   serverTimeMs: z.number().int().min(0),
+  turnDeadlineMs: z.number().int().min(0).nullable().optional(),
+  timerOwnerId: z.string().min(1).nullable().optional(),
+  turnDurationSec: z
+    .number()
+    .int()
+    .min(MIN_TURN_DURATION_SEC)
+    .max(MAX_TURN_DURATION_SEC)
+    .optional(),
   gameState: GameStateSchema.nullable(),
 });
 
 export type RoomLobbySnapshot = z.infer<typeof RoomLobbySnapshotSchema>;
 
 export const CreateRoomRequestSchema = z.object({
-  displayName: z.string().trim().min(1).max(MAX_ROOM_DISPLAY_NAME_LENGTH),
+  displayName: RequestDisplayNameSchema,
   config: RoomConfigSchema.optional(),
 });
 export type CreateRoomRequest = z.infer<typeof CreateRoomRequestSchema>;
 
 export const JoinRoomRequestSchema = z.object({
-  displayName: z.string().trim().min(1).max(MAX_ROOM_DISPLAY_NAME_LENGTH),
+  displayName: RequestDisplayNameSchema,
 });
 export type JoinRoomRequest = z.infer<typeof JoinRoomRequestSchema>;
+
+export const ReconnectRoomRequestSchema = z.object({
+  sessionToken: z.string().min(8).max(256),
+});
+export type ReconnectRoomRequest = z.infer<typeof ReconnectRoomRequestSchema>;
 
 export const RoomJoinResultSchema = z.object({
   roomCode: z.string().regex(ROOM_CODE_REGEX),
@@ -148,7 +219,7 @@ export type RoomJoinResult = z.infer<typeof RoomJoinResultSchema>;
 
 const CommandBaseShape = {
   actorId: z.string().min(1),
-  clientSeq: z.number().int().min(1),
+  clientSeq: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
 };
 
 const BlackMarketStallActionSchema = z.discriminatedUnion('kind', [
@@ -199,8 +270,8 @@ export const GameCommandSchema = z.discriminatedUnion('type', [
     type: z.literal('RESOLVE_DEBT'),
     sellTimber: z.number().int().min(0),
     sellCrystal: z.number().int().min(0),
-    mortgageNodeIds: z.array(z.string().min(1)),
-    sellNodeIds: z.array(z.string().min(1)).optional(),
+    mortgageNodeIds: z.array(z.string().min(1)).max(72),
+    sellNodeIds: z.array(z.string().min(1)).max(72).optional(),
     declareBankrupt: z.boolean().optional(),
   }),
   z.object({ ...CommandBaseShape, type: z.literal('RESOLVE_VICTORY_PROMPT'), enterEndless: z.boolean() }),
@@ -242,8 +313,20 @@ export const GameCommandSchema = z.discriminatedUnion('type', [
   z.object({ ...CommandBaseShape, type: z.literal('END_TURN') }),
 ]);
 
+type DeepReadonly<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends readonly (infer U)[]
+    ? readonly DeepReadonly<U>[]
+    : T extends object
+      ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+      : T;
 type AssertAssignable<Expected, _Actual extends Expected> = true;
-type _AssertGameCommandSchemaAligns = AssertAssignable<GameCommand, z.infer<typeof GameCommandSchema>>;
+type _AssertSchemaToEngine = AssertAssignable<GameCommand, z.infer<typeof GameCommandSchema>>;
+type _AssertEngineToSchema = AssertAssignable<
+  DeepReadonly<z.infer<typeof GameCommandSchema>>,
+  GameCommand
+>;
+type _AssertGameCommandSchemaAligns = _AssertSchemaToEngine & _AssertEngineToSchema;
 const _commandSchemaGuardOk: _AssertGameCommandSchemaAligns = true;
 void _commandSchemaGuardOk;
 
@@ -261,6 +344,15 @@ export const ClientWsMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('GAME_COMMAND'),
     sessionToken: z.string().min(1).optional(),
     command: GameCommandSchema,
+  }),
+  z.object({
+    type: z.literal('ROOM_RESUME_MANUAL'),
+    sessionToken: z.string().min(1).optional(),
+  }),
+  z.object({
+    type: z.literal('ROOM_EMOTE'),
+    sessionToken: z.string().min(1).optional(),
+    emoteId: RoomEmoteIdSchema,
   }),
   z.object({
     type: z.literal('ROOM_LEAVE'),
@@ -293,6 +385,14 @@ export const ServerWsMessageSchema = z.discriminatedUnion('type', [
     roomCode: z.string().regex(ROOM_CODE_REGEX),
     stateVersion: z.number().int().min(0),
     serverTimeMs: z.number().int().min(0),
+    turnDeadlineMs: z.number().int().min(0).nullable().optional(),
+    timerOwnerId: z.string().min(1).nullable().optional(),
+    turnDurationSec: z
+      .number()
+      .int()
+      .min(MIN_TURN_DURATION_SEC)
+      .max(MAX_TURN_DURATION_SEC)
+      .optional(),
     state: GameStateSchema,
   }),
   z.object({
@@ -302,8 +402,25 @@ export const ServerWsMessageSchema = z.discriminatedUnion('type', [
     serverTimeMs: z.number().int().min(0),
     actorId: z.string().min(1),
     clientSeq: z.number().int().min(1),
+    isAutopilot: z.boolean().optional(),
+    turnDeadlineMs: z.number().int().min(0).nullable().optional(),
+    timerOwnerId: z.string().min(1).nullable().optional(),
+    turnDurationSec: z
+      .number()
+      .int()
+      .min(MIN_TURN_DURATION_SEC)
+      .max(MAX_TURN_DURATION_SEC)
+      .optional(),
     events: z.array(DomainEventPayloadSchema),
     nextState: GameStateSchema,
+  }),
+  z.object({
+    type: z.literal('ROOM_EMOTE_BROADCAST'),
+    seatId: z.string().min(1),
+    playerId: z.string().min(1),
+    displayName: z.string().min(1),
+    emoteId: RoomEmoteIdSchema,
+    serverTimeMs: z.number().int().min(0),
   }),
   z.object({
     type: z.literal('COMMAND_REJECTED'),
@@ -327,6 +444,10 @@ export type RoomServerEventsPayload = {
   readonly serverTimeMs: number;
   readonly actorId: string;
   readonly clientSeq: number;
+  readonly isAutopilot?: boolean;
+  readonly turnDeadlineMs?: number | null;
+  readonly timerOwnerId?: string | null;
+  readonly turnDurationSec?: number;
   readonly events: readonly DomainEvent[];
   readonly nextState: z.infer<typeof GameStateSchema>;
 };

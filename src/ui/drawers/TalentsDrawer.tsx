@@ -137,7 +137,9 @@ export function TalentsDrawer() {
           </span>
           <span aria-hidden="true" className="h-3 w-px bg-border-hairline" />
           <span className="font-numeric-badge text-caption text-primary-deep">
-            悬赏 {human.completedBounties.length}/{BOUNTY_ORDER.length}
+            {gameState.options.bountiesEnabled === false
+              ? '悬赏 已关闭'
+              : `悬赏 ${human.completedBounties.length}/${BOUNTY_ORDER.length}`}
           </span>
         </>
       }
@@ -166,10 +168,12 @@ export function TalentsDrawer() {
                 : 'text-ink-secondary hover:text-ink-primary'
             }`}
           >
-            5 环悬赏 ({human.completedBounties.length}/{BOUNTY_ORDER.length})
+            {gameState.options.bountiesEnabled === false
+              ? '5 环悬赏 (已关闭)'
+              : `5 环悬赏 (${human.completedBounties.length}/${BOUNTY_ORDER.length})`}
           </button>
         </div>
-        {allBountiesDone && (
+        {gameState.options.bountiesEnabled !== false && allBountiesDone && (
           <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-[11px] font-semibold text-success">
             悬赏全达成
           </span>
@@ -246,6 +250,13 @@ export function TalentsDrawer() {
               </Fragment>
             ))}
           </div>
+        </section>
+      ) : gameState.options.bountiesEnabled === false ? (
+        <section className="rounded-xl border border-border-hairline bg-surface-cloud/85 p-5 text-center">
+          <p className="text-label font-semibold text-ink-primary">本房已关闭对称悬赏</p>
+          <p className="mt-1.5 text-caption text-ink-secondary">
+            当前联机房间采用关闭悬赏的对称规则，全员不触发 5 环阶段悬赏奖励，可专注于领主天赋与领地扩张。
+          </p>
         </section>
       ) : (
         <section className="grid grid-cols-1 gap-2 sm:grid-cols-2">

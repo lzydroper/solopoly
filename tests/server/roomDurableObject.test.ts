@@ -19,12 +19,14 @@ import worker, { type WorkerEnv } from '../../workers/worker.ts';
 class InMemoryStorage {
   private readonly store = new Map<string, unknown>();
   readonly alarmCalls: number[] = [];
+  putCount = 0;
 
   async get<T = unknown>(key: string): Promise<T | undefined> {
     return this.store.get(key) as T | undefined;
   }
 
   async put<T = unknown>(key: string, value: T): Promise<void> {
+    this.putCount += 1;
     this.store.set(key, JSON.parse(JSON.stringify(value)));
   }
 
@@ -986,8 +988,9 @@ describe('worker + RoomDurableObject authoritative friend room flow', () => {
 
     // With maxAiStepsPerInvocation: 0, alarm() enters runAiFillTurnsIfNeeded, executes 0 steps,
     // and MUST schedule continuation alarm for AI VICTORY_PROMPT even though activePlayerId === 'seat_1'
+    const alarmsBefore = storage.alarmCalls.length;
     await roomObj.alarm();
-    expect(storage.alarmCalls.length).toBe(1);
+    expect(storage.alarmCalls.length).toBe(alarmsBefore + 1);
 
     // Restore normal step budget and fire alarm() to verify AI resolves VICTORY_PROMPT to GAME_OVER
     (roomObj as unknown as { maxAiStepsPerInvocation: number }).maxAiStepsPerInvocation = 200;
@@ -1001,5 +1004,397 @@ describe('worker + RoomDurableObject authoritative friend room flow', () => {
       expect(resolvedMsg.nextState.phase).toBe('GAME_OVER');
       expect(resolvedMsg.nextState.pendingInteraction).toBeNull();
     }
+  });
+
+  it('Story 6.2: enforces 16 KiB body limit, supports /reconnect auth, runs timeout autopilot + manual resume, rate-limits emotes, and expires idle WAITING rooms', async () => {
+    let currentNowMs = 1_700_000_000_000;
+    const storage = new InMemoryStorage();
+    const hibernatedSockets = new Set<WorkerWebSocketLike>();
+    const state: DurableObjectStateLike = {
+      storage,
+      acceptWebSocket: (ws) => hibernatedSockets.add(ws),
+      getWebSockets: () => [...hibernatedSockets],
+    };
+    const roomObj = new RoomDurableObject(state, undefined, {
+      createWebSocketPair: createMemoryWebSocketPair,
+      createUpgradeResponse: (client) =>
+        ({ status: 101, webSocket: client }) as unknown as Response,
+      now: () => currentNowMs,
+      generateSeed: () => 'story62-do-seed',
+      waitingRoomTtlMs: 60_000,
+      autopilotGraceMs: 3_000,
+      emoteCooldownMs: 4_000,
+    });
+    const env: WorkerEnv = {
+      ROOMS: {
+        idFromName: (name) => name,
+        get: () => roomObj,
+      },
+    };
+
+    const hugeBody = JSON.stringify({ displayName: 'A'.repeat(17 * 1024) });
+    const oversizedRes = await worker.fetch(
+      new Request('https://solopoly.test/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: hugeBody,
+      }),
+      env,
+    );
+    expect(oversizedRes.status).toBe(413);
+
+    const createRes = await worker.fetch(
+      new Request('https://solopoly.test/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          displayName: '房主甲',
+          config: { ...DEFAULT_ROOM_CONFIG, turnDurationSec: 35, aiFillProfiles: ['crimson'] },
+        }),
+      }),
+      env,
+    );
+    expect(createRes.status).toBe(201);
+    const hostJoin = (await createRes.json()) as RoomJoinResult;
+    expect(hostJoin.snapshot.config.turnDurationSec).toBe(35);
+
+    const badReconnect = await worker.fetch(
+      new Request(`https://solopoly.test/api/rooms/${hostJoin.roomCode}/reconnect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionToken: 'tok_wrong_token_9999' }),
+      }),
+      env,
+    );
+    expect(badReconnect.status).toBe(401);
+
+    const okReconnect = await worker.fetch(
+      new Request(`https://solopoly.test/api/rooms/${hostJoin.roomCode}/reconnect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionToken: hostJoin.sessionToken }),
+      }),
+      env,
+    );
+    expect(okReconnect.status).toBe(200);
+
+    const wsRes = await roomObj.fetch(
+      new Request(`https://room.internal/internal/ws?token=${hostJoin.sessionToken}`),
+    );
+    const hostClientSock = patchResponseWithSocket(wsRes)!;
+    const serverSockets = (
+      roomObj as unknown as { activeSockets: Map<WorkerWebSocketLike, { seatId: string }> }
+    ).activeSockets;
+    const hostServerSock = [...serverSockets.entries()].find(([, m]) => m.seatId === 'seat_1')![0];
+
+    await roomObj.webSocketMessage(
+      hostServerSock,
+      JSON.stringify({ type: 'ROOM_START_GAME', sessionToken: hostJoin.sessionToken }),
+    );
+    const syncMsg = hostClientSock.outboundToClient.find((m) => m.type === 'GAME_SYNC');
+    expect(syncMsg?.type).toBe('GAME_SYNC');
+    if (syncMsg?.type === 'GAME_SYNC') {
+      expect(syncMsg.timerOwnerId).toBe('seat_1');
+      expect(syncMsg.turnDurationSec).toBe(35);
+      expect(syncMsg.turnDeadlineMs).toBe(currentNowMs + 35_000);
+    }
+
+    await roomObj.webSocketMessage(
+      hostServerSock,
+      JSON.stringify({ type: 'ROOM_EMOTE', sessionToken: hostJoin.sessionToken, emoteId: 'nice_move' }),
+    );
+    expect(hostClientSock.outboundToClient.some((m) => m.type === 'ROOM_EMOTE_BROADCAST')).toBe(true);
+
+    currentNowMs += 1_000;
+    await roomObj.webSocketMessage(
+      hostServerSock,
+      JSON.stringify({ type: 'ROOM_EMOTE', sessionToken: hostJoin.sessionToken, emoteId: 'hurry_up' }),
+    );
+    expect(
+      hostClientSock.outboundToClient.some(
+        (m) => m.type === 'ROOM_ERROR' && m.code === 'EMOTE_COOLDOWN',
+      ),
+    ).toBe(true);
+
+    currentNowMs += 36_000;
+    await roomObj.alarm();
+    const autoEvent = [...hostClientSock.outboundToClient]
+      .reverse()
+      .find((m) => m.type === 'GAME_EVENTS' && m.actorId === 'seat_1');
+    expect(autoEvent?.type).toBe('GAME_EVENTS');
+    if (autoEvent?.type === 'GAME_EVENTS') {
+      expect(autoEvent.isAutopilot).toBe(true);
+    }
+    const autoSnap = [...hostClientSock.outboundToClient]
+      .reverse()
+      .find((m) => m.type === 'ROOM_SNAPSHOT');
+    expect(autoSnap?.type).toBe('ROOM_SNAPSHOT');
+    if (autoSnap?.type === 'ROOM_SNAPSHOT') {
+      expect(autoSnap.snapshot.seats.find((s) => s.seatId === 'seat_1')?.autopilot).toBe(true);
+    }
+
+    await roomObj.webSocketMessage(
+      hostServerSock,
+      JSON.stringify({ type: 'ROOM_RESUME_MANUAL', sessionToken: hostJoin.sessionToken }),
+    );
+    const resumedSnap = [...hostClientSock.outboundToClient]
+      .reverse()
+      .find((m) => m.type === 'ROOM_SNAPSHOT');
+    if (resumedSnap?.type === 'ROOM_SNAPSHOT') {
+      expect(resumedSnap.snapshot.seats.find((s) => s.seatId === 'seat_1')?.autopilot).toBe(false);
+    }
+
+    let waitNow = 1_800_000_000_000;
+    const waitStorage = new InMemoryStorage();
+    const waitObj = new RoomDurableObject(
+      { storage: waitStorage },
+      undefined,
+      {
+        createWebSocketPair: createMemoryWebSocketPair,
+        createUpgradeResponse: (client) =>
+          ({ status: 101, webSocket: client }) as unknown as Response,
+        now: () => waitNow,
+        waitingRoomTtlMs: 30_000,
+      },
+    );
+    const initWaitRes = await waitObj.fetch(
+      new Request('https://room.internal/internal/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomCode: 'WAIT99', displayName: '等待者' }),
+      }),
+    );
+    expect(initWaitRes.status).toBe(201);
+    waitNow += 31_000;
+    await waitObj.alarm();
+    const stateAfterExpiry = await waitObj.fetch(new Request('https://room.internal/internal/state'));
+    expect(stateAfterExpiry.status).toBe(404);
+  });
+
+  it('Story 6.2 guards: blocks non-autopilot timer reset, handles PendingInteraction autopilot + disconnect short grace, batches AI storage puts, excludes pending-close sockets, and rejects GAME_OVER reconnect', async () => {
+    let currentNowMs = 1_710_000_000_000;
+    const storage = new InMemoryStorage();
+    const hibernatedSockets = new Set<WorkerWebSocketLike>();
+    const state: DurableObjectStateLike = {
+      storage,
+      acceptWebSocket: (ws) => hibernatedSockets.add(ws),
+      getWebSockets: () => [...hibernatedSockets],
+    };
+    const roomObj = new RoomDurableObject(state, undefined, {
+      createWebSocketPair: createMemoryWebSocketPair,
+      createUpgradeResponse: (client) =>
+        ({ status: 101, webSocket: client }) as unknown as Response,
+      now: () => currentNowMs,
+      generateSeed: () => 'story62-guards-seed',
+      autopilotGraceMs: 3_000,
+    });
+    const env: WorkerEnv = {
+      ROOMS: {
+        idFromName: (name) => name,
+        get: () => roomObj,
+      },
+    };
+
+    const createRes = await worker.fetch(
+      new Request('https://solopoly.test/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          displayName: '房主',
+          config: { ...DEFAULT_ROOM_CONFIG, turnDurationSec: 40, aiFillProfiles: ['crimson', 'astral'] },
+        }),
+      }),
+      env,
+    );
+    const hostJoin = (await createRes.json()) as RoomJoinResult;
+    const joinRes = await worker.fetch(
+      new Request(`https://solopoly.test/api/rooms/${hostJoin.roomCode}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: '好友' }),
+      }),
+      env,
+    );
+    const guestJoin = (await joinRes.json()) as RoomJoinResult;
+
+    const hostWsRes = await roomObj.fetch(
+      new Request(`https://room.internal/internal/ws?token=${hostJoin.sessionToken}`),
+    );
+    patchResponseWithSocket(hostWsRes);
+    const guestWsRes = await roomObj.fetch(
+      new Request(`https://room.internal/internal/ws?token=${guestJoin.sessionToken}`),
+    );
+    const guestClient = patchResponseWithSocket(guestWsRes)!;
+    const activeMap = (
+      roomObj as unknown as { activeSockets: Map<WorkerWebSocketLike, { seatId: string }> }
+    ).activeSockets;
+    const hostServerSock = [...activeMap.entries()].find(([, m]) => m.seatId === 'seat_1')![0];
+    const guestServerSock = [...activeMap.entries()].find(([, m]) => m.seatId === 'seat_2')![0];
+
+    await roomObj.webSocketMessage(
+      hostServerSock,
+      JSON.stringify({ type: 'ROOM_START_GAME', sessionToken: hostJoin.sessionToken }),
+    );
+
+    const recordRef = (roomObj as unknown as {
+      record: {
+        turnDeadlineMs: number | null;
+        timerOwnerId: string | null;
+        gameState: ReturnType<typeof createInitialGameState> | null;
+      };
+    }).record;
+    const initialDeadline = recordRef.turnDeadlineMs!;
+    expect(recordRef.timerOwnerId).toBe('seat_1');
+
+    // 1. Non-autopilot ROOM_RESUME_MANUAL must NOT reset turnDeadlineMs
+    currentNowMs += 20_000;
+    await roomObj.webSocketMessage(
+      hostServerSock,
+      JSON.stringify({ type: 'ROOM_RESUME_MANUAL', sessionToken: hostJoin.sessionToken }),
+    );
+    expect(recordRef.turnDeadlineMs).toBe(initialDeadline);
+
+    // 2. Opening a second WS while already connected must NOT reset turnDeadlineMs
+    const dupWsRes = await roomObj.fetch(
+      new Request(`https://room.internal/internal/ws?token=${hostJoin.sessionToken}`),
+    );
+    patchResponseWithSocket(dupWsRes);
+    expect(recordRef.turnDeadlineMs).toBe(initialDeadline);
+    // Close duplicate socket so only original remains
+    const hostSockets = [...activeMap.entries()]
+      .filter(([, m]) => m.seatId === 'seat_1')
+      .map(([sock]) => sock);
+    if (hostSockets.length > 1) {
+      await roomObj.webSocketClose(hostSockets[1]!);
+      hibernatedSockets.delete(hostSockets[1]!);
+    }
+
+    // 3. Disconnecting active human shortens deadline to autopilotGraceMs (3_000ms)
+    await roomObj.webSocketClose(hostServerSock);
+    hibernatedSockets.delete(hostServerSock);
+    expect(recordRef.turnDeadlineMs).toBe(currentNowMs + 3_000);
+
+    // Reconnect host from disconnected state restores full turn timer
+    const reconnectWsRes = await roomObj.fetch(
+      new Request(`https://room.internal/internal/ws?token=${hostJoin.sessionToken}`),
+    );
+    const reconnectHostClient = patchResponseWithSocket(reconnectWsRes)!;
+    expect(recordRef.turnDeadlineMs).toBe(currentNowMs + 40_000);
+
+    // 4. PendingInteraction timeout autopilot: JUNCTION_CHOICE, DEBT_LIQUIDATION, VICTORY_PROMPT
+    const baseGs = recordRef.gameState!;
+    const junctionNode = ARCHIPELAGO_V2_MAP.nodes[0]!;
+    const adjOptions = ARCHIPELAGO_V2_MAP.edges
+      .filter((e) => e.from === junctionNode.id || e.to === junctionNode.id)
+      .map((e) => (e.from === junctionNode.id ? e.to : e.from))
+      .slice(0, 2);
+    recordRef.gameState = {
+      ...baseGs,
+      activePlayerId: 'seat_1',
+      phase: 'MOVING',
+      players: {
+        ...baseGs.players,
+        seat_1: { ...baseGs.players.seat_1!, position: junctionNode.id },
+      },
+      pendingInteraction: {
+        kind: 'JUNCTION_CHOICE',
+        playerId: 'seat_1',
+        nodeId: junctionNode.id,
+        options: adjOptions,
+        remainingSteps: 1,
+        lookaheads: {},
+      },
+    };
+    recordRef.timerOwnerId = 'seat_1';
+    recordRef.turnDeadlineMs = currentNowMs;
+    await roomObj.alarm();
+    expect(recordRef.gameState?.pendingInteraction?.kind).not.toBe('JUNCTION_CHOICE');
+
+    // DEBT_LIQUIDATION timeout autopilot
+    recordRef.gameState = {
+      ...baseGs,
+      activePlayerId: 'seat_1',
+      phase: 'LANDING_SETTLEMENT',
+      pendingInteraction: {
+        kind: 'DEBT_LIQUIDATION',
+        playerId: 'seat_1',
+        amountDue: 999_999,
+        creditorId: 'seat_2',
+        resumeStep: { kind: 'AFTER_EXPEDITION_TAX' },
+      },
+    };
+    recordRef.timerOwnerId = 'seat_1';
+    recordRef.turnDeadlineMs = currentNowMs;
+    await roomObj.alarm();
+    expect(recordRef.gameState?.pendingInteraction?.kind).not.toBe('DEBT_LIQUIDATION');
+
+    // 5. Batch storage persistence during multi-step AI fill turn (6.1-D1)
+    const aiFreshState = createInitialGameState(
+      {
+        seed: 'story62-ai-batch-seed',
+        humanName: '房主',
+        seats: [
+          { id: 'seat_1', name: '房主', isHuman: true },
+          { id: 'seat_2', name: '好友', isHuman: true },
+          { id: 'crimson', name: '赤焰', isHuman: false },
+          { id: 'astral', name: '星航', isHuman: false },
+        ],
+        ruleProfile: 'multiplayer-symmetric',
+        pressureMode: 'standard',
+        victoryMode: 'dual',
+        cashGoal: 15000,
+        bountiesEnabled: true,
+      },
+      { map: ARCHIPELAGO_V2_MAP, balance: DEFAULT_BALANCE_CONFIG },
+    );
+    recordRef.gameState = { ...aiFreshState, activePlayerId: 'crimson' };
+    const eventsBeforeAi = guestClient.outboundToClient.filter((m) => m.type === 'GAME_EVENTS').length;
+    const putsBeforeAi = storage.putCount;
+    await roomObj.alarm();
+    const eventsAfterAi = guestClient.outboundToClient.filter((m) => m.type === 'GAME_EVENTS').length;
+    const putsAfterAi = storage.putCount;
+    expect(eventsAfterAi - eventsBeforeAi).toBeGreaterThanOrEqual(2);
+    expect(putsAfterAi - putsBeforeAi).toBe(1);
+
+    // 6. Hibernation closeSocketsForSeat excludes pending-close sockets in ROOM_SNAPSHOT (6.1-D1)
+    // Leave guestServerSock inside hibernatedSockets to simulate DO Hibernation pending-close
+    await roomObj.webSocketMessage(
+      guestServerSock,
+      JSON.stringify({ type: 'ROOM_LEAVE', sessionToken: guestJoin.sessionToken }),
+    );
+    const latestSnapForHost = [...reconnectHostClient.outboundToClient]
+      .reverse()
+      .find((m) => m.type === 'ROOM_SNAPSHOT');
+    expect(latestSnapForHost?.type).toBe('ROOM_SNAPSHOT');
+    if (latestSnapForHost?.type === 'ROOM_SNAPSHOT') {
+      expect(latestSnapForHost.snapshot.seats.find((s) => s.seatId === 'seat_2')?.connected).toBe(
+        false,
+      );
+    }
+
+    // 7. VICTORY_PROMPT timeout autopilot resolves to GAME_OVER and /reconnect returns 404 ROOM_CLOSED
+    recordRef.gameState = {
+      ...aiFreshState,
+      phase: 'LANDING_SETTLEMENT',
+      pendingInteraction: {
+        kind: 'VICTORY_PROMPT',
+        winnerId: 'seat_1',
+        reason: 'CASH_GOAL',
+      },
+    };
+    recordRef.timerOwnerId = 'seat_1';
+    recordRef.turnDeadlineMs = currentNowMs;
+    await roomObj.alarm();
+    expect(recordRef.gameState?.phase).toBe('GAME_OVER');
+
+    const closedReconnect = await worker.fetch(
+      new Request(`https://solopoly.test/api/rooms/${hostJoin.roomCode}/reconnect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionToken: hostJoin.sessionToken }),
+      }),
+      env,
+    );
+    expect(closedReconnect.status).toBe(404);
   });
 });

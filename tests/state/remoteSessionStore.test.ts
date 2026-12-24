@@ -118,6 +118,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
             isAi: false,
             aiProfileId: null,
             connected: true,
+            autopilot: false,
             ready: true,
           },
           {
@@ -127,6 +128,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
             isAi: false,
             aiProfileId: null,
             connected: true,
+            autopilot: false,
             ready: true,
           },
         ],
@@ -235,6 +237,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
             isAi: false,
             aiProfileId: null,
             connected: true,
+            autopilot: false,
             ready: true,
           },
           {
@@ -244,6 +247,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
             isAi: false,
             aiProfileId: null,
             connected: true,
+            autopilot: false,
             ready: true,
           },
         ],
@@ -398,6 +402,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
             isAi: false,
             aiProfileId: null,
             connected: true,
+            autopilot: false,
             ready: true,
           },
           {
@@ -407,6 +412,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
             isAi: false,
             aiProfileId: null,
             connected: true,
+            autopilot: false,
             ready: true,
           },
         ],
@@ -532,6 +538,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
             isAi: false,
             aiProfileId: null,
             connected: true,
+            autopilot: false,
             ready: true,
           },
           {
@@ -541,6 +548,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
             isAi: false,
             aiProfileId: null,
             connected: true,
+            autopilot: false,
             ready: true,
           },
         ],
@@ -613,6 +621,138 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
         state: { ...remoteState, turn: 3 },
       });
       expect(useGameStore.getState().remoteRoom?.lastRoomError).toBeNull();
+    } finally {
+      useGameStore.getState().disconnectRemoteRoom();
+      useUiStore.getState().returnToLobby();
+    }
+  });
+
+  it('calibrates serverOffsetMs, restores PendingInteraction on reconnect, handles emote broadcasts, and flags winnerForfeitedDuringPrompt', () => {
+    const baseState = createInitialGameState(
+      {
+        seed: 'story62-store-seed',
+        humanName: '领主甲',
+        seats: [
+          { id: 'seat_1', name: '领主甲', isHuman: true },
+          { id: 'seat_2', name: '领主乙', isHuman: true },
+        ],
+        ruleProfile: 'multiplayer-symmetric',
+        pressureMode: 'standard',
+        victoryMode: 'dual',
+        cashGoal: 15000,
+        bountiesEnabled: true,
+      },
+      { map: ARCHIPELAGO_V2_MAP, balance: DEFAULT_BALANCE_CONFIG },
+    );
+
+    const pendingPromptState = {
+      ...baseState,
+      phase: 'LANDING_SETTLEMENT' as const,
+      pendingInteraction: {
+        kind: 'VICTORY_PROMPT' as const,
+        winnerId: 'seat_1',
+        reason: 'CASH_GOAL' as const,
+      },
+    };
+
+    const fakeSocket = new FakeSocket();
+    const joinResult: RoomJoinResult = {
+      roomCode: 'SYNC62',
+      seatId: 'seat_2',
+      playerId: 'seat_2',
+      sessionToken: 'tok_sync62_seat_2',
+      wsPath: '/ws/rooms/SYNC62?token=tok_sync62_seat_2',
+      invitePath: '/?room=SYNC62',
+      snapshot: {
+        roomCode: 'SYNC62',
+        phase: 'PLAYING',
+        hostSeatId: 'seat_1',
+        maxSeats: 6,
+        seats: [
+          {
+            seatId: 'seat_1',
+            playerId: 'seat_1',
+            displayName: '领主甲',
+            isAi: false,
+            aiProfileId: null,
+            connected: true,
+            autopilot: false,
+            ready: true,
+          },
+          {
+            seatId: 'seat_2',
+            playerId: 'seat_2',
+            displayName: '领主乙',
+            isAi: false,
+            aiProfileId: null,
+            connected: true,
+            autopilot: false,
+            ready: true,
+          },
+        ],
+        config: { ...DEFAULT_ROOM_CONFIG, turnDurationSec: 35, aiFillProfiles: [] },
+        stateVersion: 10,
+        serverTimeMs: Date.now() + 5_000,
+        turnDeadlineMs: Date.now() + 40_000,
+        timerOwnerId: 'seat_1',
+        turnDurationSec: 35,
+        gameState: pendingPromptState as never,
+      },
+    };
+
+    try {
+      useGameStore.getState().connectRemoteRoom(joinResult, {
+        createWebSocket: () => fakeSocket,
+      });
+      fakeSocket.open();
+
+      const room = useGameStore.getState().remoteRoom;
+      expect(room?.turnDurationSec).toBe(35);
+      expect(room?.timerOwnerId).toBe('seat_1');
+      expect(Math.abs((room?.serverOffsetMs ?? 0) - 5_000)).toBeLessThan(1_000);
+      expect(useGameStore.getState().gameState.pendingInteraction?.kind).toBe('VICTORY_PROMPT');
+
+      // Emote broadcast updates activeEmote
+      fakeSocket.emitServer({
+        type: 'ROOM_EMOTE_BROADCAST',
+        seatId: 'seat_1',
+        playerId: 'seat_1',
+        displayName: '领主甲',
+        emoteId: 'gg',
+        serverTimeMs: Date.now() + 5_000,
+      });
+      expect(useGameStore.getState().remoteRoom?.activeEmote?.emoteId).toBe('gg');
+      useGameStore.getState().clearActiveRemoteEmote();
+      expect(useGameStore.getState().remoteRoom?.activeEmote).toBeNull();
+
+      // 6.1-D5: Winner (seat_1) forfeits during VICTORY_PROMPT -> surviving seat_2 wins with winnerForfeitedDuringPrompt
+      const afterForfeitState = {
+        ...pendingPromptState,
+        phase: 'GAME_OVER' as const,
+        pendingInteraction: null,
+        players: {
+          ...pendingPromptState.players,
+          seat_1: { ...pendingPromptState.players.seat_1!, bankrupt: true },
+        },
+      };
+      fakeSocket.emitServer({
+        type: 'GAME_EVENTS',
+        roomCode: 'SYNC62',
+        stateVersion: 11,
+        serverTimeMs: Date.now() + 5_500,
+        actorId: 'seat_1',
+        clientSeq: 1,
+        events: [
+          { type: 'player:bankrupt', playerId: 'seat_1' },
+          { type: 'victory:triggered', winnerId: 'seat_2', reason: 'ELIMINATION' },
+        ],
+        nextState: afterForfeitState,
+      });
+      const summary = useGameStore.getState().runEndSummary;
+      expect(summary?.kind).toBe('ELIMINATION_WIN');
+      expect(summary?.winnerId).toBe('seat_2');
+      expect(summary?.winnerForfeitedDuringPrompt).toBe(true);
+      expect(summary?.runOrigin).toBe('remote');
     } finally {
       useGameStore.getState().disconnectRemoteRoom();
       useUiStore.getState().returnToLobby();

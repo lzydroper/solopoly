@@ -46,11 +46,51 @@ function safeDecodeRoomCode(raw: string): string | null {
   }
 }
 
+const MAX_HTTP_BODY_BYTES = 16 * 1024;
+
 function jsonError(code: string, message: string, status: number): Response {
   return new Response(JSON.stringify({ code, message }), {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
   });
+}
+
+async function readBoundedBodyText(
+  request: Request,
+  maxBytes: number = MAX_HTTP_BODY_BYTES,
+): Promise<{ readonly ok: true; readonly text: string } | { readonly ok: false; readonly response: Response }> {
+  const contentLengthHeader = request.headers.get('Content-Length');
+  if (contentLengthHeader !== null) {
+    const parsedLength = Number(contentLengthHeader);
+    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+      return {
+        ok: false,
+        response: jsonError('PAYLOAD_TOO_LARGE', '请求体体积超过上限（16 KiB）', 413),
+      };
+    }
+  }
+
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await request.arrayBuffer());
+  } catch {
+    return {
+      ok: false,
+      response: jsonError('INVALID_BODY', '无法读取请求体内容', 400),
+    };
+  }
+
+  if (bytes.byteLength > maxBytes) {
+    return {
+      ok: false,
+      response: jsonError('PAYLOAD_TOO_LARGE', '请求体体积超过上限（16 KiB）', 413),
+    };
+  }
+
+  return {
+    ok: true,
+    text: new TextDecoder().decode(bytes),
+  };
 }
 
 function forwardToRoom(
@@ -71,9 +111,14 @@ export default {
     const { pathname, search } = url;
 
     if (request.method === 'POST' && pathname === '/api/rooms') {
+      const bodyResult = await readBoundedBodyText(request);
+      if (!bodyResult.ok) {
+        return bodyResult.response;
+      }
+
       let rawBody: unknown;
       try {
-        rawBody = await request.json();
+        rawBody = JSON.parse(bodyResult.text);
       } catch {
         return jsonError('INVALID_JSON', '请求体 JSON 无效', 400);
       }
@@ -102,11 +147,31 @@ export default {
       if (!code) {
         return jsonError('INVALID_ROOM_CODE', '房间码格式无效', 400);
       }
-      const bodyText = await request.text();
+      const bodyResult = await readBoundedBodyText(request);
+      if (!bodyResult.ok) {
+        return bodyResult.response;
+      }
       return forwardToRoom(env, code, '/internal/join', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: bodyText,
+        body: bodyResult.text,
+      });
+    }
+
+    const roomReconnectMatch = pathname.match(/^\/api\/rooms\/([^/]+)\/reconnect$/);
+    if (request.method === 'POST' && roomReconnectMatch?.[1]) {
+      const code = safeDecodeRoomCode(roomReconnectMatch[1]);
+      if (!code) {
+        return jsonError('INVALID_ROOM_CODE', '房间码格式无效', 400);
+      }
+      const bodyResult = await readBoundedBodyText(request);
+      if (!bodyResult.ok) {
+        return bodyResult.response;
+      }
+      return forwardToRoom(env, code, '/internal/reconnect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyResult.text,
       });
     }
 

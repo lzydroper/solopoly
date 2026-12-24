@@ -6,10 +6,14 @@ import {
   ClientWsMessageSchema,
   CreateRoomRequestSchema,
   DEFAULT_ROOM_CONFIG,
+  DEFAULT_TURN_DURATION_SEC,
   GameCommandSchema,
   isValidRoomCode,
   JoinRoomRequestSchema,
   normalizeRoomCode,
+  normalizeRoomDisplayName,
+  ReconnectRoomRequestSchema,
+  ROOM_EMOTE_IDS,
   RoomConfigSchema,
   RoomLobbySnapshotSchema,
   ServerWsMessageSchema,
@@ -151,5 +155,75 @@ describe('roomProtocol schemas & room code helpers', () => {
       nextState: state,
     });
     expect(serverEventsMsg.success).toBe(true);
+  });
+
+  it('validates Story 6.2 turnDurationSec bounds, Unicode code-point display names, upper bounds, and emote schemas', () => {
+    // turnDurationSec defaults to 40 when omitted and enforces 30..45 integer bounds
+    const withoutTimer = RoomConfigSchema.safeParse({
+      victoryMode: 'dual',
+      cashGoal: 15000,
+      pressureMode: 'standard',
+      bountiesEnabled: true,
+      aiFillProfiles: ['crimson'],
+    });
+    expect(withoutTimer.success).toBe(true);
+    if (withoutTimer.success) {
+      expect(withoutTimer.data.turnDurationSec).toBe(DEFAULT_TURN_DURATION_SEC);
+    }
+    expect(
+      RoomConfigSchema.safeParse({ ...DEFAULT_ROOM_CONFIG, turnDurationSec: 29 }).success,
+    ).toBe(false);
+    expect(
+      RoomConfigSchema.safeParse({ ...DEFAULT_ROOM_CONFIG, turnDurationSec: 46 }).success,
+    ).toBe(false);
+    expect(
+      RoomConfigSchema.safeParse({ ...DEFAULT_ROOM_CONFIG, turnDurationSec: 35 }).success,
+    ).toBe(true);
+
+    // 6.1-D2: Unicode code-point display name length (16 non-BMP astral characters = 32 UTF-16 code units, 16 code points)
+    const sixteenAstral = '𠀀'.repeat(16);
+    const seventeenAstral = '𠀀'.repeat(17);
+    expect(normalizeRoomDisplayName(seventeenAstral)).toBe(sixteenAstral);
+    expect(JoinRoomRequestSchema.safeParse({ displayName: sixteenAstral }).success).toBe(true);
+    expect(JoinRoomRequestSchema.safeParse({ displayName: seventeenAstral }).success).toBe(false);
+
+    // 6.1-D2: RESOLVE_DEBT node array max(72) & clientSeq max(MAX_SAFE_INTEGER)
+    expect(
+      GameCommandSchema.safeParse({
+        type: 'RESOLVE_DEBT',
+        actorId: 'seat_1',
+        clientSeq: 1,
+        sellTimber: 0,
+        sellCrystal: 0,
+        mortgageNodeIds: Array.from({ length: 73 }, (_, i) => `n_${i}`),
+      }).success,
+    ).toBe(false);
+    expect(
+      GameCommandSchema.safeParse({
+        type: 'ROLL_DICE',
+        actorId: 'seat_1',
+        clientSeq: Number.MAX_SAFE_INTEGER + 1,
+      }).success,
+    ).toBe(false);
+
+    // Story 6.2 reconnect, manual resume & fixed emote whitelist
+    expect(ReconnectRoomRequestSchema.safeParse({ sessionToken: 'tok_12345678' }).success).toBe(true);
+    expect(ClientWsMessageSchema.safeParse({ type: 'ROOM_RESUME_MANUAL' }).success).toBe(true);
+    expect(
+      ClientWsMessageSchema.safeParse({ type: 'ROOM_EMOTE', emoteId: ROOM_EMOTE_IDS[0] }).success,
+    ).toBe(true);
+    expect(
+      ClientWsMessageSchema.safeParse({ type: 'ROOM_EMOTE', emoteId: 'free_text_hack' }).success,
+    ).toBe(false);
+    expect(
+      ServerWsMessageSchema.safeParse({
+        type: 'ROOM_EMOTE_BROADCAST',
+        seatId: 'seat_1',
+        playerId: 'seat_1',
+        displayName: '领主',
+        emoteId: 'nice_move',
+        serverTimeMs: 1700000001000,
+      }).success,
+    ).toBe(true);
   });
 });

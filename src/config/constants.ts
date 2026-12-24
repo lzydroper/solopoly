@@ -7,6 +7,7 @@ export const STORAGE_KEYS = {
   ACTIVE_RUN: 'dafuwen:v1:active-run',
   META_COMPENDIUM: 'dafuwen:v1:meta-compendium',
   SETTINGS: 'dafuwen:v1:settings',
+  REMOTE_SESSION: 'dafuwen:v1:remote-session',
 } as const;
 
 export const MAX_INVENTORY_SIZE = 8 as const;

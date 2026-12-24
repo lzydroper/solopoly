@@ -2,13 +2,20 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AI_PROFILES, AI_PROFILE_ORDER } from '../../config/aiProfiles.ts';
 import { runtimeBus } from '../../runtime/eventBus.ts';
 import {
+  clearRemoteSession,
+  loadRemoteSession,
+  type RemoteSessionRecord,
+} from '../../runtime/remoteSessionStorage.ts';
+import {
   DEFAULT_ROOM_CONFIG,
+  DEFAULT_TURN_DURATION_SEC,
   isValidRoomCode,
   MAX_ROOM_DISPLAY_NAME_LENGTH,
   MAX_ROOM_SEATS,
   normalizeRoomCode,
   normalizeRoomDisplayName,
   RoomJoinResultSchema,
+  TURN_DURATION_PRESETS,
   type RoomConfig,
 } from '../../runtime/roomProtocol.ts';
 import { useGameStore } from '../../state/gameStore.ts';
@@ -40,12 +47,17 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
 
   const [displayName, setDisplayName] = useState('领主');
   const [joinCodeInput, setJoinCodeInput] = useState(initialInviteCode ?? '');
-  const [busyAction, setBusyAction] = useState<'create' | 'join' | null>(null);
+  const [savedSession, setSavedSession] = useState<RemoteSessionRecord | null>(() =>
+    loadRemoteSession(),
+  );
+  const [busyAction, setBusyAction] = useState<'create' | 'join' | 'reconnect' | null>(null);
   const [startingGame, setStartingGame] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const requestAbortRef = useRef<AbortController | null>(null);
+  const joinCodeInputRef = useRef<HTMLInputElement | null>(null);
+  const consumedInitialInviteRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -57,10 +69,27 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
   }, []);
 
   useEffect(() => {
-    if (initialInviteCode) {
-      setJoinCodeInput(initialInviteCode);
+    if (remoteRoom === null) {
+      setSavedSession(loadRemoteSession());
     }
-  }, [initialInviteCode]);
+  }, [remoteRoom]);
+
+  useEffect(() => {
+    if (initialInviteCode && !consumedInitialInviteRef.current && remoteRoom === null) {
+      consumedInitialInviteRef.current = true;
+      setJoinCodeInput(initialInviteCode);
+      joinCodeInputRef.current?.focus();
+    }
+  }, [initialInviteCode, remoteRoom]);
+
+  const clearInviteRoomQueryParam = (): void => {
+    if (typeof window === 'undefined' || !window.location?.search) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('room')) return;
+    url.searchParams.delete('room');
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    window.history.replaceState(null, '', nextUrl);
+  };
 
   const snapshot = remoteRoom?.snapshot ?? null;
 
@@ -218,6 +247,71 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
     }
   };
 
+  const handleReconnectSavedRoom = async (session: RemoteSessionRecord): Promise<void> => {
+    if (busyAction !== null) return;
+    requestAbortRef.current?.abort();
+    const controller = new AbortController();
+    requestAbortRef.current = controller;
+    setBusyAction('reconnect');
+    setStatusError(null);
+    try {
+      const response = await fetch(
+        `/api/rooms/${encodeURIComponent(session.roomCode)}/reconnect`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({ sessionToken: session.sessionToken }),
+        },
+      );
+      const json: unknown = await response.json();
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        useUiStore.getState().activeScreen !== 'lobby'
+      ) {
+        return;
+      }
+      if (response.status === 401 || response.status === 404) {
+        clearRemoteSession();
+        setSavedSession(null);
+        const msg =
+          typeof json === 'object' && json !== null && 'message' in json
+            ? String((json as { message?: unknown }).message ?? '房间已关闭或重连凭证已失效')
+            : '房间已关闭或重连凭证已失效';
+        setStatusError(msg);
+        return;
+      }
+      if (!response.ok) {
+        const msg =
+          typeof json === 'object' && json !== null && 'message' in json
+            ? String((json as { message?: unknown }).message ?? '原位重连失败')
+            : '原位重连失败';
+        setStatusError(msg);
+        return;
+      }
+      const parsed = RoomJoinResultSchema.safeParse(json);
+      if (!parsed.success) {
+        setStatusError('服务端重连响应格式异常');
+        return;
+      }
+      runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
+      connectRemoteRoom(parsed.data);
+    } catch {
+      if (!mountedRef.current || controller.signal.aborted) {
+        return;
+      }
+      setStatusError('重连权威房间失败，请检查网络连接后重试');
+    } finally {
+      if (requestAbortRef.current === controller) {
+        requestAbortRef.current = null;
+      }
+      if (mountedRef.current) {
+        setBusyAction(null);
+      }
+    }
+  };
+
   const handleCopyInviteLink = async (): Promise<void> => {
     if (!remoteRoom) return;
     const origin =
@@ -338,7 +432,10 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
               onClick={() => {
                 setCopyStatus(null);
                 setStatusError(null);
+                setJoinCodeInput('');
+                clearInviteRoomQueryParam();
                 disconnectRemoteRoom();
+                setSavedSession(null);
               }}
               className="min-h-[44px] px-4 text-caption"
             >
@@ -407,9 +504,11 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
                       <div className="text-[11px] text-ink-secondary">
                         {seat.isAi
                           ? `性格 AI · ${seat.aiProfileId ? AI_PROFILES[seat.aiProfileId].archetype : '补位'}`
-                          : seat.connected
-                            ? '真人在线'
-                            : '正在连接…'}
+                          : seat.autopilot
+                            ? 'AI 托管中'
+                            : seat.connected
+                              ? '真人在线'
+                              : '离线 / 重连中'}
                       </div>
                     </div>
                   </div>
@@ -455,7 +554,7 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
               })}
             </div>
 
-            <div className="flex flex-wrap gap-1.5 pt-1">
+            <div className="flex flex-wrap gap-2 pt-1">
               {AI_PROFILE_ORDER.map((profileId) => {
                 const profile = AI_PROFILES[profileId];
                 const checked = snapshot.config.aiFillProfiles.includes(profileId);
@@ -484,7 +583,7 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="space-y-2">
               <span className="block text-label text-ink-primary">胜利模式</span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-2">
                 {VICTORY_MODE_OPTIONS.map((opt) => {
                   const active = snapshot.config.victoryMode === opt.id;
                   return (
@@ -511,7 +610,7 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
             {snapshot.config.victoryMode === 'dual' && (
               <div className="space-y-2">
                 <span className="block text-label text-ink-primary">净现金目标</span>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-3 gap-2">
                   {CASH_GOAL_PRESETS.map((goal) => {
                     const active = snapshot.config.cashGoal === goal;
                     return (
@@ -541,7 +640,7 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="space-y-2">
               <span className="block text-label text-ink-primary">经济压力</span>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 {PRESSURE_MODE_OPTIONS.map((opt) => {
                   const active = snapshot.config.pressureMode === opt.id;
                   return (
@@ -569,7 +668,7 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
               <span className="block text-label text-ink-primary">
                 对称阶段悬赏（全员同步开放 / 关闭）
               </span>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 {[
                   { value: true, label: '全员开放 5 环悬赏' },
                   { value: false, label: '全员关闭悬赏' },
@@ -594,6 +693,39 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
                   );
                 })}
               </div>
+            </div>
+          </div>
+
+          {/* 4. 每回合倒计时（超时自动 AI 托管） */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-label text-ink-primary">每回合倒计时（超时自动 AI 托管）</span>
+              <span className="font-numeric-badge text-caption text-ink-secondary tabular-nums">
+                当前 {snapshot.config.turnDurationSec ?? DEFAULT_TURN_DURATION_SEC} 秒
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {TURN_DURATION_PRESETS.map((sec) => {
+                const active =
+                  (snapshot.config.turnDurationSec ?? DEFAULT_TURN_DURATION_SEC) === sec;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() =>
+                      pushConfigUpdate({ ...snapshot.config, turnDurationSec: sec })
+                    }
+                    className={`atlas-focus-ring font-numeric-badge min-h-[44px] cursor-pointer rounded-lg border px-2 text-caption font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
+                      active
+                        ? 'border-border-bronze bg-primary text-ink-primary'
+                        : 'border-border-hairline bg-surface-parchment text-ink-secondary'
+                    }`}
+                  >
+                    {sec} 秒
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -638,8 +770,56 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
     );
   }
 
+  const matchesInviteSession =
+    savedSession !== null &&
+    initialInviteCode !== null &&
+    normalizeRoomCode(initialInviteCode) === savedSession.roomCode;
+
   return (
     <div className="space-y-5">
+      {savedSession && (
+        <div className="flex flex-col gap-3 rounded-xl border-2 border-primary bg-primary/12 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <AtlasIcon id="tile_portal" size={16} />
+              <span className="text-label font-semibold text-ink-primary">
+                {matchesInviteSession
+                  ? `检测到你已在邀请房间 ${savedSession.roomCode} 中`
+                  : `重连进行中的好友房间（${savedSession.roomCode}）`}
+              </span>
+            </div>
+            <p className="text-caption text-ink-secondary">
+              称谓：{savedSession.displayName} · 凭原席位令牌直接原位恢复，不覆盖单机存档
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <AtlasButton
+              type="button"
+              variant="primary"
+              disabled={busyAction !== null}
+              onClick={() => {
+                void handleReconnectSavedRoom(savedSession);
+              }}
+              className="min-h-[44px] px-4 text-caption"
+            >
+              {busyAction === 'reconnect' ? '正在重连…' : '原位重连'}
+            </AtlasButton>
+            <AtlasButton
+              type="button"
+              variant="secondary"
+              disabled={busyAction !== null}
+              onClick={() => {
+                clearRemoteSession();
+                setSavedSession(null);
+              }}
+              className="min-h-[44px] px-3 text-caption"
+            >
+              放弃凭证
+            </AtlasButton>
+          </div>
+        </div>
+      )}
+
       <div className="space-y-2">
         <label htmlFor="friend-room-name" className="block text-label text-ink-primary">
           你的联机称谓
@@ -692,6 +872,7 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
               <span>输入房间码加入</span>
             </div>
             <input
+              ref={joinCodeInputRef}
               aria-label="6 位房间码"
               type="text"
               maxLength={8}

@@ -41,8 +41,12 @@
 
 ## Deferred from: code review of 6-1-friend-room-invite-ai-fill-symmetric-server (2026-12-25)
 
-- **6.1-D1 (`workers/RoomDurableObject.ts:204-219, 933-996`)**：Cloudflare DO WebSocket Hibernation 下 `closeSocketsForSeat()` 后立即广播 `ROOM_SNAPSHOT` 时，需将待关闭 socket/seat 传入 `getConnectedSeats()` 排除，并在 Story 6.2 接入在线状态与断线原位重连时顺手做批量存储写入（减少 5-AI 连续步进的逐微步 DO storage 写放大）。
-- **6.1-D2 (`src/runtime/roomProtocol.ts:36-42, 129-135, 238-241`)**：`normalizeRoomDisplayName` 按 Unicode 码点切分而 Zod `.max(16)` 按 UTF-16 长度校验（非 BMP 字符边缘不一致）；可同时为 `_AssertGameCommandSchemaAligns` 补双向可赋值断言，并为 `RESOLVE_DEBT` 节点数组与 `clientSeq` 加安全上界。
-- **6.1-D3 (`workers/worker.ts:72-94`)**：公开的 `/api/rooms` 与 `/api/rooms/:code/join` 建议在 Story 6.2 补齐请求体字节大小上限、废弃 `WAITING` 房间 TTL 清理及恒定时间令牌比对。
-- **6.1-D4 (`src/ui/lobby/FriendRoomPanel.tsx` / `src/ui/drawers/TalentsDrawer.tsx` / `src/ui/lobby/LobbyView.tsx`)**：细节体验打磨——`?room=CODE` 进入后输入/按钮自动聚焦、离开 `?room=` 局后清理 URL query、`bountiesEnabled === false` 时悬赏抽屉明确展示“本房已关闭对称悬赏”、以及按钮组间距由 `gap-1.5` 扩至 `gap-2`（8px）。
-- **6.1-D5 (`src/state/gameStore.ts` / `src/ui/PlayableBoardView.tsx`)**：联机局图鉴/生涯统计与主动认输文案一致性微调，以及 `VICTORY_PROMPT` 期间胜者主动退房的对手端展示文案细化。
+- ~~**6.1-D1 (`workers/RoomDurableObject.ts:204-219, 933-996`)**~~ **[已于 Story 6.2 解决]**：`closeSocketsForSeat()` 返回待关闭 socket 集合并传入 `getConnectedSeats()` / `buildSnapshot()` / `broadcast()` 排除；`runAiFillTurnsIfNeeded()` 已改为 `try/finally` 批次结束后单次持久化，消除 5-AI 逐微步 DO storage 写放大。
+- ~~**6.1-D2 (`src/runtime/roomProtocol.ts:36-42, 129-135, 238-241`)**~~ **[已于 Story 6.2 解决]**：`SeatDisplayNameSchema` / `RequestDisplayNameSchema` 已改为按 Unicode 码点校验与 `normalizeRoomDisplayName` 对齐；`_AssertGameCommandSchemaAligns` 已升级为双向可赋值编译期断言；`RESOLVE_DEBT` 节点数组（`.max(72)`）与 `clientSeq`（`.max(Number.MAX_SAFE_INTEGER)`）已加上界。
+- ~~**6.1-D3 (`workers/worker.ts:72-94`)**~~ **[已于 Story 6.2 解决]**：公开 HTTP 接口 `/api/rooms`、`/join`、`/reconnect` 已加 16 KiB 请求体字节上限（超限 `413`）；`WAITING` 房间已接入 30 分钟 TTL 自动关闭 Alarm；令牌校验已切换为恒定时间 `constantTimeEqual()`。
+- ~~**6.1-D4 (`src/ui/lobby/FriendRoomPanel.tsx` / `src/ui/drawers/TalentsDrawer.tsx` / `src/ui/lobby/LobbyView.tsx`)**~~ **[已于 Story 6.2 解决]**：`?room=CODE` 进入后自动聚焦输入框、离开房间后经 `history.replaceState` 清理 `?room=` query、`bountiesEnabled === false` 时悬赏抽屉展示「本房已关闭对称悬赏」、等待室按钮组间距统一为 `gap-2`（8px）。
+- ~~**6.1-D5 (`src/state/gameStore.ts` / `src/ui/PlayableBoardView.tsx`)**~~ **[已于 Story 6.2 解决]**：联机认输与退房文案已与单机区分并同步清理联机凭证；`resolveRunEndFromTransition` 已修正 `VICTORY_PROMPT` 期间胜者主动退房的胜者归属与对手端结案提示文案（`winnerForfeitedDuringPrompt`）。
+
+## Deferred from: code review of 6-2-realtime-turn-sync-timer-reconnect (2026-12-24)
+
+- **6.2-D1 (`workers/RoomDurableObject.ts:550-559`)**：联机对局进入 `GAME_OVER` 后立即清除回合倒计时 Alarm，但已结案的 `PersistedRoomRecord` 仍常驻 DO storage 中；可在后续 Story 6.3 或运维清理中补齐结案后延迟清理 TTL（如 10 分钟后自动置 `CLOSED` 并回收 storage）。

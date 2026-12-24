@@ -546,6 +546,7 @@ export const UserSettingsRecordSchema = z.object({
   boardTheme: z.enum(['astral', 'parchment']),
   onboardingHintsDisabled: z.boolean(),
   dismissedHintIds: z.array(z.string().min(1)),
+  hideRemoteEmotes: z.boolean().optional(),
 });
 
 export interface UserSettingsRecord {
@@ -561,6 +562,7 @@ export interface UserSettingsRecord {
   readonly boardTheme: 'astral' | 'parchment';
   readonly onboardingHintsDisabled: boolean;
   readonly dismissedHintIds: readonly string[];
+  readonly hideRemoteEmotes?: boolean;
 }
 
 export function extractActiveRunSummary(state: GameState): ActiveRunSummary {
@@ -636,6 +638,7 @@ export function createDefaultUserSettings(now: number = Date.now()): UserSetting
     boardTheme: 'astral',
     onboardingHintsDisabled: false,
     dismissedHintIds: [],
+    hideRemoteEmotes: false,
   };
 }
 
@@ -721,6 +724,7 @@ const USER_SETTINGS_KNOWN_KEYS = new Set([
   'boardTheme',
   'onboardingHintsDisabled',
   'dismissedHintIds',
+  'hideRemoteEmotes',
 ]);
 
 function hasAtLeastOneKnownKey(
@@ -838,6 +842,8 @@ export function migrateUserSettingsRaw(raw: unknown, now: number = Date.now()): 
           : raw.onboardingHintsDisabled,
       dismissedHintIds:
         raw.dismissedHintIds === undefined ? defaults.dismissedHintIds : raw.dismissedHintIds,
+      hideRemoteEmotes:
+        raw.hideRemoteEmotes === undefined ? defaults.hideRemoteEmotes : raw.hideRemoteEmotes,
     };
   }
   return raw;
