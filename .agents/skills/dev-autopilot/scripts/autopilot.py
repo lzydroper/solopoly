@@ -386,9 +386,21 @@ class DirectGeminiBridge:
         wait_sec=120,
     ):
         ws = str(workspace or self.root).replace("\\", "/")
+        # Write multiline brief into ASK_GEMINI_TASKS_DIR so Windows npx.cmd NEVER truncates args at '\n'
+        tasks_dir = Path(self.env.get("ASK_GEMINI_TASKS_DIR") or (Path.home() / ".gemini-local-master-hub" / "receipts"))
+        tasks_dir.mkdir(parents=True, exist_ok=True)
+        brief_id = f"autopilot_brief_{int(time.time() * 1000)}_{os.getpid()}"
+        brief_path = tasks_dir / f"{brief_id}.md"
+        brief_path.write_text(task_prompt, encoding="utf-8")
+        brief_str = str(brief_path).replace("\\", "/")
+        single_line_task = (
+            f"Read and execute ALL instructions in {brief_str} inside workspace {ws} "
+            f"(mode={mode}), verify changes as instructed, and write the compact receipt."
+        )
+
         argv = self.base_cmd + [
             "--ask",
-            task_prompt,
+            single_line_task,
             "--mode",
             mode,
             "--workspace",
@@ -399,77 +411,84 @@ class DirectGeminiBridge:
         if new_chat:
             argv.append("--new-chat")
 
-        async with self.lock:
-            res = await asyncio.to_thread(
-                run_argv,
-                argv,
-                ws,
-                int(timeout_sec) + 45,
-                self.env,
-            )
-            parsed = extract_json_payload(res["stdout"]) or extract_json_payload(res["stderr"]) or {}
-            if not parsed:
-                return {
-                    "ok": False,
-                    "error": f"No JSON returned from ask-gemini-mcp (rc={res['returncode']}): "
-                    + tail_text(res["stdout"] + "\n" + res["stderr"], 800),
-                }
-
-            task_id = parsed.get("taskId") or parsed.get("task_id")
-            status_val = str(parsed.get("status") or "").lower()
-            is_pending = (
-                bool(task_id)
-                and (
-                    parsed.get("timedOut")
-                    or parsed.get("pending")
-                    or status_val in ("pending", "running", "timeout", "in_progress", "waiting")
-                    or (not parsed.get("ok") and not parsed.get("receipt") and not parsed.get("receiptContent"))
-                )
-            )
-
-            polls = 0
-            while is_pending and polls < max_polls:
-                polls += 1
-                poll_res = await asyncio.to_thread(
+        try:
+            async with self.lock:
+                res = await asyncio.to_thread(
                     run_argv,
-                    self.base_cmd + ["--result", str(task_id), "--wait", str(wait_sec), "--workspace", ws],
+                    argv,
                     ws,
-                    int(wait_sec) + 30,
+                    int(timeout_sec) + 45,
                     self.env,
                 )
-                polled = extract_json_payload(poll_res["stdout"]) or extract_json_payload(poll_res["stderr"]) or {}
-                if polled:
-                    parsed = polled
-                    status_val = str(parsed.get("status") or "").lower()
-                    is_pending = (
+                parsed = extract_json_payload(res["stdout"]) or extract_json_payload(res["stderr"]) or {}
+                if not parsed:
+                    return {
+                        "ok": False,
+                        "error": f"No JSON returned from ask-gemini-mcp (rc={res['returncode']}): "
+                        + tail_text(res["stdout"] + "\n" + res["stderr"], 800),
+                    }
+
+                task_id = parsed.get("taskId") or parsed.get("task_id")
+                status_val = str(parsed.get("status") or "").lower()
+                is_pending = (
+                    bool(task_id)
+                    and (
                         parsed.get("timedOut")
                         or parsed.get("pending")
-                        or status_val in ("pending", "running", "timeout", "in_progress", "waiting")
+                        or status_val in ("pending", "running", "timeout", "in_progress", "waiting", "pending_or_missing")
+                        or (not parsed.get("ok") and not parsed.get("receipt") and not parsed.get("receiptContent"))
                     )
-                    if parsed.get("ok") or parsed.get("receipt") or parsed.get("receiptContent") or parsed.get("done"):
-                        is_pending = False
-                else:
-                    break
+                )
 
-            receipt_text = (
-                parsed.get("receiptContent")
-                or parsed.get("receipt")
-                or parsed.get("summary")
-                or parsed.get("result")
-                or ""
-            )
-            if not receipt_text and parsed.get("receiptPath") and Path(parsed["receiptPath"]).exists():
-                receipt_text = Path(parsed["receiptPath"]).read_text(encoding="utf-8", errors="replace")
+                polls = 0
+                while is_pending and polls < max_polls:
+                    polls += 1
+                    poll_res = await asyncio.to_thread(
+                        run_argv,
+                        self.base_cmd + ["--result", str(task_id), "--wait", str(wait_sec), "--workspace", ws],
+                        ws,
+                        int(wait_sec) + 30,
+                        self.env,
+                    )
+                    polled = extract_json_payload(poll_res["stdout"]) or extract_json_payload(poll_res["stderr"]) or {}
+                    if polled:
+                        parsed = polled
+                        status_val = str(parsed.get("status") or "").lower()
+                        is_pending = (
+                            parsed.get("timedOut")
+                            or parsed.get("pending")
+                            or status_val in ("pending", "running", "timeout", "in_progress", "waiting", "pending_or_missing")
+                        )
+                        if parsed.get("ok") or parsed.get("receipt") or parsed.get("receiptContent") or parsed.get("done"):
+                            is_pending = False
+                    else:
+                        break
 
-            ok = bool(parsed.get("ok") or parsed.get("done") or (receipt_text and not is_pending))
-            return {
-                "ok": ok,
-                "task_id": task_id or "",
-                "polls": polls,
-                "receipt": str(receipt_text),
-                "raw": parsed,
-                "error": "" if ok else str(parsed.get("error") or f"Direct Gemini task unfinished (status={status_val})"),
-            }
+                receipt_text = (
+                    parsed.get("receiptContent")
+                    or parsed.get("receipt")
+                    or parsed.get("summary")
+                    or parsed.get("result")
+                    or ""
+                )
+                if not receipt_text and parsed.get("receiptPath") and Path(parsed["receiptPath"]).exists():
+                    receipt_text = Path(parsed["receiptPath"]).read_text(encoding="utf-8", errors="replace")
+
+                ok = bool(parsed.get("ok") or parsed.get("done") or (receipt_text and not is_pending))
+                return {
+                    "ok": ok,
+                    "task_id": task_id or "",
+                    "polls": polls,
+                    "receipt": str(receipt_text),
+                    "raw": parsed,
+                    "error": "" if ok else str(parsed.get("error") or f"Direct Gemini task unfinished (status={status_val})"),
+                }
+        finally:
+            try:
+                if brief_path.exists():
+                    brief_path.unlink()
+            except Exception:
+                pass
 
 
 # ---------------------------------------------------------------------------
@@ -1724,6 +1743,22 @@ async def process_work_item(
 
         report["phase_reached"] = "verify_gate"
         telemetry.flush()
+        post_dev_diff = await asyncio.to_thread(measure_diff_size, work_dir, baseline_commit)
+        if mode != "review-and-close" and post_dev_diff["files"] == 0:
+            msg = f"[{story_id}] Zero-diff guard triggered after Dev (0 files changed); requesting explicit implementation retry."
+            log(msg)
+            telemetry.record_log(msg)
+            retry_out = await execute_fix(
+                f"Zero-diff guard: NO files were modified in `{str(work_dir).replace(chr(92), '/')}`.\n"
+                f"Re-read the task requirements carefully and apply all required file edits now (hub_readwrite mode), then verify."
+            )
+            if retry_out.get("status") == "escalate":
+                report["status"] = "escalated"
+                report["escalation_reason"] = retry_out.get("escalation_reason") or retry_out.get("summary", "Escalated on zero-diff")
+                report["elapsed_sec"] = round(time.time() - started, 2)
+                telemetry.flush()
+                return report
+
         gate = await run_verify_gate(cfg, work_dir, story_id, telemetry, fix_fn=execute_fix)
         if not gate.get("passed"):
             report["status"] = "escalated" if gate.get("escalated") else "verify_failed"
