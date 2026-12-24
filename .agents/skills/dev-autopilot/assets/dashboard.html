@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Dev Autopilot V2.0 · 自动交付控制台</title>
+  <title>Dev Autopilot V2.2 · 自动交付控制台</title>
   <style>
     :root {
       --bg: #0b1020;
@@ -339,10 +339,12 @@
       document.getElementById('subtitle').textContent =
         `模式：${zh(MODE_ZH, data.mode)} ｜ 门禁：${data.verify_command || '无'} ｜ 自适应审查：${data.adaptive_routing ? '开启' : '关闭'} ｜ 目录：${data.workspace || ''}`;
 
-      const status = data.pause_requested && data.status === 'running' ? 'pausing' : (data.status || 'running');
+      const status = data.awaiting_approval
+        ? 'paused'
+        : (data.pause_requested && data.status === 'running' ? 'pausing' : (data.status || 'running'));
       const sp = document.getElementById('statusPill');
       sp.className = `pill ${status} ${(status === 'running' || status === 'pausing') ? 'pulse' : ''}`;
-      document.getElementById('statusText').textContent = zh(STATUS_ZH, status);
+      document.getElementById('statusText').textContent = data.awaiting_approval ? '待客户端授权' : zh(STATUS_ZH, status);
 
       document.getElementById('transportPill').textContent =
         `卸载：${zh(OFFLOAD_MODE_ZH, data.offload_mode)} · ${zh(TRANSPORT_ZH, data.offload_transport || 'direct')}`;
@@ -437,6 +439,9 @@
         else if (rep && rep.used_ask_gemini) badges.push(`<span class="pill gemini">Gemini MCP</span>`);
         if (rep && rep.same_chat_continuations > 0) badges.push(`<span class="pill">同对话续跑 ×${rep.same_chat_continuations}</span>`);
         if (rep && rep.new_chat_relays > 0) badges.push(`<span class="pill gemini">换新对话 ×${rep.new_chat_relays}</span>`);
+        if (rep && rep.artifact_accepted_count > 0) badges.push(`<span class="pill done">产物直通 ×${rep.artifact_accepted_count}</span>`);
+        if (rep && rep.delivery_retries > 0) badges.push(`<span class="pill paused">投递补发 ×${rep.delivery_retries}</span>`);
+        if (rep && rep.awaiting_approval) badges.push(`<span class="pill paused">待客户端授权</span>`);
         if (rep && rep.lane_branch) {
           const shortBr = rep.lane_branch.replace(/^autopilot\/lane-/, '泳道/');
           badges.push(`<span class="pill mono" title="${esc(rep.lane_branch)}">分支：${esc(shortBr)}</span>`);
@@ -489,6 +494,8 @@
       }).join('');
 
       const relayInfo = [];
+      if (data.artifact_accepted_count > 0) relayInfo.push(`产物直通 ×${data.artifact_accepted_count}`);
+      if (data.delivery_retries > 0) relayInfo.push(`投递补发 ×${data.delivery_retries}`);
       if (data.same_chat_continuations > 0) relayInfo.push(`同对话续跑 ×${data.same_chat_continuations}`);
       if (data.new_chat_relays > 0) relayInfo.push(`换新对话接力 ×${data.new_chat_relays}`);
       const relayNote = relayInfo.length ? ` ｜ ${relayInfo.join(' · ')}` : '';

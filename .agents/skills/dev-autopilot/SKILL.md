@@ -11,27 +11,34 @@ description: >-
   zero-CDN Mission Control dashboard with graceful pause.
 ---
 
-# Dev Autopilot (V2.1 — Universal Delivery Engine)
+# Dev Autopilot (V2.2 — Universal Delivery Engine)
 
 You are the **Human-Facing Orchestrator** wrapping [`scripts/autopilot.py`](./scripts/autopilot.py).
 
-## V2.1 Capabilities
+## V2.2 Capabilities
 
-1. **Concurrency-Safe Zero-Token Direct Gemini Bridge (`offload_transport: "direct"`)**:
-   - Python directly invokes local `node .../hub/ask-gemini-mcp.mjs` (auto-inherited
-     from `~/.gemini/config/plugins/ask-gemini/mcp_config.json`, zero `npx` cold-start),
-     consuming **0 Antigravity tokens** for Spec, Dev, Verify-Fix, and Review-Fix loops.
-   - **Hard Concurrency Invariant**: NEVER sends a continuation or `--new-chat`
-     while `ui.generating == true` or Hub `activeLocks` is held—completely preventing
-     two-chat concurrent write races.
-   - **Fine-Grained Status-Aware Polling**: `--timeout 150` + `--wait 45` polling
-     that waits patiently while `ui.generating == true`, yet detects silent stalls
-     within ~55s.
-   - **Two-Tier Relay (`same_chat_continuations=2`, `new_chat_relays=1`)**:
-     Tier 1 continues in the SAME chat (`new_chat=False`) on `STATUS: CONTINUE` or
-     partial diff progress; Tier 2 opens `--new-chat` ONLY after confirmed idle when
-     same-chat stalls or exhausts its cap, guarded by `git diff` SHA-256 fingerprints
-     and `last_chat_owner` tracking across parallel lanes.
+1. **Artifact-First 4-Branch Triage + Concurrency-Safe Zero-Token Gemini Bridge (`offload_transport: "direct"`)**:
+   - Python directly invokes local `node .../hub/ask-gemini-mcp.mjs --no-nudge`
+     (auto-inherited from `~/.gemini/config/plugins/ask-gemini/mcp_config.json`),
+     giving `autopilot.py` single-owner control over retries & triage with **0 Antigravity tokens**
+     for Spec, Dev, Verify-Fix, and Review-Fix loops.
+   - **Verified Send Delivery**: local adapter clears residual input text and
+     confirms the prompt left the input box (`generating == true || !sendTok`),
+     retrying up to 3 attempts instead of silently leaving text unsent.
+   - **4-Branch Deterministic Triage**:
+     1. *Branch 1 (Artifact-First)*: `.done.md` is a fast-path hint; if Gemini
+        hits its tool-call cap right after writing the Story spec or passing
+        Python's `verifyCommand`, advance immediately (`artifact_accepted`).
+     2. *Branch 2 (Delivery Failure)*: detects `send_not_confirmed` /
+        `idle_never_started` (0 diff) and retries delivery cleanly once without
+        opening stray chats or wasting continuation quota.
+     3. *Branch 3 (Partial-Work Two-Tier Relay)*: Tier-1 same-chat continuation
+        (`same_chat_continuations=2`) with exact verify error tail → Tier-2
+        fresh-chat relay (`new_chat_relays=1`), guarded by `git diff` SHA-256
+        fingerprints and `last_chat_owner`.
+     4. *Branch 4 (Approval & Concurrency Guard)*: immediately alerts on
+        `awaitingApproval` popups and strictly refuses concurrent chats while
+        `ui.generating == true` or Hub `activeLocks` is held.
    - **Invariant**: Independent Adversarial Reviewers ALWAYS run in fresh Antigravity
      contexts (`model="pro"` or `"inherit"`), never inside Gemini Desktop.
 2. **DAG Dependency Waves + Isolated `git worktree` Parallel Lanes (`parallel_lanes: true`)**:

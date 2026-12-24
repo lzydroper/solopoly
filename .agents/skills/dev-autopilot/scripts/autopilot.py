@@ -1,21 +1,24 @@
-"""Universal Multi-Agent Delivery Autopilot (V2.1) for Antigravity `run_workflow`.
+"""Universal Multi-Agent Delivery Autopilot (V2.2) for Antigravity `run_workflow`.
 
 Workspace-agnostic & framework-agnostic delivery engine:
-- V2.1 Concurrency-Safe Two-Tier Gemini Relay:
-  * Hard concurrency invariant: NEVER sends a continuation or `--new-chat`
-    unless BOTH `ui.generating == false` AND Hub `activeLocks == {}`.
-  * Fine-grained `--wait 45` status-aware polling: keeps waiting patiently
-    while `ui.generating == true`, but detects silent stalls within ~55s.
-  * Tier 1 (Same-Chat Continuation, `new_chat=False`, default max 2) ->
-    Tier 2 (Fresh-Chat Relay, `new_chat=True`, default max 1) guarded by
-    `git diff` SHA-256 fingerprint anti-loop detection and `last_chat_owner`
-    tracking across parallel DAG lanes.
-  * Wave-level shared status preflight + targeted-test prompt guidance so
-    local Gemini saves tool calls while Python runs the full hard verify gate.
+- V2.2 Artifact-First 4-Branch Triage State Machine:
+  * Single-owner retry control: invokes `ask-gemini-mcp --no-nudge` and reads
+    structured diagnostics (`delivered`, `sawGenerating`, `stillGenerating`,
+    `awaitingApproval`, `stage`).
+  * Branch 1 (Artifact-First Acceptance): `.done.md` is a fast-path hint, NOT
+    the sole source of truth—if Gemini hits tool-call cap right after writing
+    the target Story spec or passing Python's hard verify gate, advance immediately.
+  * Branch 2 (Delivery Failure Recovery): detects `send_not_confirmed` or
+    `idle_never_started` (0 diff) and retries delivery cleanly once without
+    burning continuation quota or spawning stray chats.
+  * Branch 3 (Partial-Work Two-Tier Relay): confirmed-idle Tier-1 same-chat
+    continuation (with exact verify error tail) -> Tier-2 fresh-chat relay,
+    guarded by `git diff` SHA-256 fingerprints and `last_chat_owner`.
+  * Branch 4 (Approval / Busy Safety Guard): immediately surfaces `awaitingApproval`
+    prompts and strictly refuses concurrent chats while `ui.generating` or Hub
+    `activeLocks` is active.
 - V2.0 Direct Zero-Token Gemini Bridge + DAG Worktree Parallel Lanes + Merge Arbiter
-  + Adaptive 3-Lens Review Routing.
-- V1.5 Pluggable Adapters (`bmad` / `markdown` / `inline`), Auto-Lessons
-  (`.autopilot-lessons.md`), and Chinese Zero-CDN Mission Control Dashboard.
+  + Adaptive 3-Lens Review Routing + Chinese Zero-CDN Mission Control Dashboard.
 """
 
 import asyncio
@@ -480,7 +483,8 @@ class DirectGeminiBridge:
             "--workspace",
             ws,
             "--timeout",
-            str(min(max(int(timeout_sec), 30), 165)),
+            str(min(max(int(timeout_sec), 30), 600)),
+            "--no-nudge",
         ]
         if new_chat:
             argv.append("--new-chat")
@@ -491,7 +495,11 @@ class DirectGeminiBridge:
             if not parsed:
                 return {
                     "ok": False,
+                    "stage": "cli_no_json",
+                    "delivered": False,
+                    "saw_generating": False,
                     "still_busy": False,
+                    "awaiting_approval": False,
                     "idle_confirmed": False,
                     "polls": 0,
                     "receipt": "",
@@ -502,21 +510,32 @@ class DirectGeminiBridge:
                 }
 
             task_id = parsed.get("taskId") or parsed.get("task_id")
+            stage = str(parsed.get("stage") or "").lower()
             status_val = str(parsed.get("status") or "").lower()
+            delivered = bool(parsed.get("delivered", stage != "send_not_confirmed"))
+            saw_generating = bool(parsed.get("sawGenerating", False))
+            awaiting_approval = bool(parsed.get("awaitingApproval", stage == "awaiting_approval"))
+            still_generating = bool(parsed.get("stillGenerating", False))
+
+            # Early deterministic stops from `--no-nudge` skip redundant --result polling!
+            early_terminal = stage in ("send_not_confirmed", "awaiting_approval", "idle_no_receipt", "idle_never_started")
             is_pending = (
-                bool(task_id)
+                (not early_terminal)
+                and bool(task_id)
                 and (
-                    parsed.get("timedOut")
+                    still_generating
+                    or parsed.get("timedOut")
                     or parsed.get("pending")
+                    or stage == "wait_receipt_timeout"
                     or status_val in ("pending", "running", "timeout", "in_progress", "waiting", "pending_or_missing")
-                    or (not parsed.get("ok") and not parsed.get("receipt") and not parsed.get("receiptContent"))
+                    or (not parsed.get("ok") and not parsed.get("receipt") and not parsed.get("receiptContent") and not parsed.get("result"))
                 )
             )
 
             polls = 0
             idle_streak = 0
-            still_busy = False
-            idle_confirmed = False
+            still_busy = still_generating
+            idle_confirmed = stage in ("idle_no_receipt", "idle_never_started", "send_not_confirmed")
 
             while is_pending and polls < max_polls:
                 polls += 1
@@ -536,32 +555,43 @@ class DirectGeminiBridge:
                         or parsed.get("pending")
                         or status_val in ("pending", "running", "timeout", "in_progress", "waiting", "pending_or_missing")
                     )
-                    if parsed.get("ok") or parsed.get("receipt") or parsed.get("receiptContent") or parsed.get("done"):
+                    if parsed.get("ok") or parsed.get("receipt") or parsed.get("receiptContent") or parsed.get("result") or parsed.get("done"):
                         is_pending = False
+                        still_busy = False
                         break
 
                 if is_pending:
                     is_idle, info = await self.check_idle_safe()
+                    if info.get("ui", {}).get("awaitingApproval"):
+                        awaiting_approval = True
+                        still_busy = False
+                        stage = "awaiting_approval"
+                        break
                     if is_idle:
                         idle_streak += 1
                         if log_fn:
                             log_fn(f"[gemini-poll] poll {polls}/{max_polls}: no receipt yet & Gemini idle ({idle_streak}/2)")
                         if idle_streak >= 2:
                             idle_confirmed = True
+                            still_busy = False
                             break
                         await asyncio.sleep(10)
                     else:
+                        saw_generating = True
                         idle_streak = 0
+                        still_busy = True
                         if log_fn:
                             log_fn(
                                 f"[gemini-poll] poll {polls}/{max_polls}: still active "
                                 f"(generating={info['generating']}, locks={len(info['activeLocks'])}); waiting patiently..."
                             )
 
-            if is_pending and not idle_confirmed:
-                is_idle, _ = await self.check_idle_safe()
+            if is_pending and not idle_confirmed and not awaiting_approval:
+                is_idle, info = await self.check_idle_safe()
                 still_busy = not is_idle
                 idle_confirmed = is_idle
+                if info.get("ui", {}).get("awaitingApproval"):
+                    awaiting_approval = True
 
             receipt_text = (
                 parsed.get("receiptContent")
@@ -577,14 +607,18 @@ class DirectGeminiBridge:
             signal, signal_detail = parse_receipt_signal(receipt_text)
             return {
                 "ok": ok,
+                "stage": stage or ("completed" if ok else "unfinished"),
+                "delivered": delivered,
+                "saw_generating": saw_generating,
                 "still_busy": still_busy,
+                "awaiting_approval": awaiting_approval,
                 "idle_confirmed": idle_confirmed,
                 "task_id": task_id or "",
                 "polls": polls,
                 "receipt": str(receipt_text),
                 "signal": signal,
                 "signal_detail": signal_detail,
-                "error": "" if ok else str(parsed.get("error") or f"Direct Gemini task unfinished (status={status_val})"),
+                "error": "" if ok else str(parsed.get("error") or f"Direct Gemini unfinished (stage={stage or status_val})"),
             }
         finally:
             try:
@@ -602,9 +636,10 @@ class DirectGeminiBridge:
         baseline_commit="",
         initial_new_chat=True,
         allow_relay=True,
+        artifact_check_fn=None,
         log_fn=None,
     ):
-        """Concurrency-safe two-tier relay: Tier 1 same-chat -> Tier 2 fresh-chat."""
+        """V2.2 Artifact-First 4-Branch Triage + Concurrency-Safe Two-Tier Relay."""
         d = self.cfg["defaults"]
         timeout_sec = int(d.get("geminiTimeoutSec", 150))
         poll_wait_sec = int(d.get("geminiPollWaitSec", 45))
@@ -616,30 +651,90 @@ class DirectGeminiBridge:
         calls = 0
         same_chat_used = 0
         new_chat_used = 0
+        delivery_retries = 0
+        artifact_accepted = False
         total_polls = 0
+        last_artifact_note = ""
+
+        def pack(ok, escalate=False, escalate_reason="", triage="", receipt="", error="", awaiting_approval=False):
+            return {
+                "ok": ok,
+                "escalate": escalate,
+                "escalate_reason": escalate_reason,
+                "awaiting_approval": awaiting_approval,
+                "triage": triage,
+                "artifact_accepted": artifact_accepted,
+                "delivery_retries": delivery_retries,
+                "calls": calls,
+                "polls": total_polls,
+                "same_chat_continuations": same_chat_used,
+                "new_chat_relays": new_chat_used,
+                "receipt": receipt,
+                "error": error,
+            }
+
+        async def check_branch_4_and_1(cur, fp_initial, fp_current):
+            nonlocal artifact_accepted, last_artifact_note
+            # Branch 4: Awaiting approval or still generating -> HARD STOP (never concurrent write!)
+            if cur.get("awaiting_approval"):
+                return pack(
+                    False,
+                    escalate=True,
+                    awaiting_approval=True,
+                    triage="awaiting_approval",
+                    escalate_reason="Gemini Desktop 弹出人工授权确认窗（awaitingApproval），请在客户端确认后再继续。",
+                    receipt=cur["receipt"],
+                    error="awaiting_approval",
+                )
+            if cur.get("still_busy"):
+                return pack(
+                    False,
+                    escalate=True,
+                    triage="still_busy",
+                    escalate_reason="Gemini Desktop 仍在后台生成或持有 Hub 写锁，拒绝并发续跑以防写冲突。",
+                    receipt=cur["receipt"],
+                    error="still_busy",
+                )
+            if cur["signal"] == "ESCALATE":
+                return pack(
+                    False,
+                    escalate=True,
+                    triage="agent_escalate",
+                    escalate_reason=cur["signal_detail"] or cur["receipt"][:400],
+                    receipt=cur["receipt"],
+                    error=cur["signal_detail"],
+                )
+            # Branch 1A: Clean receipt fast-path
+            if cur["ok"] and cur["signal"] != "CONTINUE":
+                return pack(True, triage="receipt_complete", receipt=cur["receipt"])
+            # Branch 1B: Artifact-First acceptance (Gemini finished writing files, hit tool cap before .done.md!)
+            if artifact_check_fn is not None and fp_current != fp_initial:
+                art = await artifact_check_fn()
+                if art.get("ready"):
+                    artifact_accepted = True
+                    msg = f"[{owner_id}] [triage:artifact-accepted] Missing .done.md, but deliverable verified on disk: {art.get('reason', 'ok')}"
+                    if log_fn:
+                        log_fn(msg)
+                    return pack(True, triage="artifact_accepted", receipt=cur["receipt"] or art.get("reason", ""))
+                last_artifact_note = art.get("error_tail") or art.get("reason") or ""
+            return None
 
         async with self.lock:
-            # Concurrency pre-check: refuse starting if Gemini.exe is still generating from outside!
             is_idle, info = await self.check_idle_safe()
             if not is_idle:
-                return {
-                    "ok": False,
-                    "escalate": True,
-                    "escalate_reason": (
+                return pack(
+                    False,
+                    escalate=True,
+                    triage="busy_before_dispatch",
+                    escalate_reason=(
                         f"Gemini Desktop busy before dispatch (generating={info['generating']}, "
                         f"activeLocks={list(info['activeLocks'].keys())}); refused concurrent write."
                     ),
-                    "calls": 0,
-                    "polls": 0,
-                    "same_chat_continuations": 0,
-                    "new_chat_relays": 0,
-                    "receipt": "",
-                    "error": "Gemini Desktop busy before dispatch",
-                }
+                    error="Gemini Desktop busy before dispatch",
+                )
 
-            # If caller requested same-chat reuse, verify this owner still owns the active chat!
             effective_new_chat = True if (initial_new_chat or self.last_chat_owner != owner_id) else False
-            fp_prev = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
+            fp_initial = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
 
             cur = await self._single_ask_unlocked(
                 task_prompt, mode, ws, effective_new_chat, timeout_sec, poll_wait_sec, max_polls, log_fn=log_fn
@@ -649,77 +744,79 @@ class DirectGeminiBridge:
             total_polls += cur["polls"]
             fp_now = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
 
-            def is_done(r):
-                return r["ok"] and r["signal"] not in ("CONTINUE", "ESCALATE")
+            decided = await check_branch_4_and_1(cur, fp_initial, fp_now)
+            if decided is not None:
+                return decided
 
-            if cur["signal"] == "ESCALATE":
-                return {
-                    "ok": False,
-                    "escalate": True,
-                    "escalate_reason": cur["signal_detail"] or cur["receipt"][:400],
-                    "calls": calls,
-                    "polls": total_polls,
-                    "same_chat_continuations": same_chat_used,
-                    "new_chat_relays": new_chat_used,
-                    "receipt": cur["receipt"],
-                    "error": cur["signal_detail"],
-                }
-
-            if cur["still_busy"]:
-                return {
-                    "ok": False,
-                    "escalate": True,
-                    "escalate_reason": "Gemini Desktop still generating / activeLocks held after max polls; refused concurrent continuation to prevent file race.",
-                    "calls": calls,
-                    "polls": total_polls,
-                    "same_chat_continuations": same_chat_used,
-                    "new_chat_relays": new_chat_used,
-                    "receipt": cur["receipt"],
-                    "error": "Gemini Desktop still generating after max polls",
-                }
-
-            if is_done(cur):
-                return {
-                    "ok": True,
-                    "escalate": False,
-                    "calls": calls,
-                    "polls": total_polls,
-                    "same_chat_continuations": same_chat_used,
-                    "new_chat_relays": new_chat_used,
-                    "receipt": cur["receipt"],
-                    "error": "",
-                }
-
-            # --- Tier 1: Same-Chat Continuations (new_chat=False) ---
-            need_more = (cur["signal"] == "CONTINUE") or (cur["idle_confirmed"] and fp_now != fp_prev)
-            while need_more and same_chat_used < max_same_chat:
-                # Hard concurrency invariant before sending "continue"
+            # --- Branch 2: Delivery Failure / Never Started (retry delivery ONCE, no stray new chat) ---
+            delivery_failed = (not cur.get("delivered")) or (
+                cur.get("stage") == "idle_never_started" and not cur.get("saw_generating") and fp_now == fp_initial
+            )
+            if delivery_failed:
+                if log_fn:
+                    log_fn(
+                        f"[{owner_id}] [triage:delivery-retry] Prompt not submitted/started "
+                        f"(stage={cur.get('stage')}, delivered={cur.get('delivered')}); retrying delivery once."
+                    )
                 is_idle, info = await self.check_idle_safe()
                 if not is_idle:
-                    return {
-                        "ok": False,
-                        "escalate": True,
-                        "escalate_reason": (
+                    return pack(
+                        False,
+                        escalate=True,
+                        triage="busy_before_delivery_retry",
+                        escalate_reason="Gemini became busy before delivery retry; refused duplicate send.",
+                        error="busy_before_delivery_retry",
+                    )
+                delivery_retries += 1
+                cur = await self._single_ask_unlocked(
+                    task_prompt, mode, ws, False, timeout_sec, poll_wait_sec, max_polls, log_fn=log_fn
+                )
+                calls += 1
+                total_polls += cur["polls"]
+                fp_now = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
+
+                decided = await check_branch_4_and_1(cur, fp_initial, fp_now)
+                if decided is not None:
+                    return decided
+
+                still_undelivered = (not cur.get("delivered")) or (
+                    cur.get("stage") == "idle_never_started" and not cur.get("saw_generating") and fp_now == fp_initial
+                )
+                if still_undelivered:
+                    return pack(
+                        False,
+                        escalate=False,
+                        triage="delivery_failed",
+                        receipt=cur["receipt"],
+                        error=f"UIA delivery failed after retry (stage={cur.get('stage')}, delivered={cur.get('delivered')})",
+                    )
+
+            # --- Branch 3: Partial Work / Tool-Call Exhausted -> Tier-1 Same-Chat -> Tier-2 Fresh-Chat ---
+            while same_chat_used < max_same_chat:
+                is_idle, info = await self.check_idle_safe()
+                if not is_idle:
+                    return pack(
+                        False,
+                        escalate=True,
+                        triage="busy_before_tier1",
+                        escalate_reason=(
                             f"Refused Tier-1 continuation: Gemini still busy "
                             f"(generating={info['generating']}, locks={list(info['activeLocks'].keys())})."
                         ),
-                        "calls": calls,
-                        "polls": total_polls,
-                        "same_chat_continuations": same_chat_used,
-                        "new_chat_relays": new_chat_used,
-                        "receipt": cur["receipt"],
-                        "error": "Gemini still busy before Tier-1 continuation",
-                    }
+                        receipt=cur["receipt"],
+                        error="Gemini still busy before Tier-1 continuation",
+                    )
 
                 same_chat_used += 1
                 if log_fn:
-                    log_fn(f"[{owner_id}] Tier-1 same-chat continuation {same_chat_used}/{max_same_chat} (new_chat=False)")
+                    log_fn(f"[{owner_id}] [triage:partial-work] Tier-1 same-chat continuation {same_chat_used}/{max_same_chat}")
                 fp_before_step = fp_now
+                extra_diag = f"\nLatest verification/artifact check note:\n{tail_text(last_artifact_note, 2000)}\n" if last_artifact_note else ""
                 cont_prompt = (
                     f"Continue completing the remaining unfinished requirements for `{owner_id}` in `{str(ws).replace(chr(92), '/')}`.\n"
-                    f"Do NOT re-read files you already finished modifying unless needed.\n"
-                    f"Run targeted unit tests for your edits (outer Python runs full verification). Do NOT run git commit.\n"
-                    f"Start your compact receipt with `STATUS: COMPLETE` when done, or `STATUS: CONTINUE` with remaining items if tool-call limit hits again."
+                    f"Do NOT re-read files you already finished modifying unless needed.{extra_diag}\n"
+                    f"Run fast targeted unit tests for your edits (outer Python runs full verification). Do NOT run git commit.\n"
+                    f"Start your compact receipt with `STATUS: COMPLETE` when done, or `STATUS: CONTINUE` with remaining items."
                 )
                 cur = await self._single_ask_unlocked(
                     cont_prompt, mode, ws, False, timeout_sec, poll_wait_sec, max_polls, log_fn=log_fn
@@ -728,75 +825,41 @@ class DirectGeminiBridge:
                 total_polls += cur["polls"]
                 fp_now = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
 
-                if cur["signal"] == "ESCALATE":
-                    return {
-                        "ok": False,
-                        "escalate": True,
-                        "escalate_reason": cur["signal_detail"] or cur["receipt"][:400],
-                        "calls": calls,
-                        "polls": total_polls,
-                        "same_chat_continuations": same_chat_used,
-                        "new_chat_relays": new_chat_used,
-                        "receipt": cur["receipt"],
-                        "error": cur["signal_detail"],
-                    }
-                if cur["still_busy"]:
-                    return {
-                        "ok": False,
-                        "escalate": True,
-                        "escalate_reason": "Gemini still generating after Tier-1 continuation max polls; refused concurrent chat.",
-                        "calls": calls,
-                        "polls": total_polls,
-                        "same_chat_continuations": same_chat_used,
-                        "new_chat_relays": new_chat_used,
-                        "receipt": cur["receipt"],
-                        "error": "Gemini still generating",
-                    }
-                if is_done(cur):
-                    return {
-                        "ok": True,
-                        "escalate": False,
-                        "calls": calls,
-                        "polls": total_polls,
-                        "same_chat_continuations": same_chat_used,
-                        "new_chat_relays": new_chat_used,
-                        "receipt": cur["receipt"],
-                        "error": "",
-                    }
-                # Anti-loop check: if same-chat continuation made zero file progress, break to Tier-2!
+                decided = await check_branch_4_and_1(cur, fp_initial, fp_now)
+                if decided is not None:
+                    return decided
+
                 if fp_now == fp_before_step:
                     if log_fn:
                         log_fn(f"[{owner_id}] Tier-1 same-chat produced 0 new diff progress; escalating to Tier-2 fresh chat.")
                     break
 
-            # --- Tier 2: Fresh-Chat Relay (new_chat=True, ONLY after confirmed idle) ---
             while new_chat_used < max_new_chat:
                 is_idle, info = await self.check_idle_safe()
                 if not is_idle:
-                    return {
-                        "ok": False,
-                        "escalate": True,
-                        "escalate_reason": (
+                    return pack(
+                        False,
+                        escalate=True,
+                        triage="busy_before_tier2",
+                        escalate_reason=(
                             f"Refused Tier-2 --new-chat relay: previous chat still active "
                             f"(generating={info['generating']}, locks={list(info['activeLocks'].keys())})."
                         ),
-                        "calls": calls,
-                        "polls": total_polls,
-                        "same_chat_continuations": same_chat_used,
-                        "new_chat_relays": new_chat_used,
-                        "receipt": cur["receipt"],
-                        "error": "Previous chat still active before Tier-2 relay",
-                    }
+                        receipt=cur["receipt"],
+                        error="Previous chat still active before Tier-2 relay",
+                    )
 
                 new_chat_used += 1
                 if log_fn:
-                    log_fn(f"[{owner_id}] Tier-2 fresh-chat relay {new_chat_used}/{max_new_chat} (confirmed idle, new_chat=True)")
+                    log_fn(f"[{owner_id}] [triage:partial-work] Tier-2 fresh-chat relay {new_chat_used}/{max_new_chat} (confirmed idle)")
                 fp_before_relay = fp_now
                 diff_stat = await asyncio.to_thread(get_diff_context, ws, baseline_commit)
+                extra_diag = f"\nLatest verification/artifact check note:\n{tail_text(last_artifact_note, 2000)}\n" if last_artifact_note else ""
                 relay_prompt = (
                     f"HANDOFF RELAY (Fresh Chat #{new_chat_used}) for `{owner_id}` in `{str(ws).replace(chr(92), '/')}`.\n\n"
-                    f"Work already completed in this workspace (preserve valid edits):\n{diff_stat}\n\n"
-                    f"Previous session handoff notes:\n{tail_text(cur['receipt'], 1600) or '(no receipt written)'}\n\n"
+                    f"Work already completed in this workspace (preserve valid edits):\n{diff_stat}\n"
+                    f"{extra_diag}\n"
+                    f"Previous session handoff notes:\n{tail_text(cur['receipt'], 1400) or '(no receipt written)'}\n\n"
                     f"Original Task Brief (finish ALL remaining uncompleted items):\n{task_prompt}"
                 )
                 cur = await self._single_ask_unlocked(
@@ -807,56 +870,22 @@ class DirectGeminiBridge:
                 total_polls += cur["polls"]
                 fp_now = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
 
-                if cur["signal"] == "ESCALATE":
-                    return {
-                        "ok": False,
-                        "escalate": True,
-                        "escalate_reason": cur["signal_detail"] or cur["receipt"][:400],
-                        "calls": calls,
-                        "polls": total_polls,
-                        "same_chat_continuations": same_chat_used,
-                        "new_chat_relays": new_chat_used,
-                        "receipt": cur["receipt"],
-                        "error": cur["signal_detail"],
-                    }
-                if cur["still_busy"]:
-                    return {
-                        "ok": False,
-                        "escalate": True,
-                        "escalate_reason": "Gemini still generating after Tier-2 relay max polls; refused concurrent chat.",
-                        "calls": calls,
-                        "polls": total_polls,
-                        "same_chat_continuations": same_chat_used,
-                        "new_chat_relays": new_chat_used,
-                        "receipt": cur["receipt"],
-                        "error": "Gemini still generating",
-                    }
-                if is_done(cur):
-                    return {
-                        "ok": True,
-                        "escalate": False,
-                        "calls": calls,
-                        "polls": total_polls,
-                        "same_chat_continuations": same_chat_used,
-                        "new_chat_relays": new_chat_used,
-                        "receipt": cur["receipt"],
-                        "error": "",
-                    }
+                decided = await check_branch_4_and_1(cur, fp_initial, fp_now)
+                if decided is not None:
+                    return decided
+
                 if fp_now == fp_before_relay:
                     if log_fn:
                         log_fn(f"[{owner_id}] Tier-2 fresh-chat relay produced 0 new diff progress; stopping relay.")
                     break
 
-            return {
-                "ok": False,
-                "escalate": False,
-                "calls": calls,
-                "polls": total_polls,
-                "same_chat_continuations": same_chat_used,
-                "new_chat_relays": new_chat_used,
-                "receipt": cur["receipt"],
-                "error": cur["error"] or f"Unfinished after {same_chat_used} same-chat + {new_chat_used} fresh-chat relays",
-            }
+            return pack(
+                False,
+                escalate=False,
+                triage="relay_exhausted",
+                receipt=cur["receipt"],
+                error=cur["error"] or f"Unfinished after {same_chat_used} same-chat + {new_chat_used} fresh-chat relays",
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -1296,8 +1325,8 @@ class LiveTelemetry:
                 pass
 
         self.state = {
-            "schema_version": 4,
-            "engine_version": "2.1",
+            "schema_version": 5,
+            "engine_version": "2.2",
             "project": cfg["projectName"],
             "workspace": str(root),
             "workflow_type": cfg["workflowType"],
@@ -1321,6 +1350,9 @@ class LiveTelemetry:
             "direct_gemini_calls": 0,
             "same_chat_continuations": 0,
             "new_chat_relays": 0,
+            "artifact_accepted_count": 0,
+            "delivery_retries": 0,
+            "awaiting_approval": False,
             "current_wave": 0,
             "waves": [
                 {
@@ -1893,6 +1925,9 @@ async def process_work_item(
         "direct_gemini_calls": 0,
         "same_chat_continuations": 0,
         "new_chat_relays": 0,
+        "artifact_accepted_count": 0,
+        "delivery_retries": 0,
+        "awaiting_approval": False,
         "offload_by_phase": {"creator": "none", "dev": "none", "fix": "none"},
         "elapsed_sec": 0,
     })
@@ -1907,12 +1942,41 @@ async def process_work_item(
         report["direct_gemini_calls"] += g_res.get("calls", 0)
         report["same_chat_continuations"] += g_res.get("same_chat_continuations", 0)
         report["new_chat_relays"] += g_res.get("new_chat_relays", 0)
+        report["delivery_retries"] += g_res.get("delivery_retries", 0)
+        if g_res.get("artifact_accepted"):
+            report["artifact_accepted_count"] += 1
+            telemetry.state["artifact_accepted_count"] += 1
+        if g_res.get("awaiting_approval"):
+            report["awaiting_approval"] = True
+            telemetry.state["awaiting_approval"] = True
         telemetry.state["direct_gemini_calls"] += g_res.get("calls", 0)
         telemetry.state["same_chat_continuations"] += g_res.get("same_chat_continuations", 0)
         telemetry.state["new_chat_relays"] += g_res.get("new_chat_relays", 0)
+        telemetry.state["delivery_retries"] += g_res.get("delivery_retries", 0)
         if g_res.get("calls", 0) > 0:
             report["used_ask_gemini"] = True
         telemetry.flush()
+
+    async def creator_artifact_check():
+        if not use_mini_spec and item.get("story_file"):
+            sf_path = work_dir / item["story_file"]
+            if sf_path.exists() and sf_path.stat().st_size > 200:
+                return {"ready": True, "reason": f"Story spec file `{item['story_file']}` written ({sf_path.stat().st_size} bytes)"}
+            return {"ready": False, "reason": f"Target story file `{item['story_file']}` missing or empty"}
+        return {"ready": False, "reason": "Mini-spec requires receipt text"}
+
+    async def dev_artifact_check():
+        verify_cmd = (cfg.get("verifyCommand") or "").strip()
+        if not verify_cmd:
+            return {"ready": True, "reason": "Code diff present on disk (no verifyCommand configured)"}
+        v_res = await asyncio.to_thread(run_shell, verify_cmd, work_dir, 600)
+        if v_res["returncode"] == 0:
+            return {"ready": True, "reason": f"Code diff passed `{verify_cmd}` ({v_res['elapsed_sec']}s)"}
+        return {
+            "ready": False,
+            "reason": f"`{verify_cmd}` failed (rc={v_res['returncode']})",
+            "error_tail": tail_text(v_res["stdout"] + "\n" + v_res["stderr"], 3000),
+        }
 
     # --- Mode: review-only ---
     if mode == "review-only":
@@ -1947,6 +2011,7 @@ async def process_work_item(
                     baseline_commit=baseline_commit,
                     initial_new_chat=True,
                     allow_relay=True,
+                    artifact_check_fn=None if use_mini_spec else creator_artifact_check,
                     log_fn=lambda m: (log(m), telemetry.record_log(m)),
                 )
                 record_gemini_stats(g_res)
@@ -2002,6 +2067,7 @@ async def process_work_item(
     # --- Phase 2: Implement + Deterministic Verify Gate ---
     dev_box = {"handle": None}
     dev_session_heavy = {"flag": False}
+    dev_already_verified = {"ok": False}
 
     def get_native_dev():
         if dev_box["handle"] is None:
@@ -2032,6 +2098,7 @@ async def process_work_item(
                 baseline_commit=baseline_commit,
                 initial_new_chat=use_fresh_chat,
                 allow_relay=True,
+                artifact_check_fn=dev_artifact_check,
                 log_fn=lambda m: (log(m), telemetry.record_log(m)),
             )
             record_gemini_stats(g_fix)
@@ -2078,6 +2145,7 @@ async def process_work_item(
                     baseline_commit=baseline_commit,
                     initial_new_chat=True,
                     allow_relay=True,
+                    artifact_check_fn=dev_artifact_check,
                     log_fn=lambda m: (log(m), telemetry.record_log(m)),
                 )
                 record_gemini_stats(g_dev)
@@ -2092,8 +2160,10 @@ async def process_work_item(
                 if g_dev["ok"]:
                     report["offload_by_phase"]["dev"] = "direct-cli"
                     dev_done_directly = True
+                    if g_dev.get("artifact_accepted") and (cfg.get("verifyCommand") or "").strip():
+                        dev_already_verified["ok"] = True
                     msg = (
-                        f"[{story_id}] Direct Gemini Dev finished (0 AGY tokens, calls={g_dev['calls']}, "
+                        f"[{story_id}] Direct Gemini Dev finished (0 AGY tokens, triage={g_dev.get('triage')}, calls={g_dev['calls']}, "
                         f"polls={g_dev['polls']}, same_chat={g_dev['same_chat_continuations']}, relays={g_dev['new_chat_relays']})"
                     )
                     log(msg)
@@ -2150,7 +2220,13 @@ async def process_work_item(
                 telemetry.flush()
                 return report
 
-        gate = await run_verify_gate(cfg, work_dir, story_id, telemetry, fix_fn=execute_fix)
+        if dev_already_verified["ok"]:
+            msg = f"[{story_id}] Verify gate already passed during Artifact-First triage; skipping duplicate run."
+            log(msg)
+            telemetry.record_log(msg)
+            gate = {"passed": True, "attempts": 1, "elapsed_sec": 0}
+        else:
+            gate = await run_verify_gate(cfg, work_dir, story_id, telemetry, fix_fn=execute_fix)
         if not gate.get("passed"):
             report["status"] = "escalated" if gate.get("escalated") else "verify_failed"
             report["escalation_reason"] = gate.get("escalation_reason") or gate.get("error", "Verify failed")
@@ -2355,7 +2431,7 @@ if dry_run:
     bridge_preview = DirectGeminiBridge(workspace_root, cfg)
     plan = {
         "status": "dry_run",
-        "engine_version": "2.1",
+        "engine_version": "2.2",
         "workspace": str(workspace_root),
         "project": cfg["projectName"],
         "workflow_type": cfg["workflowType"],
@@ -2558,7 +2634,7 @@ else:
 
     final_summary = {
         "status": batch_state["overall_status"],
-        "engine_version": "2.1",
+        "engine_version": "2.2",
         "halt_reason": batch_state["halt_reason"],
         "project": cfg["projectName"],
         "task_source": task_source,
@@ -2569,6 +2645,9 @@ else:
         "direct_gemini_calls": telemetry.state["direct_gemini_calls"],
         "same_chat_continuations": telemetry.state["same_chat_continuations"],
         "new_chat_relays": telemetry.state["new_chat_relays"],
+        "artifact_accepted_count": telemetry.state["artifact_accepted_count"],
+        "delivery_retries": telemetry.state["delivery_retries"],
+        "awaiting_approval": telemetry.state["awaiting_approval"],
         "parallel_lanes": cfg["defaults"]["parallelLanes"],
         "waves": telemetry.state["waves"],
         "dashboard_url": dashboard_url,
@@ -2578,8 +2657,10 @@ else:
         "results": item_reports,
     }
     log(
-        f"Dev Autopilot V2.1 finished: status={batch_state['overall_status']}, "
+        f"Dev Autopilot V2.2 finished: status={batch_state['overall_status']}, "
         f"direct_gemini_calls={telemetry.state['direct_gemini_calls']}, "
+        f"artifact_accepted={telemetry.state['artifact_accepted_count']}, "
+        f"delivery_retries={telemetry.state['delivery_retries']}, "
         f"same_chat={telemetry.state['same_chat_continuations']}, relays={telemetry.state['new_chat_relays']}, "
         f"elapsed={final_summary['elapsed_sec']}s, total_tokens={usage.get('total_tokens', 0)}"
     )
