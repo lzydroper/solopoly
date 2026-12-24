@@ -28,7 +28,7 @@ import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Lock, Thread
 
 
 # ---------------------------------------------------------------------------
@@ -696,6 +696,7 @@ class LiveTelemetry:
         self.latest_ptr = base / "latest.json"
         self.server = None
         self.url = ""
+        self._flush_lock = Lock()
 
         if self.pause_flag.exists():
             try:
@@ -765,22 +766,36 @@ class LiveTelemetry:
         self.flush()
 
     def flush(self):
-        self.state["elapsed_sec"] = round(time.time() - self.state["started_epoch"], 2)
-        self.state["pause_requested"] = self.is_pause_requested()
-        try:
-            self.state["tokens"] = tokens_used()
-        except Exception:
-            pass
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, self.state_path)
-        try:
-            self.latest_ptr.write_text(
-                json.dumps({"slug": self.slug, "runtime_dir": str(self.runtime_dir), "updated_epoch": time.time()}),
-                encoding="utf-8",
-            )
-        except Exception:
-            pass
+        with self._flush_lock:
+            self.state["elapsed_sec"] = round(time.time() - self.state["started_epoch"], 2)
+            self.state["pause_requested"] = self.is_pause_requested()
+            try:
+                self.state["tokens"] = tokens_used()
+            except Exception:
+                pass
+            payload = json.dumps(self.state, ensure_ascii=False, indent=2)
+            tmp = self.state_path.with_suffix(".tmp")
+            replaced = False
+            for attempt in range(5):
+                try:
+                    tmp.write_text(payload, encoding="utf-8")
+                    os.replace(tmp, self.state_path)
+                    replaced = True
+                    break
+                except (PermissionError, OSError):
+                    time.sleep(0.03 * (attempt + 1))
+            if not replaced:
+                try:
+                    self.state_path.write_text(payload, encoding="utf-8")
+                except Exception:
+                    pass
+            try:
+                self.latest_ptr.write_text(
+                    json.dumps({"slug": self.slug, "runtime_dir": str(self.runtime_dir), "updated_epoch": time.time()}),
+                    encoding="utf-8",
+                )
+            except Exception:
+                pass
 
     def start_dashboard(self, preferred_port=4399):
         telemetry = self
