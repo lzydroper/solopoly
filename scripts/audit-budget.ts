@@ -79,6 +79,14 @@ function formatReport(report: FullBudgetAuditReport): string {
   lines.push(
     `    - min ${p.minMs}ms | avg ${p.avgMs}ms | P95 ${p.p95Ms}ms | max ${p.maxMs}ms / 预算 < ${p.budgetMs}ms`,
   );
+
+  const cf = report.cloudflareDelivery;
+  lines.push(
+    `[6] Cloudflare Pages 交付头与站点图标: ${cf.passed ? 'PASS' : 'FAIL'} (已检 ${cf.checkedHeadersFiles.join(', ') || '无'}, favicon.svg ${cf.faviconPublicBytes} B)`,
+  );
+  for (const v of cf.violations) {
+    lines.push(`    ! VIOLATION: ${v}`);
+  }
   lines.push('----------------------------------------------------------------------');
   lines.push(`总结论: ${report.passed ? 'ALL HARD BUDGETS PASSED' : 'BUDGET AUDIT FAILED'}`);
   lines.push('======================================================================');

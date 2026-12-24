@@ -145,6 +145,7 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none;
     background-color: var(--color-surface-sky);
     color: var(--color-ink-primary);
     font-family: var(--font-body);
@@ -298,7 +299,12 @@
 
     .hud-dock-landscape-compact {
       padding-top: 0.25rem;
-      padding-bottom: 0.25rem;
+      padding-bottom: calc(var(--safe-bottom) + 0.25rem);
+    }
+
+    .hud-drawer-landscape-compact {
+      bottom: calc(var(--safe-bottom) + 4.15rem);
+      height: min(calc(100dvh - var(--safe-top) - var(--safe-bottom) - 8.25rem), 340px);
     }
   }
 }

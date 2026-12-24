@@ -47,7 +47,7 @@ export function DrawerShell({
     <aside
       role="dialog"
       aria-label={ariaLabel}
-      className="safe-pad-bottom fixed inset-x-0 bottom-0 z-30 mx-auto flex h-[72dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border-t-2 border-t-primary/65 border-x border-border-bronze/85 bg-surface-parchment shadow-(--shadow-drawer) md:bottom-[4.5rem] md:h-[min(68vh,580px)] md:w-[calc(100%-1.5rem)] md:rounded-2xl md:border md:border-t-2 md:border-t-primary/70"
+      className="safe-pad-bottom safe-pad-left safe-pad-right hud-drawer-landscape-compact fixed inset-x-0 bottom-0 z-30 mx-auto flex h-[72dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border-t-2 border-t-primary/65 border-x border-border-bronze/85 bg-surface-parchment shadow-(--shadow-drawer) md:bottom-[4.5rem] md:h-[min(68vh,580px)] md:w-[calc(100%-1.5rem)] md:rounded-2xl md:border md:border-t-2 md:border-t-primary/70"
     >
       {/* 移动端顶部拖手条 */}
       <div

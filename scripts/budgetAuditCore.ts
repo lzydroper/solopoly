@@ -20,6 +20,7 @@ import { ITEM_IDS, type ItemId, type NodeId, type PlayerId } from '../src/types/
 export const NON_AUDIO_DIST_BUDGET_BYTES = 3 * 1024 * 1024; // 3 MiB
 export const SFX_BUDGET_BYTES = 500 * 1024; // 500 KiB
 export const BGM_TRACK_BUDGET_BYTES = 8 * 1024 * 1024; // 8 MiB per track
+export const FAVICON_MAX_BYTES = 4 * 1024; // 4 KiB
 export const PERSISTENCE_P95_BUDGET_MS = 50;
 
 export const FORBIDDEN_DEV_SYMBOLS: readonly string[] = Object.freeze([
@@ -127,6 +128,14 @@ export interface PersistenceBenchmarkResult {
   readonly budgetMs: number;
 }
 
+export interface CloudflareDeliveryAuditResult {
+  readonly passed: boolean;
+  readonly checkedHeadersFiles: readonly string[];
+  readonly faviconPublicBytes: number;
+  readonly faviconDistBytes: number | null;
+  readonly violations: readonly string[];
+}
+
 export interface FullBudgetAuditReport {
   readonly passed: boolean;
   readonly generatedAt: string;
@@ -135,6 +144,7 @@ export interface FullBudgetAuditReport {
   readonly devTreeShake: DevTreeShakeAuditResult;
   readonly staticRedlines: StaticRedlineAuditResult;
   readonly persistenceBenchmark: PersistenceBenchmarkResult;
+  readonly cloudflareDelivery: CloudflareDeliveryAuditResult;
 }
 
 function normalizePosix(p: string): string {
@@ -917,6 +927,203 @@ export function benchmarkPersistenceWrite(iterations = 50): PersistenceBenchmark
   };
 }
 
+export function parseCloudflareHeaders(content: string): Map<string, Map<string, string[]>> {
+  const blocks = new Map<string, Map<string, string[]>>();
+  let currentPath: string | null = null;
+  const lines = content.split(/\r?\n/);
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    const isIndented = rawLine.startsWith(' ') || rawLine.startsWith('\t');
+    if (!isIndented) {
+      currentPath = trimmed;
+      if (!blocks.has(currentPath)) {
+        blocks.set(currentPath, new Map());
+      }
+      continue;
+    }
+
+    if (!currentPath) continue;
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx <= 0) continue;
+
+    const headerName = trimmed.slice(0, colonIdx).trim().toLowerCase();
+    const headerValue = trimmed.slice(colonIdx + 1).trim();
+    const map = blocks.get(currentPath)!;
+    const list = map.get(headerName) ?? [];
+    list.push(headerValue);
+    map.set(headerName, list);
+  }
+
+  return blocks;
+}
+
+export function auditCloudflareDelivery(
+  projectRoot: string,
+  distDir: string,
+): CloudflareDeliveryAuditResult {
+  const violations: string[] = [];
+  const checkedHeadersFiles: string[] = [];
+  const emojiRe = /\p{Extended_Pictographic}/u;
+
+  const verifyHeadersFile = (filePath: string, label: string): void => {
+    if (!existsSync(filePath)) {
+      violations.push(`${label} not found`);
+      return;
+    }
+    checkedHeadersFiles.push(label);
+    const content = readFileSync(filePath, 'utf8');
+    const blocks = parseCloudflareHeaders(content);
+
+    const getHeaderValues = (pathKey: string, headerKey: string): string[] => {
+      const block = blocks.get(pathKey);
+      if (!block) return [];
+      return block.get(headerKey.toLowerCase()) ?? [];
+    };
+
+    const requireBlockHeader = (
+      pathKey: string,
+      headerKey: string,
+      predicate: (val: string) => boolean,
+      desc: string,
+    ): void => {
+      const vals = getHeaderValues(pathKey, headerKey);
+      if (vals.length === 0 || !vals.some(predicate)) {
+        violations.push(`${label} [${pathKey}] missing or invalid ${headerKey} (${desc})`);
+      }
+    };
+
+    // 1. /* global security headers
+    requireBlockHeader(
+      '/*',
+      'X-Content-Type-Options',
+      (v) => v.toLowerCase() === 'nosniff',
+      'nosniff',
+    );
+    requireBlockHeader(
+      '/*',
+      'X-Frame-Options',
+      (v) => v.toUpperCase() === 'DENY',
+      'DENY',
+    );
+    requireBlockHeader(
+      '/*',
+      'Referrer-Policy',
+      (v) => v.toLowerCase() === 'strict-origin-when-cross-origin',
+      'strict-origin-when-cross-origin',
+    );
+    requireBlockHeader(
+      '/*',
+      'Content-Security-Policy',
+      (v) => v.includes("default-src 'self'"),
+      "default-src 'self'",
+    );
+
+    // 2. HTML entrypoints must-revalidate
+    for (const htmlPath of ['/', '/index.html']) {
+      requireBlockHeader(
+        htmlPath,
+        'Cache-Control',
+        (v) => /\bmax-age=0\b/i.test(v) && /\bmust-revalidate\b/i.test(v),
+        'max-age=0, must-revalidate',
+      );
+    }
+
+    // 3. Immutable hashed JS/CSS assets
+    for (const assetPath of ['/assets/*.js', '/assets/*.css']) {
+      requireBlockHeader(
+        assetPath,
+        'Cache-Control',
+        (v) => /\bmax-age=31536000\b/i.test(v) && /\bimmutable\b/i.test(v),
+        'max-age=31536000, immutable',
+      );
+    }
+
+    // 4. Streaming BGM cache + Range support
+    requireBlockHeader(
+      '/assets/audio/bgm/*',
+      'Cache-Control',
+      (v) => /\bmax-age=\d+\b/i.test(v),
+      'Cache-Control max-age',
+    );
+    requireBlockHeader(
+      '/assets/audio/bgm/*',
+      'Accept-Ranges',
+      (v) => v.toLowerCase() === 'bytes',
+      'bytes',
+    );
+  };
+
+  verifyHeadersFile(resolve(projectRoot, 'public/_headers'), 'public/_headers');
+  const distExists = existsSync(distDir);
+  if (distExists) {
+    verifyHeadersFile(resolve(distDir, '_headers'), 'dist/_headers');
+  }
+
+  const verifyFaviconFile = (filePath: string, label: string): number | null => {
+    if (!existsSync(filePath)) {
+      violations.push(`${label} not found`);
+      return null;
+    }
+    const buf = readFileSync(filePath);
+    const bytes = buf.byteLength;
+    if (bytes === 0) {
+      violations.push(`${label} is empty`);
+    } else if (bytes > FAVICON_MAX_BYTES) {
+      violations.push(`${label} exceeds ${FAVICON_MAX_BYTES} B limit (${bytes} B)`);
+    }
+    const text = buf.toString('utf8');
+    if (!/<svg\b/i.test(text)) {
+      violations.push(`${label} does not contain a valid <svg> root`);
+    }
+    for (const u of findExternalUrls(text)) {
+      violations.push(`${label} contains external URL: ${u}`);
+    }
+    if (emojiRe.test(text)) {
+      violations.push(`${label} contains forbidden native Emoji`);
+    }
+    return bytes;
+  };
+
+  const faviconPublicBytes =
+    verifyFaviconFile(resolve(projectRoot, 'public/favicon.svg'), 'public/favicon.svg') ?? 0;
+  const faviconDistBytes = distExists
+    ? verifyFaviconFile(resolve(distDir, 'favicon.svg'), 'dist/favicon.svg')
+    : null;
+
+  const verifyHtmlFaviconLink = (filePath: string, label: string): void => {
+    if (!existsSync(filePath)) {
+      violations.push(`${label} not found`);
+      return;
+    }
+    const html = readFileSync(filePath, 'utf8');
+    const linkTags = html.match(/<link\b[^>]*>/gi) ?? [];
+    const hasIconLink = linkTags.some(
+      (tag) =>
+        /\brel\s*=\s*['"]icon['"]/i.test(tag) &&
+        /\bhref\s*=\s*['"]\.?\/favicon\.svg['"]/i.test(tag),
+    );
+    if (!hasIconLink) {
+      violations.push(`${label} missing <link rel="icon" ... href="/favicon.svg"> registration`);
+    }
+  };
+
+  verifyHtmlFaviconLink(resolve(projectRoot, 'index.html'), 'index.html');
+  if (distExists) {
+    verifyHtmlFaviconLink(resolve(distDir, 'index.html'), 'dist/index.html');
+  }
+
+  return {
+    passed: violations.length === 0,
+    checkedHeadersFiles,
+    faviconPublicBytes,
+    faviconDistBytes,
+    violations,
+  };
+}
+
 export function runFullBudgetAudit(
   projectRoot: string,
   distDir: string = resolve(projectRoot, 'dist'),
@@ -927,13 +1134,15 @@ export function runFullBudgetAudit(
   const devTreeShake = auditDevTreeShake(distDir);
   const staticRedlines = auditStaticRedlines(projectRoot);
   const persistenceBenchmark = benchmarkPersistenceWrite(50);
+  const cloudflareDelivery = auditCloudflareDelivery(projectRoot, distDir);
 
   const passed =
     distBudgets.passed &&
     zeroCdn.passed &&
     devTreeShake.passed &&
     staticRedlines.passed &&
-    persistenceBenchmark.passed;
+    persistenceBenchmark.passed &&
+    cloudflareDelivery.passed;
 
   return {
     passed,
@@ -943,5 +1152,6 @@ export function runFullBudgetAudit(
     devTreeShake,
     staticRedlines,
     persistenceBenchmark,
+    cloudflareDelivery,
   };
 }

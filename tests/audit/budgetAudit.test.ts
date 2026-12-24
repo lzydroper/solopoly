@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
 import {
+  auditCloudflareDelivery,
   auditDevTreeShake,
   auditDistBudgets,
   auditStaticRedlines,
@@ -422,5 +423,120 @@ describe('Story 5.2 — budgetAuditCore 自动化硬预算与红线审计单测'
     expect(bench.p95Ms).toBeLessThan(PERSISTENCE_P95_BUDGET_MS);
     expect(bench.maxMs).toBeLessThan(PERSISTENCE_P95_BUDGET_MS);
     expect(bench.passed).toBe(true);
+  });
+
+  describe('Story 5.3 — auditCloudflareDelivery 交付头与站点图标守卫', () => {
+    const VALID_HEADERS = [
+      '/*',
+      '  X-Content-Type-Options: nosniff',
+      '  X-Frame-Options: DENY',
+      '  Referrer-Policy: strict-origin-when-cross-origin',
+      "  Content-Security-Policy: default-src 'self'; script-src 'self'",
+      '',
+      '/',
+      '  Cache-Control: public, max-age=0, must-revalidate',
+      '',
+      '/index.html',
+      '  Cache-Control: public, max-age=0, must-revalidate',
+      '',
+      '/assets/*.js',
+      '  Cache-Control: public, max-age=31536000, immutable',
+      '',
+      '/assets/*.css',
+      '  Cache-Control: public, max-age=31536000, immutable',
+      '',
+      '/assets/audio/bgm/*',
+      '  Cache-Control: public, max-age=604800',
+      '  Accept-Ranges: bytes',
+    ].join('\n');
+
+    const VALID_SVG =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#F4EAD5" stroke="#3A2B1F" stroke-width="2"/></svg>';
+
+    const VALID_HTML =
+      '<!doctype html><html><head><link rel="icon" type="image/svg+xml" href="/favicon.svg" /></head><body></body></html>';
+
+    it('合规夹具（含 public 与 dist）全部通过', () => {
+      const root = createTempDir('dafuwen-cf-ok-');
+      const dist = join(root, 'dist');
+      mkdirSync(join(root, 'public'), { recursive: true });
+      mkdirSync(dist, { recursive: true });
+
+      writeFileSync(join(root, 'public/_headers'), VALID_HEADERS);
+      writeFileSync(join(root, 'public/favicon.svg'), VALID_SVG);
+      writeFileSync(join(root, 'index.html'), VALID_HTML);
+      writeFileSync(join(dist, '_headers'), VALID_HEADERS);
+      writeFileSync(join(dist, 'favicon.svg'), VALID_SVG);
+      writeFileSync(join(dist, 'index.html'), VALID_HTML);
+
+      const res = auditCloudflareDelivery(root, dist);
+      expect(res.violations).toEqual([]);
+      expect(res.passed).toBe(true);
+      expect(res.checkedHeadersFiles).toEqual(['public/_headers', 'dist/_headers']);
+      expect(res.faviconPublicBytes).toBeGreaterThan(0);
+      expect(res.faviconDistBytes).toBe(res.faviconPublicBytes);
+    });
+
+    it('缺失 HTML must-revalidate、缺失 BGM Accept-Ranges 或路径块归属错位时精准失败', () => {
+      const root = createTempDir('dafuwen-cf-bad-headers-');
+      const dist = join(root, 'dist-missing');
+      mkdirSync(join(root, 'public'), { recursive: true });
+
+      // 故意把 immutable 放到 /，且把 Accept-Ranges 放到 /*，同时缺失 /index.html 与 /assets/*.js
+      const misplacedHeaders = [
+        '/*',
+        '  X-Content-Type-Options: nosniff',
+        '  X-Frame-Options: DENY',
+        '  Referrer-Policy: strict-origin-when-cross-origin',
+        "  Content-Security-Policy: default-src 'self'",
+        '  Accept-Ranges: bytes',
+        '',
+        '/',
+        '  Cache-Control: public, max-age=31536000, immutable',
+        '',
+        '/assets/*.css',
+        '  Cache-Control: public, max-age=31536000, immutable',
+        '',
+        '/assets/audio/bgm/*',
+        '  Cache-Control: public, max-age=604800',
+      ].join('\n');
+
+      writeFileSync(join(root, 'public/_headers'), misplacedHeaders);
+      writeFileSync(join(root, 'public/favicon.svg'), VALID_SVG);
+      writeFileSync(join(root, 'index.html'), VALID_HTML);
+
+      const res = auditCloudflareDelivery(root, dist);
+      expect(res.passed).toBe(false);
+      expect(res.violations.some((v) => v.includes('[/]') && v.includes('must-revalidate'))).toBe(true);
+      expect(res.violations.some((v) => v.includes('[/index.html]') && v.includes('must-revalidate'))).toBe(true);
+      expect(res.violations.some((v) => v.includes('[/assets/*.js]') && v.includes('immutable'))).toBe(true);
+      expect(res.violations.some((v) => v.includes('[/assets/audio/bgm/*]') && v.includes('Accept-Ranges'))).toBe(true);
+    });
+
+    it('缺失 favicon.svg、缺 index.html 注册或 favicon.svg 含外链/原生 Emoji 时精准失败', () => {
+      const missingRoot = createTempDir('dafuwen-cf-no-icon-');
+      mkdirSync(join(missingRoot, 'public'), { recursive: true });
+      writeFileSync(join(missingRoot, 'public/_headers'), VALID_HEADERS);
+      writeFileSync(join(missingRoot, 'index.html'), '<!doctype html><html><head></head><body></body></html>');
+
+      const missingRes = auditCloudflareDelivery(missingRoot, join(missingRoot, 'dist-absent'));
+      expect(missingRes.passed).toBe(false);
+      expect(missingRes.violations.some((v) => v.includes('public/favicon.svg not found'))).toBe(true);
+      expect(missingRes.violations.some((v) => v.includes('index.html missing <link rel="icon"'))).toBe(true);
+
+      const badIconRoot = createTempDir('dafuwen-cf-bad-svg-');
+      mkdirSync(join(badIconRoot, 'public'), { recursive: true });
+      writeFileSync(join(badIconRoot, 'public/_headers'), VALID_HEADERS);
+      writeFileSync(join(badIconRoot, 'index.html'), VALID_HTML);
+      writeFileSync(
+        join(badIconRoot, 'public/favicon.svg'),
+        '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://cdn.example.com/a.png"/><text>🧭</text></svg>',
+      );
+
+      const badIconRes = auditCloudflareDelivery(badIconRoot, join(badIconRoot, 'dist-absent'));
+      expect(badIconRes.passed).toBe(false);
+      expect(badIconRes.violations.some((v) => v.includes('external URL'))).toBe(true);
+      expect(badIconRes.violations.some((v) => v.includes('native Emoji'))).toBe(true);
+    });
   });
 });

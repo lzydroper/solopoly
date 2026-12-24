@@ -895,9 +895,9 @@ export function PlayableBoardView() {
 
       {/* 顶部双浮岛 HUD（左右独立悬浮胶囊，中央彻底敞开棋盘视野；层级高于 S12/S14 遮罩） */}
       <div className="safe-pad-top safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 top-0 z-[35] flex flex-col items-center px-2 pt-1.5 md:px-3 md:pt-2">
-        <header className="pointer-events-none flex w-full max-w-[1440px] items-center justify-between gap-2 xl:grid xl:grid-cols-[1fr_auto_1fr]">
+        <header className="pointer-events-none flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-1 sm:flex-nowrap sm:gap-2 xl:grid xl:grid-cols-[1fr_auto_1fr]">
           {/* 左浮岛：金币目标 + 建材/秘晶 + 可点击区域印章胶囊（图标 x/5） */}
-          <div className="hud-top-landscape-compact pointer-events-auto flex h-11 min-w-0 items-center gap-2 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-2.5 shadow-(--shadow-hud) md:h-12 md:gap-2.5 md:px-3.5 xl:justify-self-start">
+          <div className="hud-top-landscape-compact pointer-events-auto flex h-[35px] max-w-full shrink-0 items-center gap-1.5 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-2 shadow-(--shadow-hud) sm:h-11 sm:gap-2 sm:px-2.5 md:h-12 md:gap-2.5 md:px-3.5 xl:justify-self-start">
             {/* 金币 + 桌面目标进度条 */}
             <div className="flex shrink-0 items-center gap-1.5" aria-label="当前净现金">
               <AtlasIcon id="badge_gold" size={16} />
@@ -976,7 +976,7 @@ export function PlayableBoardView() {
           </div>
 
           {/* 右浮岛：变长项（局势）置最左，定宽项（R回合/天气/战况/设置）右锚定不抖动 */}
-          <div className="hud-top-landscape-compact pointer-events-auto flex h-11 shrink-0 items-center gap-1 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-2 shadow-(--shadow-hud) md:h-12 md:gap-1.5 md:px-3 xl:justify-self-end">
+          <div className="hud-top-landscape-compact pointer-events-auto ml-auto flex h-[35px] max-w-full shrink-0 items-center gap-1 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-2 shadow-(--shadow-hud) sm:ml-0 sm:h-11 md:h-12 md:gap-1.5 md:px-3 xl:justify-self-end">
             {/* 局势排名入口（放在右侧岛最左端：名字与金额长度变化仅向左伸缩，不推挤 Rx 与天气） */}
             {leaderSummary && (
               <>
@@ -1421,7 +1421,7 @@ export function PlayableBoardView() {
 
       {/* 底部纯对称 4 键工具栏（无常驻快捷键，道具数量以右上角红点角标提示，四键宽度严格均衡） */}
       {!shouldHideBottomDockForPending(showHumanPending ? (pending?.kind ?? null) : null) && (
-      <footer className="safe-pad-bottom hud-dock-landscape-compact pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-2 pb-2 md:px-3 md:pb-3">
+      <footer className="safe-pad-bottom safe-pad-left safe-pad-right hud-dock-landscape-compact pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-2 pb-2 md:px-3 md:pb-3">
         <div className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-border-bronze/85 bg-surface-parchment/96 px-2 py-1.5 shadow-(--shadow-hud) sm:gap-1.5 sm:px-2.5">
           <button
             type="button"
