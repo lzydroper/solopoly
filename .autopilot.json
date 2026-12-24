@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "projectName": "DaFuWen",
   "workflowType": "bmad-gds",
   "verifyCommand": "pnpm verify",
@@ -8,15 +8,29 @@
     "storiesDir": "_bmad-output/implementation-artifacts",
     "deferredWork": "_bmad-output/implementation-artifacts/deferred-work.md",
     "projectContext": "_bmad-output/project-context.md",
-    "planningDir": "_bmad-output/planning-artifacts"
+    "planningDir": "_bmad-output/planning-artifacts",
+    "markdownTasks": "",
+    "lessonsFile": ".autopilot-lessons.md"
   },
   "defaults": {
     "mode": "full",
+    "taskSource": "auto",
+    "specStyle": "auto",
+    "deliveryMode": "commit",
     "offloadMode": "auto",
+    "offloadTransport": "direct",
     "strictReview": false,
+    "adaptiveRouting": true,
+    "adaptiveStrictFiles": 10,
+    "adaptiveStrictLines": 400,
+    "parallelLanes": false,
+    "maxParallel": 2,
     "maxFixRounds": 2,
     "maxVerifyRetries": 2,
     "autoCommit": true,
+    "lessonsEnabled": true,
+    "dashboard": true,
+    "dashboardPort": 4399,
     "models": {
       "creator": "inherit",
       "dev": "inherit",
@@ -24,7 +38,7 @@
       "clerk": "flash"
     },
     "budget": {
-      "maxSeconds": 1800,
+      "maxSeconds": 2700,
       "maxAgents": 16,
       "maxTokens": null
     }
