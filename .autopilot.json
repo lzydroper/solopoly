@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "projectName": "DaFuWen",
+  "workflowType": "bmad-gds",
+  "verifyCommand": "pnpm verify",
+  "paths": {
+    "sprintStatus": "_bmad-output/implementation-artifacts/sprint-status.yaml",
+    "storiesDir": "_bmad-output/implementation-artifacts",
+    "deferredWork": "_bmad-output/implementation-artifacts/deferred-work.md",
+    "projectContext": "_bmad-output/project-context.md",
+    "planningDir": "_bmad-output/planning-artifacts"
+  },
+  "defaults": {
+    "mode": "full",
+    "offloadMode": "auto",
+    "strictReview": false,
+    "maxFixRounds": 2,
+    "maxVerifyRetries": 2,
+    "autoCommit": true,
+    "models": {
+      "creator": "inherit",
+      "dev": "inherit",
+      "reviewer": "pro",
+      "clerk": "flash"
+    },
+    "budget": {
+      "maxSeconds": 1800,
+      "maxAgents": 16,
+      "maxTokens": null
+    }
+  },
+  "escalationRules": [
+    "Modifying core GDD gameplay rules or altering/dropping story acceptance criteria",
+    "Adding a new third-party runtime dependency",
+    "Major subjective UI/art/UX visual trade-offs not already decided in DESIGN.md or EXPERIENCE.md",
+    "Same blocking review finding failing after maxFixRounds"
+  ]
+}

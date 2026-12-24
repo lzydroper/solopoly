@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "verify": "pnpm test && pnpm build",
     "sim": "node --experimental-strip-types scripts/simulate.ts"
   },
   "dependencies": {
