@@ -60,4 +60,34 @@ describe('headlessSim balance simulation runner', () => {
     expect(fastRun.pacing.avgTurns).toBeGreaterThan(0);
     expect(fastRun.pacing.avgTurns).toBeLessThan(60);
   });
+
+  it('honors balanceOverride.defaultCashGoal when cashGoal is omitted (R-4)', () => {
+    const overridden = runHeadlessSimulation({
+      games: 2,
+      aiCount: 2,
+      seedPrefix: 'unit-sim-r4-cash-goal',
+      balanceOverride: {
+        defaultCashGoal: 10000,
+      },
+    });
+    const explicit = runHeadlessSimulation({
+      games: 2,
+      aiCount: 2,
+      seedPrefix: 'unit-sim-r4-cash-goal',
+      cashGoal: 10000,
+      balanceOverride: {
+        defaultCashGoal: 10000,
+      },
+    });
+
+    expect(overridden.options.cashGoal).toBe(10000);
+    expect(overridden.stability.completedGames).toBe(2);
+    expect(overridden.stability.nanViolations).toBe(0);
+    expect(overridden.stability.uncaughtExceptions).toBe(0);
+    expect(overridden.pacing.avgTurns).toBe(explicit.pacing.avgTurns);
+    expect(overridden.pacing.victoryReasons).toEqual(explicit.pacing.victoryReasons);
+    expect(overridden.settlements.totalEffectiveSettlements).toBe(
+      explicit.settlements.totalEffectiveSettlements,
+    );
+  });
 });
