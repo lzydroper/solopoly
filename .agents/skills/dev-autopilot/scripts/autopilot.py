@@ -1,36 +1,30 @@
-"""Universal Multi-Agent Delivery Autopilot (V2.2) for Antigravity `run_workflow`.
+"""Universal Multi-Agent Delivery Autopilot (V3.0) for Antigravity `run_workflow`.
 
-Workspace-agnostic & framework-agnostic delivery engine:
-- V2.2 Artifact-First 4-Branch Triage State Machine:
-  * Single-owner retry control: invokes `ask-gemini-mcp --no-nudge` and reads
-    structured diagnostics (`delivered`, `sawGenerating`, `stillGenerating`,
-    `awaitingApproval`, `stage`).
-  * Branch 1 (Artifact-First Acceptance): `.done.md` is a fast-path hint, NOT
-    the sole source of truth—if Gemini hits tool-call cap right after writing
-    the target Story spec or passing Python's hard verify gate, advance immediately.
-  * Branch 2 (Delivery Failure Recovery): detects `send_not_confirmed` or
-    `idle_never_started` (0 diff) and retries delivery cleanly once without
-    burning continuation quota or spawning stray chats.
-  * Branch 3 (Partial-Work Two-Tier Relay): confirmed-idle Tier-1 same-chat
-    continuation (with exact verify error tail) -> Tier-2 fresh-chat relay,
-    guarded by `git diff` SHA-256 fingerprints and `last_chat_owner`.
-  * Branch 4 (Approval / Busy Safety Guard): immediately surfaces `awaitingApproval`
-    prompts and strictly refuses concurrent chats while `ui.generating` or Hub
-    `activeLocks` is active.
-- V2.0 Direct Zero-Token Gemini Bridge + DAG Worktree Parallel Lanes + Merge Arbiter
-  + Adaptive 3-Lens Review Routing + Chinese Zero-CDN Mission Control Dashboard.
+Clean, high-resilience hybrid architecture:
+- Deterministic Python Hard Skeleton (0 LLM tokens):
+  * Task Source Adapters: BMAD (`sprint-status.yaml`), Markdown (`TODO.md`), Inline (`Args.tasks`)
+  * DAG Dependency Wave Scheduler + Isolated `git worktree` Parallel Lanes + Merge Arbiter
+  * Objective Hard Verify Gate (`verifyCommand`, e.g., `pnpm verify`) + Zero-Diff Guard
+  * Adaptive Review Router (diff size -> single `pro` vs 3-lens parallel `pro`)
+  * Budget Circuit Breaker (`with_budget`) + Zero-CDN Live Chinese Mission Control Dashboard
+- Cheap `flash` Supervisor Agent (Spec Creator, Dev, Fix, Delivery Clerk):
+  * Decomposes multi-task stories into small self-contained chunks (3-6 files / 1-2 tasks)
+    before calling `ask_gemini` MCP, avoiding Gemini Desktop per-turn tool-call exhaustion.
+  * Semantically verifies `git diff` + story checkboxes after every chunk (handling missing
+    receipts or partial work cleanly) and seamlessly finishes minor gaps or falls back
+    natively on GUI hiccups.
+- Fresh-Context Independent Adversarial Reviewer (`pro`):
+  * Strictly isolated in Antigravity `pro` context(s); never shares implementation bias and
+    never delegates review to Gemini Desktop.
 """
 
 import asyncio
-import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import time
-import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -73,38 +67,6 @@ def run_shell(cmd, cwd, timeout=600, env=None):
         }
 
 
-def run_argv(argv, cwd, timeout=200, env=None):
-    """Run an argv list without shell quoting issues."""
-    started = time.time()
-    try:
-        proc = subprocess.run(
-            argv,
-            cwd=str(cwd),
-            shell=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            env=env,
-        )
-        return {
-            "returncode": proc.returncode,
-            "stdout": proc.stdout or "",
-            "stderr": proc.stderr or "",
-            "elapsed_sec": round(time.time() - started, 2),
-            "timed_out": False,
-        }
-    except subprocess.TimeoutExpired as exc:
-        return {
-            "returncode": -1,
-            "stdout": (exc.stdout or "") if isinstance(exc.stdout, str) else "",
-            "stderr": f"Command timed out after {timeout}s",
-            "elapsed_sec": round(time.time() - started, 2),
-            "timed_out": True,
-        }
-
-
 def tail_text(text, max_chars=4500):
     if not text:
         return ""
@@ -116,55 +78,6 @@ def tail_text(text, max_chars=4500):
 def slugify(text):
     s = re.sub(r"[^a-zA-Z0-9._-]+", "-", str(text or "project")).strip("-").lower()
     return s[:48] or "project"
-
-
-def extract_json_payload(raw_text):
-    if not raw_text:
-        return None
-    start = raw_text.find("{")
-    end = raw_text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        return None
-    try:
-        return json.loads(raw_text[start : end + 1])
-    except Exception:
-        return None
-
-
-def parse_receipt_signal(receipt_text):
-    """Parse STATUS: COMPLETE | CONTINUE | ESCALATE: <reason> from receipt header."""
-    if not receipt_text:
-        return ("NONE", "")
-    lines = [ln.strip() for ln in str(receipt_text).splitlines() if ln.strip()][:8]
-    for ln in lines:
-        cleaned = re.sub(r"^[#>*`\-\s]+", "", ln).strip()
-        m = re.match(r"^STATUS\s*[:：]\s*(COMPLETE|CONTINUE|ESCALATE)(?:\s*[:：\-—]\s*(.*))?$", cleaned, flags=re.I)
-        if m:
-            return (m.group(1).upper(), (m.group(2) or "").strip())
-        em = re.match(r"^ESCALATE\s*[:：]\s*(.+)$", cleaned, flags=re.I)
-        if em:
-            return ("ESCALATE", em.group(1).strip())
-    return ("NONE", "")
-
-
-def compute_worktree_fingerprint(work_dir, baseline_commit):
-    """Zero-token SHA-256 fingerprint of tracked diff + untracked files to detect progress."""
-    h = hashlib.sha256()
-    st = run_shell("git status --porcelain", work_dir, timeout=20)["stdout"]
-    h.update(st.encode("utf-8", errors="replace"))
-    diff_cmd = f"git diff {baseline_commit}" if baseline_commit else "git diff"
-    df = run_shell(diff_cmd, work_dir, timeout=30)["stdout"]
-    h.update(df.encode("utf-8", errors="replace"))
-    untracked = run_shell("git ls-files --others --exclude-standard", work_dir, timeout=20)["stdout"]
-    for rel in sorted(u.strip() for u in untracked.splitlines() if u.strip()):
-        p = Path(work_dir) / rel
-        if p.exists() and p.is_file():
-            try:
-                stat = p.stat()
-                h.update(f"{rel}:{stat.st_size}:{int(stat.st_mtime_ns)}\n".encode("utf-8"))
-            except Exception:
-                h.update(rel.encode("utf-8"))
-    return h.hexdigest()
 
 
 def detect_verify_command(root):
@@ -255,7 +168,7 @@ def deep_merge(base, override):
 def load_config(root, runtime_args):
     wf_type = detect_workflow_type(root)
     base = {
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "projectName": root.name,
         "workflowType": wf_type,
         "verifyCommand": detect_verify_command(root),
@@ -274,12 +187,6 @@ def load_config(root, runtime_args):
             "specStyle": "auto",
             "deliveryMode": "commit",
             "offloadMode": "auto",
-            "offloadTransport": "direct",
-            "sameChatContinuations": 2,
-            "newChatRelays": 1,
-            "geminiTimeoutSec": 150,
-            "geminiPollWaitSec": 45,
-            "geminiMaxPolls": 10,
             "strictReview": False,
             "adaptiveRouting": True,
             "adaptiveStrictFiles": 10,
@@ -293,8 +200,8 @@ def load_config(root, runtime_args):
             "dashboard": True,
             "dashboardPort": 4399,
             "models": {
-                "creator": "inherit",
-                "dev": "inherit",
+                "creator": "flash",
+                "dev": "flash",
                 "reviewer": "pro",
                 "clerk": "flash",
             },
@@ -324,12 +231,6 @@ def load_config(root, runtime_args):
         "spec_style": "specStyle",
         "delivery_mode": "deliveryMode",
         "offload_mode": "offloadMode",
-        "offload_transport": "offloadTransport",
-        "same_chat_continuations": "sameChatContinuations",
-        "new_chat_relays": "newChatRelays",
-        "gemini_timeout_sec": "geminiTimeoutSec",
-        "gemini_poll_wait_sec": "geminiPollWaitSec",
-        "gemini_max_polls": "geminiMaxPolls",
         "strict_review": "strictReview",
         "adaptive_routing": "adaptiveRouting",
         "adaptive_strict_files": "adaptiveStrictFiles",
@@ -367,525 +268,6 @@ def load_config(root, runtime_args):
         d["budget"]["maxTokens"] = runtime_args["max_tokens"]
 
     return base
-
-
-# ---------------------------------------------------------------------------
-# V2.1 Concurrency-Safe Zero-Token Direct Gemini Bridge (Two-Tier Relay)
-# ---------------------------------------------------------------------------
-
-class DirectGeminiBridge:
-    """Invokes `ask-gemini-mcp` CLI directly from Python (0 Antigravity tokens).
-
-    V2.1 Safety & Speed Upgrades:
-    - Inherits zero-cold-start `node .../hub/ask-gemini-mcp.mjs` and env from
-      `~/.gemini/config/plugins/ask-gemini/mcp_config.json`.
-    - Enforces hard concurrency invariant: NEVER sends a same-chat continuation
-      or `--new-chat` while `ui.generating == true` or `hub.activeLocks` is held.
-    - Uses fine-grained `--wait 45` status-aware polling (waits patiently while
-      generating; breaks out in ~55s if Gemini silently stops without receipt).
-    - Tracks `last_chat_owner` so parallel lanes never collide on same-chat turns.
-    """
-
-    def __init__(self, root, cfg):
-        self.root = root
-        self.cfg = cfg
-        self.lock = asyncio.Lock()
-        self.last_chat_owner = None
-        self.base_cmd, self.env = self._discover_cli()
-        self.hub_url = self.env.get("GEMINI_HUB_URL", "http://127.0.0.1:28790").rstrip("/")
-
-    def _discover_cli(self):
-        env = dict(os.environ)
-        env.setdefault("GEMINI_HUB_URL", "http://127.0.0.1:28790")
-        cmd = "npx"
-        args = ["-y", "--package=gemini-local-master-hub@^2.11.2", "ask-gemini-mcp"]
-
-        cfg_path = Path.home() / ".gemini" / "config" / "plugins" / "ask-gemini" / "mcp_config.json"
-        if cfg_path.exists():
-            try:
-                data = json.loads(cfg_path.read_text(encoding="utf-8"))
-                srv = (data.get("mcpServers") or {}).get("bridge") or {}
-                if srv.get("command"):
-                    cmd = srv["command"]
-                if isinstance(srv.get("args"), list) and srv["args"]:
-                    args = list(srv["args"])
-                for k, v in (srv.get("env") or {}).items():
-                    env[str(k)] = str(v)
-            except Exception:
-                pass
-
-        resolved = shutil.which(cmd) or (shutil.which(cmd + ".cmd") if os.name == "nt" else None) or cmd
-        return [resolved] + args, env
-
-    def _fetch_hub_health_sync(self):
-        try:
-            with urllib.request.urlopen(f"{self.hub_url}/health", timeout=4) as resp:
-                return json.loads(resp.read().decode("utf-8", errors="replace"))
-        except Exception as exc:
-            return {"ok": False, "error": str(exc), "activeLocks": {}}
-
-    async def status(self):
-        res = await asyncio.to_thread(
-            run_argv,
-            self.base_cmd + ["--status"],
-            self.root,
-            45,
-            self.env,
-        )
-        parsed = extract_json_payload(res["stdout"]) or extract_json_payload(res["stderr"]) or {}
-        if not parsed:
-            return {"ok": False, "error": tail_text(res["stdout"] + "\n" + res["stderr"], 600)}
-        return parsed
-
-    async def check_idle_safe(self):
-        """Return (is_idle, details) checking BOTH ui.generating and Hub activeLocks."""
-        st, health = await asyncio.gather(self.status(), asyncio.to_thread(self._fetch_hub_health_sync))
-        ui = st.get("ui") or {}
-        generating = bool(ui.get("generating"))
-        active_locks = health.get("activeLocks") or {}
-        has_locks = isinstance(active_locks, dict) and len(active_locks) > 0
-        is_idle = (not generating) and (not has_locks)
-        return is_idle, {
-            "generating": generating,
-            "activeLocks": active_locks,
-            "bridge_ok": bool(st.get("ok")),
-            "ui": ui,
-        }
-
-    async def _single_ask_unlocked(
-        self,
-        task_prompt,
-        mode,
-        workspace,
-        new_chat,
-        timeout_sec,
-        poll_wait_sec,
-        max_polls,
-        log_fn=None,
-    ):
-        ws = str(workspace or self.root).replace("\\", "/")
-        tasks_dir = Path(self.env.get("ASK_GEMINI_TASKS_DIR") or (Path.home() / ".gemini-local-master-hub" / "receipts"))
-        tasks_dir.mkdir(parents=True, exist_ok=True)
-        brief_id = f"autopilot_brief_{int(time.time() * 1000)}_{os.getpid()}"
-        brief_path = tasks_dir / f"{brief_id}.md"
-        brief_path.write_text(task_prompt, encoding="utf-8")
-        brief_str = str(brief_path).replace("\\", "/")
-        single_line_task = (
-            f"Read and execute ALL instructions in {brief_str} inside workspace {ws} "
-            f"(mode={mode}), verify changes as instructed, and write the compact receipt."
-        )
-
-        argv = self.base_cmd + [
-            "--ask",
-            single_line_task,
-            "--mode",
-            mode,
-            "--workspace",
-            ws,
-            "--timeout",
-            str(min(max(int(timeout_sec), 30), 600)),
-            "--no-nudge",
-        ]
-        if new_chat:
-            argv.append("--new-chat")
-
-        try:
-            res = await asyncio.to_thread(run_argv, argv, ws, int(timeout_sec) + 45, self.env)
-            parsed = extract_json_payload(res["stdout"]) or extract_json_payload(res["stderr"]) or {}
-            if not parsed:
-                return {
-                    "ok": False,
-                    "stage": "cli_no_json",
-                    "delivered": False,
-                    "saw_generating": False,
-                    "still_busy": False,
-                    "awaiting_approval": False,
-                    "idle_confirmed": False,
-                    "polls": 0,
-                    "receipt": "",
-                    "signal": "NONE",
-                    "signal_detail": "",
-                    "error": f"No JSON returned from ask-gemini-mcp (rc={res['returncode']}): "
-                    + tail_text(res["stdout"] + "\n" + res["stderr"], 800),
-                }
-
-            task_id = parsed.get("taskId") or parsed.get("task_id")
-            stage = str(parsed.get("stage") or "").lower()
-            status_val = str(parsed.get("status") or "").lower()
-            delivered = bool(parsed.get("delivered", stage != "send_not_confirmed"))
-            saw_generating = bool(parsed.get("sawGenerating", False))
-            awaiting_approval = bool(parsed.get("awaitingApproval", stage == "awaiting_approval"))
-            still_generating = bool(parsed.get("stillGenerating", False))
-
-            # Early deterministic stops from `--no-nudge` skip redundant --result polling!
-            early_terminal = stage in ("send_not_confirmed", "awaiting_approval", "idle_no_receipt", "idle_never_started")
-            is_pending = (
-                (not early_terminal)
-                and bool(task_id)
-                and (
-                    still_generating
-                    or parsed.get("timedOut")
-                    or parsed.get("pending")
-                    or stage == "wait_receipt_timeout"
-                    or status_val in ("pending", "running", "timeout", "in_progress", "waiting", "pending_or_missing")
-                    or (not parsed.get("ok") and not parsed.get("receipt") and not parsed.get("receiptContent") and not parsed.get("result"))
-                )
-            )
-
-            polls = 0
-            idle_streak = 0
-            still_busy = still_generating
-            idle_confirmed = stage in ("idle_no_receipt", "idle_never_started", "send_not_confirmed")
-
-            while is_pending and polls < max_polls:
-                polls += 1
-                poll_res = await asyncio.to_thread(
-                    run_argv,
-                    self.base_cmd + ["--result", str(task_id), "--wait", str(poll_wait_sec), "--workspace", ws],
-                    ws,
-                    int(poll_wait_sec) + 30,
-                    self.env,
-                )
-                polled = extract_json_payload(poll_res["stdout"]) or extract_json_payload(poll_res["stderr"]) or {}
-                if polled:
-                    parsed = polled
-                    status_val = str(parsed.get("status") or "").lower()
-                    is_pending = (
-                        parsed.get("timedOut")
-                        or parsed.get("pending")
-                        or status_val in ("pending", "running", "timeout", "in_progress", "waiting", "pending_or_missing")
-                    )
-                    if parsed.get("ok") or parsed.get("receipt") or parsed.get("receiptContent") or parsed.get("result") or parsed.get("done"):
-                        is_pending = False
-                        still_busy = False
-                        break
-
-                if is_pending:
-                    is_idle, info = await self.check_idle_safe()
-                    if info.get("ui", {}).get("awaitingApproval"):
-                        awaiting_approval = True
-                        still_busy = False
-                        stage = "awaiting_approval"
-                        break
-                    if is_idle:
-                        idle_streak += 1
-                        if log_fn:
-                            log_fn(f"[gemini-poll] poll {polls}/{max_polls}: no receipt yet & Gemini idle ({idle_streak}/2)")
-                        if idle_streak >= 2:
-                            idle_confirmed = True
-                            still_busy = False
-                            break
-                        await asyncio.sleep(10)
-                    else:
-                        saw_generating = True
-                        idle_streak = 0
-                        still_busy = True
-                        if log_fn:
-                            log_fn(
-                                f"[gemini-poll] poll {polls}/{max_polls}: still active "
-                                f"(generating={info['generating']}, locks={len(info['activeLocks'])}); waiting patiently..."
-                            )
-
-            if is_pending and not idle_confirmed and not awaiting_approval:
-                is_idle, info = await self.check_idle_safe()
-                still_busy = not is_idle
-                idle_confirmed = is_idle
-                if info.get("ui", {}).get("awaitingApproval"):
-                    awaiting_approval = True
-
-            receipt_text = (
-                parsed.get("receiptContent")
-                or parsed.get("receipt")
-                or parsed.get("summary")
-                or parsed.get("result")
-                or ""
-            )
-            if not receipt_text and parsed.get("receiptPath") and Path(parsed["receiptPath"]).exists():
-                receipt_text = Path(parsed["receiptPath"]).read_text(encoding="utf-8", errors="replace")
-
-            ok = bool(parsed.get("ok") or parsed.get("done") or (receipt_text and not is_pending))
-            signal, signal_detail = parse_receipt_signal(receipt_text)
-            return {
-                "ok": ok,
-                "stage": stage or ("completed" if ok else "unfinished"),
-                "delivered": delivered,
-                "saw_generating": saw_generating,
-                "still_busy": still_busy,
-                "awaiting_approval": awaiting_approval,
-                "idle_confirmed": idle_confirmed,
-                "task_id": task_id or "",
-                "polls": polls,
-                "receipt": str(receipt_text),
-                "signal": signal,
-                "signal_detail": signal_detail,
-                "error": "" if ok else str(parsed.get("error") or f"Direct Gemini unfinished (stage={stage or status_val})"),
-            }
-        finally:
-            try:
-                if brief_path.exists():
-                    brief_path.unlink()
-            except Exception:
-                pass
-
-    async def ask_with_relay(
-        self,
-        owner_id,
-        task_prompt,
-        mode="hub_readwrite",
-        workspace=None,
-        baseline_commit="",
-        initial_new_chat=True,
-        allow_relay=True,
-        artifact_check_fn=None,
-        log_fn=None,
-    ):
-        """V2.2 Artifact-First 4-Branch Triage + Concurrency-Safe Two-Tier Relay."""
-        d = self.cfg["defaults"]
-        timeout_sec = int(d.get("geminiTimeoutSec", 150))
-        poll_wait_sec = int(d.get("geminiPollWaitSec", 45))
-        max_polls = int(d.get("geminiMaxPolls", 10))
-        max_same_chat = int(d.get("sameChatContinuations", 2)) if allow_relay else 0
-        max_new_chat = int(d.get("newChatRelays", 1)) if allow_relay else 0
-
-        ws = Path(workspace or self.root)
-        calls = 0
-        same_chat_used = 0
-        new_chat_used = 0
-        delivery_retries = 0
-        artifact_accepted = False
-        total_polls = 0
-        last_artifact_note = ""
-
-        def pack(ok, escalate=False, escalate_reason="", triage="", receipt="", error="", awaiting_approval=False):
-            return {
-                "ok": ok,
-                "escalate": escalate,
-                "escalate_reason": escalate_reason,
-                "awaiting_approval": awaiting_approval,
-                "triage": triage,
-                "artifact_accepted": artifact_accepted,
-                "delivery_retries": delivery_retries,
-                "calls": calls,
-                "polls": total_polls,
-                "same_chat_continuations": same_chat_used,
-                "new_chat_relays": new_chat_used,
-                "receipt": receipt,
-                "error": error,
-            }
-
-        async def check_branch_4_and_1(cur, fp_initial, fp_current):
-            nonlocal artifact_accepted, last_artifact_note
-            # Branch 4: Awaiting approval or still generating -> HARD STOP (never concurrent write!)
-            if cur.get("awaiting_approval"):
-                return pack(
-                    False,
-                    escalate=True,
-                    awaiting_approval=True,
-                    triage="awaiting_approval",
-                    escalate_reason="Gemini Desktop 弹出人工授权确认窗（awaitingApproval），请在客户端确认后再继续。",
-                    receipt=cur["receipt"],
-                    error="awaiting_approval",
-                )
-            if cur.get("still_busy"):
-                return pack(
-                    False,
-                    escalate=True,
-                    triage="still_busy",
-                    escalate_reason="Gemini Desktop 仍在后台生成或持有 Hub 写锁，拒绝并发续跑以防写冲突。",
-                    receipt=cur["receipt"],
-                    error="still_busy",
-                )
-            if cur["signal"] == "ESCALATE":
-                return pack(
-                    False,
-                    escalate=True,
-                    triage="agent_escalate",
-                    escalate_reason=cur["signal_detail"] or cur["receipt"][:400],
-                    receipt=cur["receipt"],
-                    error=cur["signal_detail"],
-                )
-            # Branch 1A: Clean receipt fast-path
-            if cur["ok"] and cur["signal"] != "CONTINUE":
-                return pack(True, triage="receipt_complete", receipt=cur["receipt"])
-            # Branch 1B: Artifact-First acceptance (Gemini finished writing files, hit tool cap before .done.md!)
-            if artifact_check_fn is not None and fp_current != fp_initial:
-                art = await artifact_check_fn()
-                if art.get("ready"):
-                    artifact_accepted = True
-                    msg = f"[{owner_id}] [triage:artifact-accepted] Missing .done.md, but deliverable verified on disk: {art.get('reason', 'ok')}"
-                    if log_fn:
-                        log_fn(msg)
-                    return pack(True, triage="artifact_accepted", receipt=cur["receipt"] or art.get("reason", ""))
-                last_artifact_note = art.get("error_tail") or art.get("reason") or ""
-            return None
-
-        async with self.lock:
-            is_idle, info = await self.check_idle_safe()
-            if not is_idle:
-                return pack(
-                    False,
-                    escalate=True,
-                    triage="busy_before_dispatch",
-                    escalate_reason=(
-                        f"Gemini Desktop busy before dispatch (generating={info['generating']}, "
-                        f"activeLocks={list(info['activeLocks'].keys())}); refused concurrent write."
-                    ),
-                    error="Gemini Desktop busy before dispatch",
-                )
-
-            effective_new_chat = True if (initial_new_chat or self.last_chat_owner != owner_id) else False
-            fp_initial = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
-
-            cur = await self._single_ask_unlocked(
-                task_prompt, mode, ws, effective_new_chat, timeout_sec, poll_wait_sec, max_polls, log_fn=log_fn
-            )
-            self.last_chat_owner = owner_id
-            calls += 1
-            total_polls += cur["polls"]
-            fp_now = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
-
-            decided = await check_branch_4_and_1(cur, fp_initial, fp_now)
-            if decided is not None:
-                return decided
-
-            # --- Branch 2: Delivery Failure / Never Started (retry delivery ONCE, no stray new chat) ---
-            delivery_failed = (not cur.get("delivered")) or (
-                cur.get("stage") == "idle_never_started" and not cur.get("saw_generating") and fp_now == fp_initial
-            )
-            if delivery_failed:
-                if log_fn:
-                    log_fn(
-                        f"[{owner_id}] [triage:delivery-retry] Prompt not submitted/started "
-                        f"(stage={cur.get('stage')}, delivered={cur.get('delivered')}); retrying delivery once."
-                    )
-                is_idle, info = await self.check_idle_safe()
-                if not is_idle:
-                    return pack(
-                        False,
-                        escalate=True,
-                        triage="busy_before_delivery_retry",
-                        escalate_reason="Gemini became busy before delivery retry; refused duplicate send.",
-                        error="busy_before_delivery_retry",
-                    )
-                delivery_retries += 1
-                cur = await self._single_ask_unlocked(
-                    task_prompt, mode, ws, False, timeout_sec, poll_wait_sec, max_polls, log_fn=log_fn
-                )
-                calls += 1
-                total_polls += cur["polls"]
-                fp_now = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
-
-                decided = await check_branch_4_and_1(cur, fp_initial, fp_now)
-                if decided is not None:
-                    return decided
-
-                still_undelivered = (not cur.get("delivered")) or (
-                    cur.get("stage") == "idle_never_started" and not cur.get("saw_generating") and fp_now == fp_initial
-                )
-                if still_undelivered:
-                    return pack(
-                        False,
-                        escalate=False,
-                        triage="delivery_failed",
-                        receipt=cur["receipt"],
-                        error=f"UIA delivery failed after retry (stage={cur.get('stage')}, delivered={cur.get('delivered')})",
-                    )
-
-            # --- Branch 3: Partial Work / Tool-Call Exhausted -> Tier-1 Same-Chat -> Tier-2 Fresh-Chat ---
-            while same_chat_used < max_same_chat:
-                is_idle, info = await self.check_idle_safe()
-                if not is_idle:
-                    return pack(
-                        False,
-                        escalate=True,
-                        triage="busy_before_tier1",
-                        escalate_reason=(
-                            f"Refused Tier-1 continuation: Gemini still busy "
-                            f"(generating={info['generating']}, locks={list(info['activeLocks'].keys())})."
-                        ),
-                        receipt=cur["receipt"],
-                        error="Gemini still busy before Tier-1 continuation",
-                    )
-
-                same_chat_used += 1
-                if log_fn:
-                    log_fn(f"[{owner_id}] [triage:partial-work] Tier-1 same-chat continuation {same_chat_used}/{max_same_chat}")
-                fp_before_step = fp_now
-                extra_diag = f"\nLatest verification/artifact check note:\n{tail_text(last_artifact_note, 2000)}\n" if last_artifact_note else ""
-                cont_prompt = (
-                    f"Continue completing the remaining unfinished requirements for `{owner_id}` in `{str(ws).replace(chr(92), '/')}`.\n"
-                    f"Do NOT re-read files you already finished modifying unless needed.{extra_diag}\n"
-                    f"Run fast targeted unit tests for your edits (outer Python runs full verification). Do NOT run git commit.\n"
-                    f"Start your compact receipt with `STATUS: COMPLETE` when done, or `STATUS: CONTINUE` with remaining items."
-                )
-                cur = await self._single_ask_unlocked(
-                    cont_prompt, mode, ws, False, timeout_sec, poll_wait_sec, max_polls, log_fn=log_fn
-                )
-                calls += 1
-                total_polls += cur["polls"]
-                fp_now = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
-
-                decided = await check_branch_4_and_1(cur, fp_initial, fp_now)
-                if decided is not None:
-                    return decided
-
-                if fp_now == fp_before_step:
-                    if log_fn:
-                        log_fn(f"[{owner_id}] Tier-1 same-chat produced 0 new diff progress; escalating to Tier-2 fresh chat.")
-                    break
-
-            while new_chat_used < max_new_chat:
-                is_idle, info = await self.check_idle_safe()
-                if not is_idle:
-                    return pack(
-                        False,
-                        escalate=True,
-                        triage="busy_before_tier2",
-                        escalate_reason=(
-                            f"Refused Tier-2 --new-chat relay: previous chat still active "
-                            f"(generating={info['generating']}, locks={list(info['activeLocks'].keys())})."
-                        ),
-                        receipt=cur["receipt"],
-                        error="Previous chat still active before Tier-2 relay",
-                    )
-
-                new_chat_used += 1
-                if log_fn:
-                    log_fn(f"[{owner_id}] [triage:partial-work] Tier-2 fresh-chat relay {new_chat_used}/{max_new_chat} (confirmed idle)")
-                fp_before_relay = fp_now
-                diff_stat = await asyncio.to_thread(get_diff_context, ws, baseline_commit)
-                extra_diag = f"\nLatest verification/artifact check note:\n{tail_text(last_artifact_note, 2000)}\n" if last_artifact_note else ""
-                relay_prompt = (
-                    f"HANDOFF RELAY (Fresh Chat #{new_chat_used}) for `{owner_id}` in `{str(ws).replace(chr(92), '/')}`.\n\n"
-                    f"Work already completed in this workspace (preserve valid edits):\n{diff_stat}\n"
-                    f"{extra_diag}\n"
-                    f"Previous session handoff notes:\n{tail_text(cur['receipt'], 1400) or '(no receipt written)'}\n\n"
-                    f"Original Task Brief (finish ALL remaining uncompleted items):\n{task_prompt}"
-                )
-                cur = await self._single_ask_unlocked(
-                    relay_prompt, mode, ws, True, timeout_sec, poll_wait_sec, max_polls, log_fn=log_fn
-                )
-                self.last_chat_owner = owner_id
-                calls += 1
-                total_polls += cur["polls"]
-                fp_now = await asyncio.to_thread(compute_worktree_fingerprint, ws, baseline_commit)
-
-                decided = await check_branch_4_and_1(cur, fp_initial, fp_now)
-                if decided is not None:
-                    return decided
-
-                if fp_now == fp_before_relay:
-                    if log_fn:
-                        log_fn(f"[{owner_id}] Tier-2 fresh-chat relay produced 0 new diff progress; stopping relay.")
-                    break
-
-            return pack(
-                False,
-                escalate=False,
-                triage="relay_exhausted",
-                receipt=cur["receipt"],
-                error=cur["error"] or f"Unfinished after {same_chat_used} same-chat + {new_chat_used} fresh-chat relays",
-            )
 
 
 # ---------------------------------------------------------------------------
@@ -1196,10 +578,9 @@ def check_git_dirty(root):
 def get_diff_context(root, baseline_commit):
     if baseline_commit:
         stat = run_shell(f"git diff --stat {baseline_commit}", root, timeout=30)["stdout"]
-        untracked = run_shell("git ls-files --others --exclude-standard", root, timeout=30)["stdout"]
     else:
         stat = run_shell("git diff --stat", root, timeout=30)["stdout"]
-        untracked = run_shell("git ls-files --others --exclude-standard", root, timeout=30)["stdout"]
+    untracked = run_shell("git ls-files --others --exclude-standard", root, timeout=30)["stdout"]
     parts = []
     if stat.strip():
         parts.append("Modified/Tracked diff stat:\n" + stat.strip())
@@ -1282,7 +663,7 @@ def remove_lane_worktree(main_root, wt_path, branch, delete_branch=True):
 
 
 # ---------------------------------------------------------------------------
-# Live Telemetry Store & Embedded Mission Control HTTP Server (V2.1)
+# Live Telemetry Store & Embedded Mission Control HTTP Server (V3.0)
 # ---------------------------------------------------------------------------
 
 def resolve_dashboard_html(root, runtime_args):
@@ -1291,16 +672,14 @@ def resolve_dashboard_html(root, runtime_args):
         candidates.append(Path(runtime_args["dashboard_html_path"]))
     candidates.extend([
         root / ".agents" / "skills" / "dev-autopilot" / "assets" / "dashboard.html",
-        root / ".agents" / "skills" / "bmad-autopilot" / "assets" / "dashboard.html",
         Path.home() / ".gemini" / "config" / "skills" / "dev-autopilot" / "assets" / "dashboard.html",
-        Path.home() / ".gemini" / "config" / "skills" / "bmad-autopilot" / "assets" / "dashboard.html",
     ])
     for c in candidates:
         if c.exists() and c.is_file():
             return c.read_bytes()
     return (
         b"<!doctype html><html><body style='background:#0b1020;color:#e6edf7;font-family:sans-serif;padding:24px'>"
-        b"<h2>Dev Autopilot V2.1 Mission Control (Fallback)</h2><pre id='out'>Loading...</pre>"
+        b"<h2>Dev Autopilot V3.0 Mission Control (Fallback)</h2><pre id='out'>Loading...</pre>"
         b"<script>setInterval(async()=>{const r=await fetch('/api/state');document.getElementById('out').textContent=JSON.stringify(await r.json(),null,2);},1000);</script>"
         b"</body></html>"
     )
@@ -1325,8 +704,8 @@ class LiveTelemetry:
                 pass
 
         self.state = {
-            "schema_version": 5,
-            "engine_version": "2.2",
+            "schema_version": 6,
+            "engine_version": "3.0",
             "project": cfg["projectName"],
             "workspace": str(root),
             "workflow_type": cfg["workflowType"],
@@ -1334,7 +713,7 @@ class LiveTelemetry:
             "mode": cfg["defaults"]["mode"],
             "delivery_mode": cfg["defaults"]["deliveryMode"],
             "offload_mode": cfg["defaults"]["offloadMode"],
-            "offload_transport": cfg["defaults"]["offloadTransport"],
+            "models": cfg["defaults"]["models"],
             "strict_review": bool(cfg["defaults"]["strictReview"]),
             "adaptive_routing": bool(cfg["defaults"]["adaptiveRouting"]),
             "parallel_lanes": bool(cfg["defaults"]["parallelLanes"]),
@@ -1347,12 +726,7 @@ class LiveTelemetry:
             "elapsed_sec": 0,
             "pause_requested": False,
             "lessons_loaded_count": 0,
-            "direct_gemini_calls": 0,
-            "same_chat_continuations": 0,
-            "new_chat_relays": 0,
-            "artifact_accepted_count": 0,
-            "delivery_retries": 0,
-            "awaiting_approval": False,
+            "ask_gemini_calls": 0,
             "current_wave": 0,
             "waves": [
                 {
@@ -1478,6 +852,7 @@ CREATOR_SCHEMA = {
         "mini_spec": {"type": "string"},
         "summary": {"type": "string"},
         "used_ask_gemini": {"type": "boolean"},
+        "ask_gemini_calls": {"type": "integer"},
         "escalation_reason": {"type": "string"},
     },
     "required": ["status", "story_file", "summary", "used_ask_gemini"],
@@ -1490,6 +865,8 @@ DEV_SCHEMA = {
         "summary": {"type": "string"},
         "files_changed": {"type": "array", "items": {"type": "string"}},
         "used_ask_gemini": {"type": "boolean"},
+        "ask_gemini_calls": {"type": "integer"},
+        "chunks_completed": {"type": "integer"},
         "notes": {"type": "string"},
         "escalation_reason": {"type": "string"},
     },
@@ -1557,17 +934,8 @@ MERGE_SCHEMA = {
 
 
 # ---------------------------------------------------------------------------
-# Prompt Builders (Direct Gemini V2.1 Relay Contract + Antigravity Agents)
+# Prompt Builders (Flash Supervisor + Task-Chunked MCP Offload + Pro Reviewer)
 # ---------------------------------------------------------------------------
-
-RELAY_RECEIPT_CONTRACT = (
-    "RECEIPT SIGNAL CONTRACT (REQUIRED first line of your `.done.md` receipt):\n"
-    "- `STATUS: COMPLETE` — all acceptance criteria are implemented and verified.\n"
-    "- `STATUS: CONTINUE` — you are nearing this turn's tool-call limit; save completed edits to disk "
-    "and list (a) completed items and (b) exact remaining items so the orchestrator can send a concise continue turn.\n"
-    "- `STATUS: ESCALATE: <reason>` — a human decision/escalation rule was triggered.\n"
-)
-
 
 def build_escalation_block(cfg):
     rules = "\n".join(f"- {r}" for r in cfg.get("escalationRules", []))
@@ -1596,65 +964,63 @@ def build_spec_ref(item):
     return f"Task Specification:\n{item.get('spec', item['title'])}"
 
 
-def build_direct_gemini_spec_prompt(item, cfg, work_dir, context_files, lessons, use_mini_spec):
-    ws = str(work_dir).replace("\\", "/")
-    paths = cfg["paths"]
-    if use_mini_spec:
-        return (
-            f"Workspace: {ws}\n"
-            f"Task: Inspect the codebase and write a concise ~20-line Mini-Spec in your receipt for `{item['id']}` ({item['title']}).\n"
-            f"{build_context_and_lessons_block(context_files, lessons)}\n"
-            f"Requirement:\n{item.get('spec', item['title'])}\n\n"
-            f"Include: (1) Goal, (2) Exact target files, (3) Verifiable Acceptance Criteria, (4) Guardrails.\n"
-            f"Do NOT modify any repo files in this step.\n{RELAY_RECEIPT_CONTRACT}"
-        )
-    return (
-        f"Workspace: {ws}\n"
-        f"Task: Create the complete BMAD implementation story specification for `{item['id']}` ({item['title']}).\n"
-        f"{build_context_and_lessons_block(context_files, lessons)}\n"
-        f"Read relevant docs under `{paths['planningDir']}`, `{paths['deferredWork']}` (if exists), and existing stories in `{paths['storiesDir']}`.\n"
-        f"Write the complete story spec to `{item['story_file']}` and mark `{item['id']}` as `ready-for-dev` in `{paths['sprintStatus']}`.\n"
-        f"Do NOT implement production code or run git commit.\n{RELAY_RECEIPT_CONTRACT}"
-    )
-
-
-def build_direct_gemini_dev_prompt(item, cfg, work_dir, context_files, lessons):
-    ws = str(work_dir).replace("\\", "/")
-    return (
-        f"Workspace: {ws}\n"
-        f"You are implementing `{item['id']}` ({item['title']}) in workspace `{ws}`.\n\n"
-        f"{build_escalation_block(cfg)}\n"
-        f"{build_context_and_lessons_block(context_files, lessons)}\n"
-        f"{build_spec_ref(item)}\n\n"
-        f"Instructions:\n"
-        f"1. Read all target files and guidance files before editing.\n"
-        f"2. Implement ALL acceptance criteria cleanly with appropriate automated tests.\n"
-        f"3. If a BMAD story spec file exists, update its checkboxes, File List, Dev Agent Record, and set Status to `review`.\n"
-        f"4. TOOL-CALL BUDGET TIP: Run ONLY fast targeted unit tests for the files you touched (e.g. `pnpm test tests/<target>.test.ts`). "
-        f"The outer Python orchestrator will run the full `{cfg['verifyCommand'] or 'verify'}` gate automatically right after you finish.\n"
-        f"5. Do NOT run `git commit`.\n"
-        f"6. {RELAY_RECEIPT_CONTRACT}"
-    )
-
-
-def build_mcp_offload_instructions(offload_mode, work_dir, phase_kind="dev"):
+def build_supervisor_offload_playbook(offload_mode, work_dir, phase_kind="dev", is_parallel_lane=False):
     if offload_mode == "never":
-        return "OFFLOAD POLICY (never): Execute natively. Do NOT call `ask_gemini`. Set `used_ask_gemini: false`."
+        return (
+            "OFFLOAD POLICY (`never`): Execute everything natively in Antigravity. "
+            "Do NOT call `ask_gemini`. Report `used_ask_gemini: false, ask_gemini_calls: 0`."
+        )
+
     ws = str(work_dir).replace("\\", "/")
     mode_arg = "hub_readonly" if phase_kind == "mini_spec" else "hub_readwrite"
-    new_chat = "false" if phase_kind == "fix" else "true"
+    strict_clause = (
+        "If `gemini_bridge_status` returns `ok=false`, ESCALATE immediately."
+        if offload_mode == "always"
+        else "If `gemini_bridge_status` returns `ok=false` or `ask_gemini` hits any UI/lock/timeout snag, seamlessly finish the remaining work natively without stalling."
+    )
+    parallel_note = (
+        "\n- PARALLEL LANE NOTE: Another lane may be sharing the single local Gemini Desktop window; "
+        "if `ask_gemini` reports lock busy, immediately execute this chunk natively instead of waiting."
+        if is_parallel_lane
+        else ""
+    )
+
+    if phase_kind == "dev":
+        return (
+            f"SUPERVISOR OFFLOAD PLAYBOOK (`{offload_mode}` — Task-Chunked Gemini MCP + Native Fallback):\n"
+            f"You are the smart Supervisor orchestrating local Gemini Desktop (`ask-gemini_bridge`) to save Antigravity quota while guaranteeing 100% completion:\n"
+            f"1. Call `gemini_bridge_status` ONCE first. {strict_clause}\n"
+            f"2. CHUNKING RULE (CRITICAL): Gemini Desktop has a strict per-turn tool-call limit. NEVER dump a huge multi-task Story (>2 tasks or >6 files) into one single `ask_gemini` call!\n"
+            f"   - First read the Story/Mini-Spec yourself and split the work into small, self-contained chunks (1-2 closely related tasks / 3-6 file edits each).\n"
+            f"   - For each heavy chunk, call `ask_gemini(mode='{mode_arg}', workspace='{ws}', newChat=True, timeoutSec=150)` with a crisp brief listing exact files, requirements, and instructing Gemini to run ONLY targeted unit tests (outer Python runs full verify) and NOT run `git commit`.\n"
+            f"   - If `ask_gemini` returns pending, call `get_gemini_task_result` once or twice.\n"
+            f"3. SEMANTIC VERIFICATION & SEAMLESS TAKEOVER (CRITICAL):\n"
+            f"   - After every `ask_gemini` call—EVEN IF IT TIMED OUT OR MISSED `.done.md`—run `git status --short` / `git diff --stat` and inspect the edited files against that chunk's Acceptance Criteria.\n"
+            f"   - If Gemini actually finished the chunk on disk before hitting its tool cap, accept it and move to the next chunk!\n"
+            f"   - If 1-2 small edits, checkbox updates, or test fixes remain (or `ask_gemini` hiccuped), finish those small gaps NATIVELY yourself instead of blindly retrying UIA.\n"
+            f"4. SMART FIX ROUTING: On later Verify-Fix or Review-Fix turns, apply small surgical fixes (1-3 files) directly natively (faster & higher accuracy); only call `ask_gemini` if a fix requires heavy multi-file refactoring.{parallel_note}\n"
+            f"5. Report accurate `used_ask_gemini`, `ask_gemini_calls`, and `chunks_completed` in `finish`."
+        )
+
     return (
-        f"OFFLOAD POLICY ({offload_mode}): Check `ask-gemini_bridge` (`gemini_bridge_status`). "
-        f"When `ok` is true, offload heavy reading/editing/testing via `ask_gemini` "
-        f"(`mode='{mode_arg}'`, `workspace='{ws}'`, `newChat={new_chat}`, `timeoutSec=150`) and poll "
-        f"`get_gemini_task_result` if pending. Inspect `git diff` locally before `finish`. "
-        f"{'Escalate if bridge unavailable.' if offload_mode == 'always' else 'Fall back to native tools if offline.'}"
+        f"SUPERVISOR OFFLOAD PLAYBOOK (`{offload_mode}`):\n"
+        f"1. Call `gemini_bridge_status` ONCE. {strict_clause}\n"
+        f"2. When `ok` is true, you may delegate heavy codebase reading/spec drafting via `ask_gemini` "
+        f"(`mode='{mode_arg}'`, `workspace='{ws}'`, `newChat=True`, `timeoutSec=150`).\n"
+        f"3. Always inspect the actual file on disk (`git status --short` / read file) afterward. "
+        f"If Gemini wrote the file but missed `.done.md` due to tool-call cap, verify completeness and patch any minor gap (e.g., `sprint-status.yaml`) natively.{parallel_note}\n"
+        f"4. Report accurate `used_ask_gemini` and `ask_gemini_calls` in `finish`."
     )
 
 
-def build_creator_agent_prompt(item, cfg, work_dir, context_files, lessons, use_mini_spec, allow_mcp):
+def build_creator_agent_prompt(item, cfg, work_dir, context_files, lessons, use_mini_spec, is_parallel_lane=False):
     paths = cfg["paths"]
-    offload = build_mcp_offload_instructions(cfg["defaults"]["offloadMode"] if allow_mcp else "never", work_dir, "mini_spec" if use_mini_spec else "creator")
+    offload = build_supervisor_offload_playbook(
+        cfg["defaults"]["offloadMode"],
+        work_dir,
+        phase_kind="mini_spec" if use_mini_spec else "creator",
+        is_parallel_lane=is_parallel_lane,
+    )
     ws_note = f"Working directory (operate strictly inside this path): `{str(work_dir).replace(chr(92), '/')}`\n"
     if use_mini_spec:
         return (
@@ -1668,23 +1034,33 @@ def build_creator_agent_prompt(item, cfg, work_dir, context_files, lessons, use_
         f"{ws_note}Task: Create the complete implementation story spec for `{item['id']}` ({item['title']}).\n\n"
         f"{build_escalation_block(cfg)}\n{offload}\n\n"
         f"{build_context_and_lessons_block(context_files, lessons)}\n"
-        f"Planning dir: `{paths['planningDir']}`, Output: `{item['story_file']}`, Sprint status: `{paths['sprintStatus']}`.\n"
-        f"Write the spec, set `{item['id']}` to `ready-for-dev`, do not implement code, return JSON via `finish`."
+        f"Planning dir: `{paths['planningDir']}`, Deferred work: `{paths['deferredWork']}` (if exists), "
+        f"Output: `{item['story_file']}`, Sprint status: `{paths['sprintStatus']}`.\n"
+        f"Write the complete spec, mark `{item['id']}` as `ready-for-dev` in sprint status, do NOT implement production code or run `git commit`, and return JSON via `finish`."
     )
 
 
-def build_dev_standing_prompt(item, cfg, work_dir, baseline_commit, context_files, lessons, allow_mcp):
-    offload = build_mcp_offload_instructions(cfg["defaults"]["offloadMode"] if allow_mcp else "never", work_dir, "dev")
+def build_dev_standing_prompt(item, cfg, work_dir, baseline_commit, context_files, lessons, is_parallel_lane=False):
+    offload = build_supervisor_offload_playbook(
+        cfg["defaults"]["offloadMode"],
+        work_dir,
+        phase_kind="dev",
+        is_parallel_lane=is_parallel_lane,
+    )
     ws = str(work_dir).replace("\\", "/")
     return (
-        f"You are the Implementation Engineer for `{cfg['projectName']}` working on `{item['id']}` ({item['title']}).\n"
+        f"You are the Implementation Supervisor for `{cfg['projectName']}` owning `{item['id']}` ({item['title']}).\n"
         f"Target Workspace Path (ALL file edits and commands MUST run inside this exact directory): `{ws}`\n\n"
         f"{build_escalation_block(cfg)}\n{offload}\n\n"
         f"{build_context_and_lessons_block(context_files, lessons)}\n"
         f"{build_spec_ref(item)}\n"
         f"- Baseline git commit: `{baseline_commit}`\n"
-        f"- Hard verification command: `{cfg['verifyCommand'] or '(none)'}`\n\n"
-        f"Discipline: Implement ALL ACs with tests, update BMAD story file if present, do NOT `git commit`, run verification, return JSON via `finish`."
+        f"- Outer Python hard verification gate: `{cfg['verifyCommand'] or '(none)'}`\n\n"
+        f"Completion Discipline:\n"
+        f"- Implement EVERY Acceptance Criterion and task in the spec with appropriate automated tests.\n"
+        f"- If a BMAD story file exists, check off completed tasks, update File List & Dev Agent Record, and set Status to `review`.\n"
+        f"- Do NOT run `git commit`.\n"
+        f"- Before calling `finish`, semantically verify ALL spec requirements against actual files on disk and run targeted tests (outer Python will run the full `{cfg['verifyCommand'] or 'verify'}` gate)."
     )
 
 
@@ -1775,7 +1151,7 @@ def build_clerk_prompt(item, cfg, work_dir, deferred_items, resolved_blocking, d
 
 
 # ---------------------------------------------------------------------------
-# Deterministic Story / Task Pipeline (V2.1 Safe Relay + Worktree Lane)
+# Deterministic Story / Task Pipeline (V3.0 Flash Supervisor + Pro Reviewer)
 # ---------------------------------------------------------------------------
 
 async def run_verify_gate(cfg, work_dir, story_id, telemetry, fix_fn=None):
@@ -1808,8 +1184,7 @@ async def run_verify_gate(cfg, work_dir, story_id, telemetry, fix_fn=None):
         failure_log = tail_text(res["stdout"] + "\n" + res["stderr"], 4000)
         fix_out = await fix_fn(
             f"Hard verification gate `{verify_cmd}` FAILED (exit code {res['returncode']}).\n"
-            f"Fix all errors without weakening tests or redlines.\n\nOutput tail:\n```\n{failure_log}\n```",
-            fix_round=attempt + 1,
+            f"Fix all errors cleanly without weakening tests or redlines.\n\nOutput tail:\n```\n{failure_log}\n```"
         )
         if fix_out.get("status") == "escalate":
             return {
@@ -1885,8 +1260,6 @@ async def process_work_item(
     context_files,
     lessons,
     telemetry,
-    gemini_bridge,
-    direct_ready=False,
     report_out=None,
     lane_branch=None,
 ):
@@ -1896,8 +1269,7 @@ async def process_work_item(
     max_fix_rounds = int(cfg["defaults"]["maxFixRounds"])
     spec_style = cfg["defaults"]["specStyle"]
     delivery_mode = cfg["defaults"]["deliveryMode"]
-    offload_mode = cfg["defaults"]["offloadMode"]
-    offload_transport = cfg["defaults"]["offloadTransport"]
+    is_parallel_lane = bool(lane_branch)
     started = time.time()
 
     baseline_commit = (await asyncio.to_thread(run_shell, "git rev-parse --short HEAD", work_dir, 15))["stdout"].strip()
@@ -1922,12 +1294,8 @@ async def process_work_item(
         "deferred_items": [],
         "lessons_added": [],
         "used_ask_gemini": False,
-        "direct_gemini_calls": 0,
-        "same_chat_continuations": 0,
-        "new_chat_relays": 0,
-        "artifact_accepted_count": 0,
-        "delivery_retries": 0,
-        "awaiting_approval": False,
+        "ask_gemini_calls": 0,
+        "chunks_completed": 0,
         "offload_by_phase": {"creator": "none", "dev": "none", "fix": "none"},
         "elapsed_sec": 0,
     })
@@ -1938,45 +1306,20 @@ async def process_work_item(
         report["phase_reached"] = code
         telemetry.record_log(f"[phase] {label}")
 
-    def record_gemini_stats(g_res):
-        report["direct_gemini_calls"] += g_res.get("calls", 0)
-        report["same_chat_continuations"] += g_res.get("same_chat_continuations", 0)
-        report["new_chat_relays"] += g_res.get("new_chat_relays", 0)
-        report["delivery_retries"] += g_res.get("delivery_retries", 0)
-        if g_res.get("artifact_accepted"):
-            report["artifact_accepted_count"] += 1
-            telemetry.state["artifact_accepted_count"] += 1
-        if g_res.get("awaiting_approval"):
-            report["awaiting_approval"] = True
-            telemetry.state["awaiting_approval"] = True
-        telemetry.state["direct_gemini_calls"] += g_res.get("calls", 0)
-        telemetry.state["same_chat_continuations"] += g_res.get("same_chat_continuations", 0)
-        telemetry.state["new_chat_relays"] += g_res.get("new_chat_relays", 0)
-        telemetry.state["delivery_retries"] += g_res.get("delivery_retries", 0)
-        if g_res.get("calls", 0) > 0:
+    def record_mcp_usage(phase_key, agent_res):
+        used = bool(agent_res.get("used_ask_gemini"))
+        calls = int(agent_res.get("ask_gemini_calls") or (1 if used else 0))
+        chunks = int(agent_res.get("chunks_completed") or 0)
+        if used or calls > 0:
             report["used_ask_gemini"] = True
+            report["ask_gemini_calls"] += calls
+            telemetry.state["ask_gemini_calls"] += calls
+            report["offload_by_phase"][phase_key] = "mcp-offload"
+        elif report["offload_by_phase"][phase_key] == "none":
+            report["offload_by_phase"][phase_key] = "native"
+        if chunks > 0:
+            report["chunks_completed"] = max(report["chunks_completed"], chunks)
         telemetry.flush()
-
-    async def creator_artifact_check():
-        if not use_mini_spec and item.get("story_file"):
-            sf_path = work_dir / item["story_file"]
-            if sf_path.exists() and sf_path.stat().st_size > 200:
-                return {"ready": True, "reason": f"Story spec file `{item['story_file']}` written ({sf_path.stat().st_size} bytes)"}
-            return {"ready": False, "reason": f"Target story file `{item['story_file']}` missing or empty"}
-        return {"ready": False, "reason": "Mini-spec requires receipt text"}
-
-    async def dev_artifact_check():
-        verify_cmd = (cfg.get("verifyCommand") or "").strip()
-        if not verify_cmd:
-            return {"ready": True, "reason": "Code diff present on disk (no verifyCommand configured)"}
-        v_res = await asyncio.to_thread(run_shell, verify_cmd, work_dir, 600)
-        if v_res["returncode"] == 0:
-            return {"ready": True, "reason": f"Code diff passed `{verify_cmd}` ({v_res['elapsed_sec']}s)"}
-        return {
-            "ready": False,
-            "reason": f"`{verify_cmd}` failed (rc={v_res['returncode']})",
-            "error_tail": tail_text(v_res["stdout"] + "\n" + v_res["stderr"], 3000),
-        }
 
     # --- Mode: review-only ---
     if mode == "review-only":
@@ -1992,7 +1335,7 @@ async def process_work_item(
         telemetry.flush()
         return report
 
-    # --- Phase 1: Create Spec / Mini-Spec ---
+    # --- Phase 1: Create Spec / Mini-Spec (Flash Supervisor) ---
     use_mini_spec = (spec_style == "mini") or (spec_style == "auto" and not item.get("story_file"))
     if mode == "full":
         if item.get("story_file") and item.get("story_exists"):
@@ -2001,130 +1344,54 @@ async def process_work_item(
             telemetry.record_log(msg)
         else:
             enter_phase(f"1. Create {'Mini-' if use_mini_spec else ''}Spec: {story_id}", "create_spec")
-            spec_done_directly = False
-            if direct_ready:
-                g_res = await gemini_bridge.ask_with_relay(
-                    owner_id=f"{story_id}:spec",
-                    task_prompt=build_direct_gemini_spec_prompt(item, cfg, work_dir, context_files, lessons, use_mini_spec),
-                    mode="hub_readonly" if use_mini_spec else "hub_readwrite",
-                    workspace=work_dir,
-                    baseline_commit=baseline_commit,
-                    initial_new_chat=True,
-                    allow_relay=True,
-                    artifact_check_fn=None if use_mini_spec else creator_artifact_check,
-                    log_fn=lambda m: (log(m), telemetry.record_log(m)),
-                )
-                record_gemini_stats(g_res)
-                if g_res.get("escalate"):
-                    report["status"] = "escalated"
-                    report["escalation_reason"] = g_res.get("escalate_reason") or g_res.get("error", "Escalated")
-                    report["elapsed_sec"] = round(time.time() - started, 2)
-                    telemetry.flush()
-                    return report
-                if g_res["ok"]:
-                    report["offload_by_phase"]["creator"] = "direct-cli"
-                    if use_mini_spec:
-                        item["mini_spec"] = g_res["receipt"][:4000]
-                        spec_done_directly = True
-                    elif item.get("story_file") and (work_dir / item["story_file"]).exists():
-                        item["story_exists"] = True
-                        spec_done_directly = True
-                    msg = f"[{story_id}] Direct Gemini Creator finished (0 AGY tokens, calls={g_res['calls']}, polls={g_res['polls']})"
-                    log(msg)
-                    telemetry.record_log(msg)
-                elif offload_mode == "always":
-                    report["status"] = "escalated"
-                    report["escalation_reason"] = f"Direct Gemini Creator failed: {g_res['error']}"
-                    report["elapsed_sec"] = round(time.time() - started, 2)
-                    telemetry.flush()
-                    return report
-                else:
-                    log(f"[{story_id}] Direct Gemini Creator fallback to native: {g_res['error']}")
+            c_res = await agent(
+                build_creator_agent_prompt(item, cfg, work_dir, context_files, lessons, use_mini_spec, is_parallel_lane=is_parallel_lane),
+                schema=CREATOR_SCHEMA,
+                role=f"Spec Supervisor: {story_id}",
+                model=models["creator"],
+            )
+            record_mcp_usage("creator", c_res)
+            msg = (
+                f"[{story_id}] Spec Supervisor finished: status={c_res['status']} "
+                f"mode={report['offload_by_phase']['creator']} mcp_calls={c_res.get('ask_gemini_calls', 0)}"
+            )
+            log(msg)
+            telemetry.record_log(msg)
+            if c_res["status"] == "escalate":
+                report["status"] = "escalated"
+                report["escalation_reason"] = c_res.get("escalation_reason") or c_res["summary"]
+                report["elapsed_sec"] = round(time.time() - started, 2)
+                telemetry.flush()
+                return report
+            if use_mini_spec and c_res.get("mini_spec"):
+                item["mini_spec"] = c_res["mini_spec"]
+            elif item.get("story_file"):
+                item["story_exists"] = True
 
-            if not spec_done_directly:
-                c_res = await agent(
-                    build_creator_agent_prompt(item, cfg, work_dir, context_files, lessons, use_mini_spec, allow_mcp=(offload_transport == "mcp")),
-                    schema=CREATOR_SCHEMA,
-                    role=f"Spec Creator: {story_id}",
-                    model=models["creator"],
-                )
-                if c_res.get("used_ask_gemini"):
-                    report["used_ask_gemini"] = True
-                    report["offload_by_phase"]["creator"] = "mcp-agent"
-                else:
-                    report["offload_by_phase"]["creator"] = "native"
-                if c_res["status"] == "escalate":
-                    report["status"] = "escalated"
-                    report["escalation_reason"] = c_res.get("escalation_reason") or c_res["summary"]
-                    report["elapsed_sec"] = round(time.time() - started, 2)
-                    telemetry.flush()
-                    return report
-                if use_mini_spec and c_res.get("mini_spec"):
-                    item["mini_spec"] = c_res["mini_spec"]
-                elif item.get("story_file"):
-                    item["story_exists"] = True
-
-    # --- Phase 2: Implement + Deterministic Verify Gate ---
+    # --- Phase 2: Implement (Flash Supervisor) + Deterministic Verify Gate ---
     dev_box = {"handle": None}
-    dev_session_heavy = {"flag": False}
-    dev_already_verified = {"ok": False}
 
-    def get_native_dev():
+    def get_dev_supervisor():
         if dev_box["handle"] is None:
             dev_box["handle"] = agent(
-                build_dev_standing_prompt(item, cfg, work_dir, baseline_commit, context_files, lessons, allow_mcp=(offload_transport == "mcp")),
-                role=f"Engineer: {story_id}",
+                build_dev_standing_prompt(item, cfg, work_dir, baseline_commit, context_files, lessons, is_parallel_lane=is_parallel_lane),
+                role=f"Dev Supervisor: {story_id}",
                 model=models["dev"],
             )
         return dev_box["handle"]
 
-    async def execute_fix(fix_prompt, fix_round=1):
-        if direct_ready:
-            # Smart Fix session routing: reuse same chat on round 1 if Dev was light; fresh chat on round >= 2 or heavy Dev
-            use_fresh_chat = (fix_round >= 2) or dev_session_heavy["flag"] or (gemini_bridge.last_chat_owner != story_id)
-            diff_hint = ""
-            if use_fresh_chat:
-                ds = await asyncio.to_thread(get_diff_context, work_dir, baseline_commit)
-                diff_hint = f"\nCurrent workspace diff stat:\n{ds}\n"
-            g_fix = await gemini_bridge.ask_with_relay(
-                owner_id=story_id,
-                task_prompt=(
-                    f"Workspace: {str(work_dir).replace(chr(92), '/')}\n{diff_hint}\n{fix_prompt}\n"
-                    f"Run targeted unit tests for your fix (outer Python runs full verification). Do NOT run git commit.\n"
-                    f"{RELAY_RECEIPT_CONTRACT}"
-                ),
-                mode="hub_readwrite",
-                workspace=work_dir,
-                baseline_commit=baseline_commit,
-                initial_new_chat=use_fresh_chat,
-                allow_relay=True,
-                artifact_check_fn=dev_artifact_check,
-                log_fn=lambda m: (log(m), telemetry.record_log(m)),
-            )
-            record_gemini_stats(g_fix)
-            if g_fix.get("new_chat_relays", 0) > 0 or g_fix.get("same_chat_continuations", 0) >= 2:
-                dev_session_heavy["flag"] = True
-            if g_fix.get("escalate"):
-                return {"status": "escalate", "escalation_reason": g_fix.get("escalate_reason") or g_fix.get("error", "Escalated")}
-            if g_fix["ok"]:
-                report["offload_by_phase"]["fix"] = "direct-cli"
-                msg = (
-                    f"[{story_id}] Direct Gemini Fix finished (0 AGY tokens, fresh={use_fresh_chat}, "
-                    f"calls={g_fix['calls']}, same_chat={g_fix['same_chat_continuations']}, relays={g_fix['new_chat_relays']})"
-                )
-                log(msg)
-                telemetry.record_log(msg)
-                return {"status": "completed", "summary": g_fix["receipt"][:600]}
-            if offload_mode == "always":
-                return {"status": "escalate", "escalation_reason": f"Direct Gemini Fix failed: {g_fix['error']}"}
-            log(f"[{story_id}] Direct Gemini Fix fallback to native: {g_fix['error']}")
-
-        f_res = await get_native_dev()(fix_prompt + "\nReturn JSON via `finish`.", schema=DEV_SCHEMA)
-        if f_res.get("used_ask_gemini"):
-            report["used_ask_gemini"] = True
-            report["offload_by_phase"]["fix"] = "mcp-agent"
-        elif report["offload_by_phase"]["fix"] == "none":
-            report["offload_by_phase"]["fix"] = "native"
+    async def execute_fix(fix_prompt):
+        f_res = await get_dev_supervisor()(
+            fix_prompt + "\nApply surgical fixes directly (or offload large refactors via ask_gemini), run targeted tests, and return JSON via `finish`.",
+            schema=DEV_SCHEMA,
+        )
+        record_mcp_usage("fix", f_res)
+        msg = (
+            f"[{story_id}] Fix finished: status={f_res['status']} "
+            f"mode={report['offload_by_phase']['fix']} files={len(f_res.get('files_changed', []))}"
+        )
+        log(msg)
+        telemetry.record_log(msg)
         return f_res
 
     resolved_blocking_history = []
@@ -2135,83 +1402,38 @@ async def process_work_item(
             enter_phase(f"2. Resume Verify Gate: {story_id}", "resume_verify")
         else:
             enter_phase(f"2. Implement & Verify: {story_id}", "implement")
-            dev_done_directly = False
-            if direct_ready:
-                g_dev = await gemini_bridge.ask_with_relay(
-                    owner_id=story_id,
-                    task_prompt=build_direct_gemini_dev_prompt(item, cfg, work_dir, context_files, lessons),
-                    mode="hub_readwrite",
-                    workspace=work_dir,
-                    baseline_commit=baseline_commit,
-                    initial_new_chat=True,
-                    allow_relay=True,
-                    artifact_check_fn=dev_artifact_check,
-                    log_fn=lambda m: (log(m), telemetry.record_log(m)),
-                )
-                record_gemini_stats(g_dev)
-                if g_dev.get("new_chat_relays", 0) > 0 or g_dev.get("same_chat_continuations", 0) >= 2:
-                    dev_session_heavy["flag"] = True
-                if g_dev.get("escalate"):
-                    report["status"] = "escalated"
-                    report["escalation_reason"] = g_dev.get("escalate_reason") or g_dev.get("error", "Escalated")
-                    report["elapsed_sec"] = round(time.time() - started, 2)
-                    telemetry.flush()
-                    return report
-                if g_dev["ok"]:
-                    report["offload_by_phase"]["dev"] = "direct-cli"
-                    dev_done_directly = True
-                    if g_dev.get("artifact_accepted") and (cfg.get("verifyCommand") or "").strip():
-                        dev_already_verified["ok"] = True
-                    msg = (
-                        f"[{story_id}] Direct Gemini Dev finished (0 AGY tokens, triage={g_dev.get('triage')}, calls={g_dev['calls']}, "
-                        f"polls={g_dev['polls']}, same_chat={g_dev['same_chat_continuations']}, relays={g_dev['new_chat_relays']})"
-                    )
-                    log(msg)
-                    telemetry.record_log(msg)
-                elif offload_mode == "always":
-                    report["status"] = "escalated"
-                    report["escalation_reason"] = f"Direct Gemini Dev failed: {g_dev['error']}"
-                    report["elapsed_sec"] = round(time.time() - started, 2)
-                    telemetry.flush()
-                    return report
-                else:
-                    log(f"[{story_id}] Direct Gemini Dev fallback to native: {g_dev['error']}")
-
-            if not dev_done_directly:
-                dev_res = await get_native_dev()(
-                    f"Implement `{story_id}` completely according to the spec and repository guardrails. "
-                    f"Run `{cfg['verifyCommand'] or 'project checks'}` and return structured JSON via `finish`.",
-                    schema=DEV_SCHEMA,
-                )
-                if dev_res.get("used_ask_gemini"):
-                    report["used_ask_gemini"] = True
-                    report["offload_by_phase"]["dev"] = "mcp-agent"
-                else:
-                    report["offload_by_phase"]["dev"] = "native"
-                msg = (
-                    f"[{story_id}] Native/MCP Dev status={dev_res['status']} "
-                    f"ask_gemini={dev_res.get('used_ask_gemini')} files={len(dev_res.get('files_changed', []))}"
-                )
-                log(msg)
-                telemetry.record_log(msg)
-                if dev_res["status"] == "escalate":
-                    report["status"] = "escalated"
-                    report["escalation_reason"] = dev_res.get("escalation_reason") or dev_res["summary"]
-                    report["elapsed_sec"] = round(time.time() - started, 2)
-                    telemetry.flush()
-                    return report
+            dev_res = await get_dev_supervisor()(
+                f"Implement `{story_id}` completely according to the spec and repository guardrails. "
+                f"Follow the Supervisor Offload Playbook (split large stories into small chunks for `ask_gemini`, "
+                f"semantically verify `git diff` after each chunk, and finish minor gaps natively). "
+                f"Return structured JSON via `finish`.",
+                schema=DEV_SCHEMA,
+            )
+            record_mcp_usage("dev", dev_res)
+            msg = (
+                f"[{story_id}] Dev Supervisor finished: status={dev_res['status']} "
+                f"mode={report['offload_by_phase']['dev']} mcp_calls={dev_res.get('ask_gemini_calls', 0)} "
+                f"chunks={dev_res.get('chunks_completed', 0)} files={len(dev_res.get('files_changed', []))}"
+            )
+            log(msg)
+            telemetry.record_log(msg)
+            if dev_res["status"] == "escalate":
+                report["status"] = "escalated"
+                report["escalation_reason"] = dev_res.get("escalation_reason") or dev_res["summary"]
+                report["elapsed_sec"] = round(time.time() - started, 2)
+                telemetry.flush()
+                return report
 
         report["phase_reached"] = "verify_gate"
         telemetry.flush()
         post_dev_diff = await asyncio.to_thread(measure_diff_size, work_dir, baseline_commit)
         if mode != "review-and-close" and post_dev_diff["files"] == 0:
-            msg = f"[{story_id}] Zero-diff guard triggered after Dev (0 files changed); requesting explicit implementation retry."
+            msg = f"[{story_id}] Zero-diff guard triggered after Dev (0 files changed); requesting explicit implementation."
             log(msg)
             telemetry.record_log(msg)
             retry_out = await execute_fix(
                 f"Zero-diff guard: NO files were modified in `{str(work_dir).replace(chr(92), '/')}`.\n"
-                f"Re-read the task requirements carefully and apply all required file edits now (hub_readwrite mode), then verify.",
-                fix_round=1,
+                f"Re-read the task requirements carefully and apply all required file edits now."
             )
             if retry_out.get("status") == "escalate":
                 report["status"] = "escalated"
@@ -2220,13 +1442,7 @@ async def process_work_item(
                 telemetry.flush()
                 return report
 
-        if dev_already_verified["ok"]:
-            msg = f"[{story_id}] Verify gate already passed during Artifact-First triage; skipping duplicate run."
-            log(msg)
-            telemetry.record_log(msg)
-            gate = {"passed": True, "attempts": 1, "elapsed_sec": 0}
-        else:
-            gate = await run_verify_gate(cfg, work_dir, story_id, telemetry, fix_fn=execute_fix)
+        gate = await run_verify_gate(cfg, work_dir, story_id, telemetry, fix_fn=execute_fix)
         if not gate.get("passed"):
             report["status"] = "escalated" if gate.get("escalated") else "verify_failed"
             report["escalation_reason"] = gate.get("escalation_reason") or gate.get("error", "Verify failed")
@@ -2295,8 +1511,7 @@ async def process_work_item(
             issues_json = json.dumps(last_blocking, ensure_ascii=False, indent=2)
             fix_res = await execute_fix(
                 f"Independent Review Round {round_idx} found {len(last_blocking)} BLOCKING issue(s).\n"
-                f"Fix EVERY blocking issue cleanly and update tests as needed.\n\nBlocking issues:\n{issues_json}",
-                fix_round=round_idx,
+                f"Fix EVERY blocking issue cleanly and update tests as needed.\n\nBlocking issues:\n{issues_json}"
             )
             if fix_res.get("status") == "escalate":
                 report["status"] = "escalated"
@@ -2330,7 +1545,7 @@ async def process_work_item(
         if dev_box["handle"] is not None:
             dev_box["handle"] = None
 
-    # --- Phase 4: Closeout, Auto-Lessons & Delivery ---
+    # --- Phase 4: Closeout, Auto-Lessons & Delivery (Flash Clerk) ---
     enter_phase(f"4. Closeout & Delivery ({'lane' if lane_branch else delivery_mode}): {story_id}", "closeout_commit")
     clerk_res = await agent(
         build_clerk_prompt(item, cfg, work_dir, final_deferred, resolved_blocking_history, delivery_mode, lane_branch=lane_branch),
@@ -2428,10 +1643,10 @@ if dry_run:
     telemetry_preview.state["status"] = "dry_run"
     telemetry_preview.state["lessons_loaded_count"] = len(lessons)
     telemetry_preview.flush()
-    bridge_preview = DirectGeminiBridge(workspace_root, cfg)
     plan = {
         "status": "dry_run",
-        "engine_version": "2.2",
+        "engine_version": "3.0",
+        "architecture": "python-hard-skeleton + flash-supervisor-mcp + fresh-pro-reviewer",
         "workspace": str(workspace_root),
         "project": cfg["projectName"],
         "workflow_type": cfg["workflowType"],
@@ -2440,15 +1655,6 @@ if dry_run:
         "spec_style": cfg["defaults"]["specStyle"],
         "delivery_mode": cfg["defaults"]["deliveryMode"],
         "offload_mode": cfg["defaults"]["offloadMode"],
-        "offload_transport": cfg["defaults"]["offloadTransport"],
-        "direct_cli_cmd": bridge_preview.base_cmd,
-        "relay_policy": {
-            "same_chat_continuations": cfg["defaults"]["sameChatContinuations"],
-            "new_chat_relays": cfg["defaults"]["newChatRelays"],
-            "gemini_timeout_sec": cfg["defaults"]["geminiTimeoutSec"],
-            "gemini_poll_wait_sec": cfg["defaults"]["geminiPollWaitSec"],
-            "gemini_max_polls": cfg["defaults"]["geminiMaxPolls"],
-        },
         "adaptive_routing": cfg["defaults"]["adaptiveRouting"],
         "parallel_lanes": cfg["defaults"]["parallelLanes"],
         "max_parallel": cfg["defaults"]["maxParallel"],
@@ -2464,7 +1670,7 @@ if dry_run:
         "waves": telemetry_preview.state["waves"],
         "work_items": work_items,
     }
-    log("V2.1 dry run complete (0 tokens spent)")
+    log("V3.0 dry run complete (0 tokens spent)")
     print(json.dumps(plan, ensure_ascii=False, indent=2))
 elif dirty_files and not allow_dirty and cfg["defaults"]["mode"] not in ("review-only", "review-and-close"):
     blocked = {
@@ -2485,12 +1691,11 @@ elif not work_items:
 else:
     telemetry = LiveTelemetry(workspace_root, cfg, task_source, work_items, waves, runtime_args)
     telemetry.state["lessons_loaded_count"] = len(lessons)
-    gemini_bridge = DirectGeminiBridge(workspace_root, cfg)
     dashboard_url = ""
     if cfg["defaults"]["dashboard"]:
         dashboard_url = telemetry.start_dashboard(cfg["defaults"]["dashboardPort"])
-        log(f"Mission Control V2.1 live at {dashboard_url} (state: {telemetry.state_path})")
-        telemetry.record_log(f"Dashboard V2.1 started at {dashboard_url}")
+        log(f"Mission Control V3.0 live at {dashboard_url} (state: {telemetry.state_path})")
+        telemetry.record_log(f"Dashboard V3.0 started at {dashboard_url}")
 
     budget = cfg["defaults"]["budget"]
     budget_kwargs = {}
@@ -2518,22 +1723,6 @@ else:
             telemetry.state["waves"][w_idx]["status"] = "running"
             telemetry.flush()
 
-            # Wave-level shared Direct Gemini bridge preflight (avoids redundant per-lane --status)
-            wave_direct_ready = False
-            offload_mode = cfg["defaults"]["offloadMode"]
-            offload_transport = cfg["defaults"]["offloadTransport"]
-            if offload_mode in ("auto", "always") and offload_transport == "direct" and cfg["defaults"]["mode"] != "review-only":
-                st = await gemini_bridge.status()
-                wave_direct_ready = bool(st.get("ok"))
-                msg = f"[wave {w_idx + 1}] Shared Direct Gemini CLI preflight: ok={wave_direct_ready} (tasksDir={st.get('tasksDir', 'n/a')})"
-                log(msg)
-                telemetry.record_log(msg)
-                if offload_mode == "always" and not wave_direct_ready:
-                    telemetry.state["waves"][w_idx]["status"] = "escalated"
-                    batch_state["overall_status"] = "escalated"
-                    batch_state["halt_reason"] = f"offload_mode=always (direct) but bridge status returned ok=false: {st.get('error') or st.get('ui')}"
-                    break
-
             current_lessons = load_lessons(workspace_root, cfg) if cfg["defaults"]["lessonsEnabled"] else []
             telemetry.state["lessons_loaded_count"] = len(current_lessons)
 
@@ -2542,8 +1731,8 @@ else:
                 rep = {}
                 item_reports.append(rep)
                 await process_work_item(
-                    item, cfg, workspace_root, context_files, current_lessons, telemetry, gemini_bridge,
-                    direct_ready=wave_direct_ready, report_out=rep
+                    item, cfg, workspace_root, context_files, current_lessons, telemetry,
+                    report_out=rep
                 )
                 if rep.get("status") not in ("done", "pass"):
                     telemetry.state["waves"][w_idx]["status"] = rep.get("status", "failed")
@@ -2576,8 +1765,6 @@ else:
                             context_files,
                             current_lessons,
                             telemetry,
-                            gemini_bridge,
-                            direct_ready=wave_direct_ready,
                             report_out=rec["rep"],
                             lane_branch=rec["branch"],
                         ),
@@ -2634,20 +1821,15 @@ else:
 
     final_summary = {
         "status": batch_state["overall_status"],
-        "engine_version": "2.2",
+        "engine_version": "3.0",
         "halt_reason": batch_state["halt_reason"],
         "project": cfg["projectName"],
         "task_source": task_source,
         "mode": cfg["defaults"]["mode"],
         "delivery_mode": cfg["defaults"]["deliveryMode"],
         "offload_mode": cfg["defaults"]["offloadMode"],
-        "offload_transport": cfg["defaults"]["offloadTransport"],
-        "direct_gemini_calls": telemetry.state["direct_gemini_calls"],
-        "same_chat_continuations": telemetry.state["same_chat_continuations"],
-        "new_chat_relays": telemetry.state["new_chat_relays"],
-        "artifact_accepted_count": telemetry.state["artifact_accepted_count"],
-        "delivery_retries": telemetry.state["delivery_retries"],
-        "awaiting_approval": telemetry.state["awaiting_approval"],
+        "models": cfg["defaults"]["models"],
+        "ask_gemini_calls": telemetry.state["ask_gemini_calls"],
         "parallel_lanes": cfg["defaults"]["parallelLanes"],
         "waves": telemetry.state["waves"],
         "dashboard_url": dashboard_url,
@@ -2657,11 +1839,8 @@ else:
         "results": item_reports,
     }
     log(
-        f"Dev Autopilot V2.2 finished: status={batch_state['overall_status']}, "
-        f"direct_gemini_calls={telemetry.state['direct_gemini_calls']}, "
-        f"artifact_accepted={telemetry.state['artifact_accepted_count']}, "
-        f"delivery_retries={telemetry.state['delivery_retries']}, "
-        f"same_chat={telemetry.state['same_chat_continuations']}, relays={telemetry.state['new_chat_relays']}, "
+        f"Dev Autopilot V3.0 finished: status={batch_state['overall_status']}, "
+        f"ask_gemini_calls={telemetry.state['ask_gemini_calls']}, "
         f"elapsed={final_summary['elapsed_sec']}s, total_tokens={usage.get('total_tokens', 0)}"
     )
     print(json.dumps(final_summary, ensure_ascii=False, indent=2))

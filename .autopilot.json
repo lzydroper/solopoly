@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "projectName": "DaFuWen",
   "workflowType": "bmad-gds",
   "verifyCommand": "pnpm verify",
@@ -18,12 +18,6 @@
     "specStyle": "auto",
     "deliveryMode": "commit",
     "offloadMode": "auto",
-    "offloadTransport": "direct",
-    "sameChatContinuations": 2,
-    "newChatRelays": 1,
-    "geminiTimeoutSec": 150,
-    "geminiPollWaitSec": 45,
-    "geminiMaxPolls": 10,
     "strictReview": false,
     "adaptiveRouting": true,
     "adaptiveStrictFiles": 10,
@@ -37,8 +31,8 @@
     "dashboard": true,
     "dashboardPort": 4399,
     "models": {
-      "creator": "inherit",
-      "dev": "inherit",
+      "creator": "flash",
+      "dev": "flash",
       "reviewer": "pro",
       "clerk": "flash"
     },

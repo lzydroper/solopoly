@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Dev Autopilot V2.2 · 自动交付控制台</title>
+  <title>Dev Autopilot V3.0 · 自动交付控制台</title>
   <style>
     :root {
       --bg: #0b1020;
@@ -121,7 +121,6 @@
     .metric-val { font-size: 18px; font-weight: 700; font-family: var(--mono); margin-top: 4px; font-variant-numeric: tabular-nums; }
     .metric-val.cyan { color: var(--cyan); }
 
-    /* Task Queue: Clean 2-Row Card Layout (zero horizontal overflow or overlap) */
     .task-list { display: flex; flex-direction: column; gap: 10px; max-height: 330px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
     .task-row {
       display: flex; flex-direction: column; gap: 8px; cursor: pointer;
@@ -165,9 +164,9 @@
     <div class="topbar">
       <div class="title-group">
         <div class="title-row">
-          <h1 id="projectName">Dev Autopilot V2.0 · 自动交付控制台</h1>
+          <h1 id="projectName">Dev Autopilot V3.0 · 自动交付控制台</h1>
           <span id="statusPill" class="pill running pulse"><span class="dot"></span><span id="statusText">连接中</span></span>
-          <span id="transportPill" class="pill direct">卸载通道：--</span>
+          <span id="offloadPill" class="pill gemini">监工策略：--</span>
           <span id="sourcePill" class="pill">任务源：--</span>
           <span id="parallelPill" class="pill">执行泳道：单路串行</span>
         </div>
@@ -213,11 +212,11 @@
 
       <div class="card">
         <div class="card-head">
-          <div class="card-title">零 Token 直连卸载与 Antigravity 额度统计</div>
+          <div class="card-title">Gemini MCP 卸载与 Antigravity 额度统计</div>
           <div class="card-meta" id="deliveryMeta">交付方式：--</div>
         </div>
         <div class="metrics-grid">
-          <div class="metric"><div class="metric-label">直连 Gemini</div><div class="metric-val cyan" id="mDirect">0</div></div>
+          <div class="metric"><div class="metric-label">Gemini MCP</div><div class="metric-val cyan" id="mMcp">0</div></div>
           <div class="metric"><div class="metric-label">总 Token</div><div class="metric-val" id="mTotal">0</div></div>
           <div class="metric"><div class="metric-label">输入 Token</div><div class="metric-val" id="mInput">0</div></div>
           <div class="metric"><div class="metric-label">输出 Token</div><div class="metric-val" id="mOutput">0</div></div>
@@ -250,9 +249,9 @@
   <script>
     const STAGES = [
       { key: 'spec', num: '阶段 01', name: '需求与规格', phases: ['create_spec'] },
-      { key: 'dev', num: '阶段 02', name: '编码实现', phases: ['implement'] },
+      { key: 'dev', num: '阶段 02', name: '监工编码实现', phases: ['implement'] },
       { key: 'verify', num: '阶段 03', name: '硬门禁校验', phases: ['verify_gate', 'resume_verify'] },
-      { key: 'review', num: '阶段 04', name: '独立审查 ↔ 修复', phases: ['independent_review', 'review-only', 'fix_round_1', 'fix_round_2', 'fix_round_3'] },
+      { key: 'review', num: '阶段 04', name: 'Pro 独立审查 ↔ 修复', phases: ['independent_review', 'review-only', 'fix_round_1', 'fix_round_2', 'fix_round_3'] },
       { key: 'delivery', num: '阶段 05', name: '归档与合并交付', phases: ['closeout_commit'] },
     ];
 
@@ -276,12 +275,12 @@
     const SOURCE_ZH = { bmad: 'BMAD 迭代计划', markdown: 'Markdown 清单', inline: '即时任务列表', auto: '自动探测' };
     const MODE_ZH = { full: '完整闭环', 'dev-review': '开发+审查', 'review-and-close': '断点复审交付', 'review-only': '仅只读审查' };
     const DELIVERY_ZH = { commit: '当前分支提交', 'branch-pr': '特性分支提交', 'working-tree': '仅保留工作区', 'lane-commit': '并行泳道提交' };
-    const OFFLOAD_MODE_ZH = { auto: '优先卸载(自动降级)', always: '强制卸载', never: '仅原生执行' };
-    const TRANSPORT_ZH = { 'direct-cli': '直连 CLI（0 额度）', 'mcp-agent': 'MCP 代理', native: 'Antigravity 原生', none: '未触发', direct: 'Python 直连 CLI', mcp: 'MCP 中转' };
+    const OFFLOAD_MODE_ZH = { auto: '切片 MCP + 原生兜底', always: '强制 Gemini MCP', never: '纯原生执行' };
+    const TRANSPORT_ZH = { 'mcp-offload': 'Flash + Gemini MCP', 'mcp-agent': 'Flash + Gemini MCP', 'direct-cli': '直连 CLI', native: 'Flash 原生', none: '未触发' };
     const PHASE_ZH = {
       init: '初始化',
       create_spec: '生成规格',
-      implement: '编码实现',
+      implement: '监工切片编码',
       verify_gate: '运行硬门禁',
       resume_verify: '断点门禁校验',
       independent_review: '独立对抗审查',
@@ -335,19 +334,18 @@
       if (!data || !data.project) return;
       latestData = data;
 
-      document.getElementById('projectName').textContent = `${data.project} · Dev Autopilot V${data.engine_version || '2.0'}`;
+      document.getElementById('projectName').textContent = `${data.project} · Dev Autopilot V${data.engine_version || '3.0'}`;
+      const models = data.models || {};
+      const modelNote = models.dev ? ` ｜ 模型：监工(${models.dev}) / 审查(${models.reviewer || 'pro'})` : '';
       document.getElementById('subtitle').textContent =
-        `模式：${zh(MODE_ZH, data.mode)} ｜ 门禁：${data.verify_command || '无'} ｜ 自适应审查：${data.adaptive_routing ? '开启' : '关闭'} ｜ 目录：${data.workspace || ''}`;
+        `模式：${zh(MODE_ZH, data.mode)} ｜ 门禁：${data.verify_command || '无'}${modelNote} ｜ 目录：${data.workspace || ''}`;
 
-      const status = data.awaiting_approval
-        ? 'paused'
-        : (data.pause_requested && data.status === 'running' ? 'pausing' : (data.status || 'running'));
+      const status = data.pause_requested && data.status === 'running' ? 'pausing' : (data.status || 'running');
       const sp = document.getElementById('statusPill');
       sp.className = `pill ${status} ${(status === 'running' || status === 'pausing') ? 'pulse' : ''}`;
-      document.getElementById('statusText').textContent = data.awaiting_approval ? '待客户端授权' : zh(STATUS_ZH, status);
+      document.getElementById('statusText').textContent = zh(STATUS_ZH, status);
 
-      document.getElementById('transportPill').textContent =
-        `卸载：${zh(OFFLOAD_MODE_ZH, data.offload_mode)} · ${zh(TRANSPORT_ZH, data.offload_transport || 'direct')}`;
+      document.getElementById('offloadPill').textContent = `监工：${zh(OFFLOAD_MODE_ZH, data.offload_mode)}`;
       document.getElementById('sourcePill').textContent = `任务源：${zh(SOURCE_ZH, data.task_source)}`;
       document.getElementById('parallelPill').textContent = data.parallel_lanes ? `并行泳道：最多 ${data.max_parallel || 2} 路` : '执行泳道：单路串行';
       document.getElementById('deliveryMeta').textContent = `交付方式：${zh(DELIVERY_ZH, data.delivery_mode)}`;
@@ -425,7 +423,7 @@
       fill.style.width = `${pct}%`;
       fill.className = `bar-fill ${pct >= 80 ? 'danger' : ''}`;
 
-      // Task Queue (2-row responsive cards, no horizontal overflow)
+      // Task Queue
       const items = data.work_items || [];
       document.getElementById('queueCount').textContent = `共 ${items.length} 项`;
       const byId = Object.fromEntries(results.map(r => [r.id, r]));
@@ -435,13 +433,10 @@
         const isSelected = active && active.id === it.id;
 
         const badges = [];
-        if (rep && rep.direct_gemini_calls > 0) badges.push(`<span class="pill direct">直连 Gemini ×${rep.direct_gemini_calls}</span>`);
+        const mcpCount = (rep && (rep.ask_gemini_calls || rep.direct_gemini_calls)) || 0;
+        if (mcpCount > 0) badges.push(`<span class="pill gemini">Gemini MCP ×${mcpCount}</span>`);
         else if (rep && rep.used_ask_gemini) badges.push(`<span class="pill gemini">Gemini MCP</span>`);
-        if (rep && rep.same_chat_continuations > 0) badges.push(`<span class="pill">同对话续跑 ×${rep.same_chat_continuations}</span>`);
-        if (rep && rep.new_chat_relays > 0) badges.push(`<span class="pill gemini">换新对话 ×${rep.new_chat_relays}</span>`);
-        if (rep && rep.artifact_accepted_count > 0) badges.push(`<span class="pill done">产物直通 ×${rep.artifact_accepted_count}</span>`);
-        if (rep && rep.delivery_retries > 0) badges.push(`<span class="pill paused">投递补发 ×${rep.delivery_retries}</span>`);
-        if (rep && rep.awaiting_approval) badges.push(`<span class="pill paused">待客户端授权</span>`);
+        if (rep && rep.chunks_completed > 1) badges.push(`<span class="pill direct">切片 ×${rep.chunks_completed}</span>`);
         if (rep && rep.lane_branch) {
           const shortBr = rep.lane_branch.replace(/^autopilot\/lane-/, '泳道/');
           badges.push(`<span class="pill mono" title="${esc(rep.lane_branch)}">分支：${esc(shortBr)}</span>`);
@@ -475,7 +470,7 @@
 
       // Metrics
       const tok = data.tokens || {};
-      document.getElementById('mDirect').textContent = String(data.direct_gemini_calls || 0);
+      document.getElementById('mMcp').textContent = String(data.ask_gemini_calls ?? data.direct_gemini_calls ?? 0);
       document.getElementById('mTotal').textContent = fmtNum(tok.total_tokens || 0);
       document.getElementById('mInput').textContent = fmtNum(tok.input_tokens || 0);
       document.getElementById('mOutput').textContent = fmtNum(tok.output_tokens || 0);
@@ -488,22 +483,16 @@
         ['修复', ob.fix || 'none', null],
         ['审查', null, fmtRouting(active && active.review_routing)],
       ].map(([label, rawVal, customText]) => {
-        const cls = rawVal === 'direct-cli' ? 'direct' : rawVal === 'mcp-agent' ? 'gemini' : '';
+        const cls = (rawVal === 'mcp-offload' || rawVal === 'mcp-agent') ? 'gemini' : rawVal === 'direct-cli' ? 'direct' : '';
         const txt = customText || zh(TRANSPORT_ZH, rawVal);
         return `<span class="pill ${cls}">${label}：${esc(txt)}</span>`;
       }).join('');
 
-      const relayInfo = [];
-      if (data.artifact_accepted_count > 0) relayInfo.push(`产物直通 ×${data.artifact_accepted_count}`);
-      if (data.delivery_retries > 0) relayInfo.push(`投递补发 ×${data.delivery_retries}`);
-      if (data.same_chat_continuations > 0) relayInfo.push(`同对话续跑 ×${data.same_chat_continuations}`);
-      if (data.new_chat_relays > 0) relayInfo.push(`换新对话接力 ×${data.new_chat_relays}`);
-      const relayNote = relayInfo.length ? ` ｜ ${relayInfo.join(' · ')}` : '';
       document.getElementById('haltBox').textContent = data.halt_reason
-        ? `中断 / 熔断原因：${data.halt_reason}${relayNote}`
+        ? `中断 / 熔断原因：${data.halt_reason}`
         : (data.lessons_loaded_count
-          ? `已加载 ${data.lessons_loaded_count} 条仓库历史避坑经验（.autopilot-lessons.md）${relayNote}`
-          : `暂无异常中断，各项护栏正常${relayNote}`);
+          ? `已加载 ${data.lessons_loaded_count} 条仓库历史避坑经验（.autopilot-lessons.md）`
+          : '暂无异常中断，各项护栏正常');
 
       // Logs
       const logs = data.logs || [];

@@ -1,61 +1,37 @@
 ---
 name: dev-autopilot
 description: >-
-  Universal V2.0 deterministic multi-agent delivery engine (Spec/Mini-Spec ->
-  Zero-Token Direct Gemini Dev -> Hard Verify Gate -> Adaptive Fresh-Context
-  Adversarial Review <-> Fix -> Auto-Lessons & Delivery) via Antigravity's
-  `run_workflow` Python engine. Works on ANY repo (Markdown TODO checklists,
-  inline tasks, or BMAD sprint-status), featuring Python zero-token direct
-  `ask-gemini-mcp` offloading, DAG dependency waves with isolated `git worktree`
-  parallel lanes + Merge Arbiter, adaptive 3-lens review escalation, and a live
-  zero-CDN Mission Control dashboard with graceful pause.
+  Universal V3.0 high-resilience multi-agent delivery engine (Python Hard
+  Skeleton + Cheap Flash Supervisor with Task-Chunked `ask_gemini` MCP & Native
+  Fallback -> Hard Verify Gate -> Adaptive Fresh-Context Pro Adversarial Review
+  <-> Fix -> Auto-Lessons & Delivery) via Antigravity's `run_workflow` engine.
+  Works on ANY repo (Markdown TODO checklists, inline tasks, or BMAD
+  sprint-status), with DAG worktree parallel lanes, adaptive 3-lens review, and
+  a live zero-CDN Chinese Mission Control dashboard.
 ---
 
-# Dev Autopilot (V2.2 — Universal Delivery Engine)
+# Dev Autopilot (V3.0 — High-Resilience Hybrid Delivery Engine)
 
 You are the **Human-Facing Orchestrator** wrapping [`scripts/autopilot.py`](./scripts/autopilot.py).
 
-## V2.2 Capabilities
+## V3.0 Core Architecture ("Right Brain, Right Job")
 
-1. **Artifact-First 4-Branch Triage + Concurrency-Safe Zero-Token Gemini Bridge (`offload_transport: "direct"`)**:
-   - Python directly invokes local `node .../hub/ask-gemini-mcp.mjs --no-nudge`
-     (auto-inherited from `~/.gemini/config/plugins/ask-gemini/mcp_config.json`),
-     giving `autopilot.py` single-owner control over retries & triage with **0 Antigravity tokens**
-     for Spec, Dev, Verify-Fix, and Review-Fix loops.
-   - **Verified Send Delivery**: local adapter clears residual input text and
-     confirms the prompt left the input box (`generating == true || !sendTok`),
-     retrying up to 3 attempts instead of silently leaving text unsent.
-   - **4-Branch Deterministic Triage**:
-     1. *Branch 1 (Artifact-First)*: `.done.md` is a fast-path hint; if Gemini
-        hits its tool-call cap right after writing the Story spec or passing
-        Python's `verifyCommand`, advance immediately (`artifact_accepted`).
-     2. *Branch 2 (Delivery Failure)*: detects `send_not_confirmed` /
-        `idle_never_started` (0 diff) and retries delivery cleanly once without
-        opening stray chats or wasting continuation quota.
-     3. *Branch 3 (Partial-Work Two-Tier Relay)*: Tier-1 same-chat continuation
-        (`same_chat_continuations=2`) with exact verify error tail → Tier-2
-        fresh-chat relay (`new_chat_relays=1`), guarded by `git diff` SHA-256
-        fingerprints and `last_chat_owner`.
-     4. *Branch 4 (Approval & Concurrency Guard)*: immediately alerts on
-        `awaitingApproval` popups and strictly refuses concurrent chats while
-        `ui.generating == true` or Hub `activeLocks` is held.
-   - **Invariant**: Independent Adversarial Reviewers ALWAYS run in fresh Antigravity
-     contexts (`model="pro"` or `"inherit"`), never inside Gemini Desktop.
-2. **DAG Dependency Waves + Isolated `git worktree` Parallel Lanes (`parallel_lanes: true`)**:
-   - Tasks support `depends_on: [...]` and `touch_paths: [...]` (inline JSON or Markdown
-     tags `[depends: t-1] [paths: src/a, tests/a]`).
-   - Independent tasks with disjoint `touch_paths` run concurrently in isolated git
-     worktrees (with automatic `node_modules` linking for instant `pnpm verify`), then
-     pass through a **Deterministic Merge & Post-Merge Re-Verify Arbiter**.
-3. **Adaptive Review Routing (`adaptive_routing: true`)**:
-   - Measures diff size in Python (0 tokens); automatically upgrades large diffs
-     (`>= 10 files` or `>= 400 lines`) to 3-lens parallel adversarial review
-     (`Blind Hunter`, `Edge Case & Redline Hunter`, `Acceptance Auditor`).
-4. **Universal Adapters + Auto-Lessons + Mission Control V2.0**:
-   - Task sources: `bmad` (`sprint-status.yaml`) | `markdown` (`TODO.md`/`ROADMAP.md`) | `inline` (`Args.tasks`).
-   - Delivery modes: `commit` | `branch-pr` | `working-tree`.
-   - Auto-lessons: resolved review blocking patterns distill into `.autopilot-lessons.md` (max 20).
-   - Live zero-CDN dashboard (`http://127.0.0.1:4399`) + standalone preview:
+1. **Deterministic Python Hard Skeleton (0 LLM tokens)**:
+   - **Task Source Adapters**: BMAD (`sprint-status.yaml`), Markdown (`TODO.md`/`ROADMAP.md`), or Inline (`Args.tasks`).
+   - **DAG Wave Scheduler + Isolated `git worktree` Parallel Lanes**: Independent tasks with disjoint `touch_paths` run concurrently in sibling `.autopilot-worktrees/` (with automatic `node_modules` linking), followed by deterministic `git merge --no-ff` + post-merge integration re-verify.
+   - **Objective Hard Verify Gate + Zero-Diff Guard**: Python runs `verifyCommand` (`pnpm verify`, `pytest`, `cargo test`, etc.) and refuses to pass 0-diff or failing builds.
+   - **Budget Circuit Breaker & Live Mission Control**: `with_budget` guardrails + zero-CDN Chinese dashboard (`http://127.0.0.1:4399`) with graceful pause.
+2. **Cheap `flash` Supervisor Agent (`creator`, `dev`, `clerk` default to `"flash"`)**:
+   - **Task-Chunked `ask_gemini` MCP Offload**: Splits large multi-task stories into small self-contained chunks (1–2 tasks / 3–6 file edits) before calling `ask_gemini` MCP, avoiding Gemini Desktop's per-turn tool-call exhaustion.
+   - **Semantic Diff Verification & Seamless Native Takeover**: Inspects actual `git diff` and Story acceptance criteria after each `ask_gemini` call—accepting completed work even if `.done.md` was missed, and smoothly finishing minor gaps or falling back natively on any GUI hiccup.
+   - **Smart Fix Routing**: Applies small surgical verify/review fixes directly with `flash` (fast, deterministic), reserving `ask_gemini` for heavy multi-file work.
+3. **Fresh-Context Independent Adversarial Reviewer (`reviewer` defaults to `"pro"`)**:
+   - Strictly isolated in fresh Antigravity `pro` context(s); NEVER delegates review to Gemini Desktop.
+   - **Adaptive Routing (`adaptive_routing: true`)**: Single `pro` audit for small diffs; automatic upgrade to 3-lens parallel `pro` (`Blind Hunter`, `Edge Case & Redline Hunter`, `Acceptance Auditor`) when diff reaches `>= 10 files` or `>= 400 lines`.
+4. **Auto-Lessons & Flexible Delivery**:
+   - Distills resolved blocking review findings into `.autopilot-lessons.md` (max 20 bullets) and injects them into future runs.
+   - Supports `delivery_mode`: `commit` | `branch-pr` | `working-tree`.
+   - Standalone dashboard viewer anytime:
      ```bash
      python .agents/skills/dev-autopilot/scripts/dashboard_preview.py 4399
      ```
@@ -66,7 +42,7 @@ You are the **Human-Facing Orchestrator** wrapping [`scripts/autopilot.py`](./sc
 ```text
 run_workflow(
   ScriptPath="<skill-dir>/scripts/autopilot.py",
-  Description="Dev Autopilot V2.0 dry-run",
+  Description="Dev Autopilot V3.0 dry-run",
   Args={"stories": "next", "dry_run": true},
   WaitMsBeforeAsync=10000
 )
@@ -76,12 +52,11 @@ run_workflow(
 ```text
 run_workflow(
   ScriptPath="<skill-dir>/scripts/autopilot.py",
-  Description="Dev Autopilot V2.0: <goal>",
+  Description="Dev Autopilot V3.0: <goal>",
   Args={
     "task_source": "auto",
     "mode": "full",
     "offload_mode": "auto",
-    "offload_transport": "direct",
     "parallel_lanes": false,
     "max_parallel": 2,
     "adaptive_routing": true,
@@ -92,4 +67,4 @@ run_workflow(
 ```
 
 ### 3. Resume Interrupted Working Tree
-Pass `"mode": "review-and-close"` to resume directly from Verify Gate → Independent Review → Closeout & Delivery.
+Pass `"mode": "review-and-close"` to resume directly from Verify Gate → Independent Pro Review → Closeout & Delivery.
