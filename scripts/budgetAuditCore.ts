@@ -17,9 +17,9 @@ import {
 import { createPersistenceManager, type StorageLike } from '../src/storage/persistence.ts';
 import { ITEM_IDS, type ItemId, type NodeId, type PlayerId } from '../src/types/ids.ts';
 
-export const NON_AUDIO_DIST_BUDGET_BYTES = 3 * 1024 * 1024; // 3 MB
-export const SFX_BUDGET_BYTES = 500 * 1024; // 500 KB
-export const BGM_TRACK_BUDGET_BYTES = 8 * 1024 * 1024; // 8 MB per track
+export const NON_AUDIO_DIST_BUDGET_BYTES = 3 * 1024 * 1024; // 3 MiB
+export const SFX_BUDGET_BYTES = 500 * 1024; // 500 KiB
+export const BGM_TRACK_BUDGET_BYTES = 8 * 1024 * 1024; // 8 MiB per track
 export const PERSISTENCE_P95_BUDGET_MS = 50;
 
 export const FORBIDDEN_DEV_SYMBOLS: readonly string[] = Object.freeze([
@@ -51,7 +51,7 @@ export const ALLOWED_SVG_NAMESPACE_RE = /^https?:\/\/www\.w3\.org\/2000\/svg\/?$
 const HTTP_URL_RE = /https?:\/\/[^\s'"`<>)\]]+/gi;
 const PROTOCOL_RELATIVE_URL_RE =
   /(?:['"`(]|(?:src|href)\s*=\s*['"]?)\s*(\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:[:/][^\s'"`<>)\]]*)?)/gi;
-const HEADER_PROTOCOL_RELATIVE_URL_RE =
+export const HEADER_PROTOCOL_RELATIVE_URL_RE =
   /(?:^|[\s'"(])(\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:[:/][^\s'"`<>)\];]*)?)/gi;
 
 export function findExternalUrls(content: string): string[] {
@@ -352,7 +352,7 @@ export function auditDistBudgets(
       bgmTracks.push(rec);
       if (rec.rawBytes > BGM_TRACK_BUDGET_BYTES) {
         violations.push(
-          `BGM track ${rel} exceeds 8 MB budget (${rec.rawBytes} > ${BGM_TRACK_BUDGET_BYTES})`,
+          `BGM track ${rel} exceeds 8 MiB budget (${rec.rawBytes} > ${BGM_TRACK_BUDGET_BYTES})`,
         );
       }
       continue;
@@ -385,12 +385,12 @@ export function auditDistBudgets(
 
   if (nonAudioTotalBytes > NON_AUDIO_DIST_BUDGET_BYTES) {
     violations.push(
-      `Non-audio dist bundle exceeds 3 MB budget (${nonAudioTotalBytes} > ${NON_AUDIO_DIST_BUDGET_BYTES})`,
+      `Non-audio dist bundle exceeds 3 MiB budget (${nonAudioTotalBytes} > ${NON_AUDIO_DIST_BUDGET_BYTES})`,
     );
   }
   if (sfxTotalBytes > SFX_BUDGET_BYTES) {
     violations.push(
-      `SFX assets exceed 500 KB budget (${sfxTotalBytes} > ${SFX_BUDGET_BYTES})`,
+      `SFX assets exceed 500 KiB budget (${sfxTotalBytes} > ${SFX_BUDGET_BYTES})`,
     );
   }
 

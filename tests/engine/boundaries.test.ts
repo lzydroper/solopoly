@@ -1,7 +1,11 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findExternalUrls, stripComments } from '../../scripts/budgetAuditCore.ts';
+import {
+  findExternalUrls,
+  HEADER_PROTOCOL_RELATIVE_URL_RE,
+  stripComments,
+} from '../../scripts/budgetAuditCore.ts';
 
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.mjs', '.js'];
 
@@ -225,11 +229,9 @@ describe('Story 5.2 architectural redlines, audio streaming, zero-CDN, and banne
     expect(headers).toContain("default-src 'self'");
     expect(findExternalUrls(headers), 'public/_headers contains external URL').toEqual([]);
     expect(
-      /(?:^|[\s'"(])\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/i.test(
-        headers,
-      ),
+      Array.from(headers.matchAll(HEADER_PROTOCOL_RELATIVE_URL_RE), (m) => m[1]),
       'public/_headers contains protocol-relative external URL',
-    ).toBe(false);
+    ).toEqual([]);
 
     const srcFiles = collectSourceFiles(resolve(root, 'src'), [...SOURCE_EXTENSIONS, '.css']);
     for (const file of srcFiles) {

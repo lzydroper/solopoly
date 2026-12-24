@@ -53,7 +53,7 @@ describe('Story 5.2 — budgetAuditCore 自动化硬预算与红线审计单测'
     expect(res.violations).toEqual([]);
   });
 
-  it('auditDistBudgets 在非音频包超 3MB、SFX 超 500KB 或首屏同步引入 Pixi 时精准失败', () => {
+  it('auditDistBudgets 在非音频包超 3 MiB、SFX 超 500 KiB 或首屏同步引入 Pixi 时精准失败', () => {
     const root = createTempDir('dafuwen-dist-fail-');
     const dist = join(root, 'dist');
     mkdirSync(join(dist, 'assets/audio/sfx'), { recursive: true });
@@ -69,6 +69,8 @@ describe('Story 5.2 — budgetAuditCore 自动化硬预算与红线审计单测'
     expect(res.passed).toBe(false);
     expect(res.pixiDecoupledFromEntry).toBe(false);
     expect(res.violations.length).toBeGreaterThanOrEqual(3);
+    expect(res.violations.some((v) => v.includes('3 MiB'))).toBe(true);
+    expect(res.violations.some((v) => v.includes('500 KiB'))).toBe(true);
   });
 
   it('auditDistBudgets 检出 JS 分块间的静态循环依赖以防止运行时 TDZ 崩溃', () => {
@@ -316,6 +318,52 @@ describe('Story 5.2 — budgetAuditCore 自动化硬预算与红线审计单测'
       ),
     ).toBe(true);
     expect(badRes.violations.some((v) => v.includes('foo.bar/baz'))).toBe(false);
+  });
+
+  it('auditZeroCdn 拦截 public/_headers 协议相对外链、dist/index.html 伪造 SVG 外链与 SVG 后缀欺骗', () => {
+    const root = createTempDir('dafuwen-cdn-r5-');
+    const dist = join(root, 'dist');
+    mkdirSync(join(root, 'public'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+
+    writeFileSync(
+      join(root, 'public/_headers'),
+      "/*\n  Content-Security-Policy: default-src 'self' //cdn.example.com/assets;\n",
+    );
+    writeFileSync(join(root, 'index.html'), '<!doctype html><html><body></body></html>');
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<!doctype html><html><head><script src="https://evil.example/?ns=w3.org/2000/svg"></script></head><body></body></html>',
+    );
+    writeFileSync(
+      join(root, 'src/suffixSpoof.ts'),
+      'export const q = "https://www.w3.org/2000/svg?x=1";\nexport const p = "https://www.w3.org/2000/svg/extra";\n',
+    );
+    writeFileSync(join(dist, 'assets/app.js'), 'export const ok = 1;');
+
+    const res = auditZeroCdn(root, dist);
+    expect(res.passed).toBe(false);
+    expect(
+      res.violations.some(
+        (v) => v.includes('public/_headers') && v.includes('//cdn.example.com/assets'),
+      ),
+    ).toBe(true);
+    expect(
+      res.violations.some(
+        (v) => v.includes('dist/index.html') && v.includes('https://evil.example/?ns=w3.org/2000/svg'),
+      ),
+    ).toBe(true);
+    expect(
+      res.violations.some(
+        (v) => v.includes('src/suffixSpoof.ts') && v.includes('https://www.w3.org/2000/svg?x=1'),
+      ),
+    ).toBe(true);
+    expect(
+      res.violations.some(
+        (v) => v.includes('src/suffixSpoof.ts') && v.includes('https://www.w3.org/2000/svg/extra'),
+      ),
+    ).toBe(true);
   });
 
   it('auditDevTreeShake 在生产 JS 干净时通过，存在任意 DEV 调试符号残留时失败', () => {
