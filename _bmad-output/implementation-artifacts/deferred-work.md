@@ -32,3 +32,9 @@
 - ~~**R-3 (`scripts/budgetAuditCore.ts:20-22,355,388,393`)**~~ **[已解决 (`7b30c49` / `a0baff1`)]**：已将 `budgetAuditCore.ts` 二进制 1024 阈值注释与违规提示统一标注为 `MiB`/`KiB` 并同步单测断言。
 - ~~**R-4 (`src/runtime/headlessSim.ts:209-215`)**~~ **[已解决 (`38d8e13` / `2fccac9`)]**：已调整为先执行 `resolveBalanceConfig(rawOptions.balanceOverride)` 再以 `balance.defaultCashGoal` 作为 `cashGoal` 兜底，并补充确定性回归单测。
 - ~~**R-5 (`tests/audit/budgetAudit.test.ts:243-319`)**~~ **[已解决 (`7b30c49` / `a0baff1`)]**：已在 `tests/audit/budgetAudit.test.ts` 补齐 `public/_headers` 协议相对外链、`dist/index.html` 伪造 SVG 外链及 `w3.org/2000/svg?x=1` / `/extra` 后缀拦截回归测试。
+
+## v1.0 Launch Disposition (Story 5.3 — 2026-12-25)
+
+- **上线环境**：已部署至 Cloudflare Workers Static Assets（`https://solopoly.tlragso.cc.cd` & `https://solopoly.tlragso.workers.dev`，`wrangler.jsonc` + `b0a3e91`），详细验收记录见 `_bmad-output/implementation-artifacts/5-3-qa-launch-report.md`。
+- **明确接受为 v1.0 已知权衡 / 延后至 Post-v1.0**：`D1`（用户拍板 D1-B 紧凑顶栏特例）、`DF2`（串行 `pnpm verify` 稳定通过）、`F1`（`PlayableBoardView.tsx` 结构拆分与命名重构）、`D-2` / `R-1`（低风险静态扫描边界备注）、`D-6`（`VfxLayer` 更严格粒子预算上限）。
+- **`D-7`（真机 `performance.memory` 与 rAF 60 FPS 采样）**：线上双域名及用户桌面 Chrome 实测渲染流畅且全部自动化性能/预算守卫通过；物理真机（iOS Safari / Android Chrome）内存与长时帧率数值留作 `_bmad-output/implementation-artifacts/5-3-qa-launch-report.md` 中的物理真机人工复核表项。

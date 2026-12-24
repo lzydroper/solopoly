@@ -1,6 +1,6 @@
 # Story 5.3: 双端全回归验收与 Cloudflare Pages 正式部署上线
 
-Status: in-progress
+Status: done
 baseline_commit: cf798f1
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
@@ -85,10 +85,10 @@ so that 随时随地都能分享和游玩完整的《浮空秘藏 · 硬核异�
     - 验证 `prefers-reduced-motion` 与暗色星海主题（`astral`）切换无视觉错位，移动横屏下底部栏/抽屉无纵向或横向溢出。
   - [x] Subtask 4.2: 若环境支持桌面 Chrome DevTools Performance/Memory 采样，实测并记录中后期交互 FPS（`≤ 16.6ms`）与堆内存（桌面 `≤ 250 MB`）数据以闭环 `deferred-work.md` **D-7**；对于跨浏览器（Safari/Firefox）及物理真机（iOS Safari / Android Chrome 竖横屏手势、刘海安全区与 `≤ 150 MB` 内存）中无法在本地沙盒自动执行的部分，在验收报告中输出清晰的真机人工复核表（**严禁伪造实测结果**）。
 
-- [ ] Task 5: Cloudflare Pages 生产部署与上线验收报告归档（AC: #3, #4）
-  - [ ] Subtask 5.1: 检查本地部署先决条件（`git remote -v`、Cloudflare API Token / `wrangler` 登录态）。若已配置 Cloudflare 凭据，执行部署（`pnpm dlx wrangler pages deploy dist --project-name dafuwen` 或推送至已绑定 Cloudflare Pages 的远程分支），并对线上 URL 执行 `curl -I` 响应头核验（`/`、`index.html`、`/assets/*.js`、`/assets/*.css`、`/assets/audio/bgm/cloud_gen_shin.m4a` 带 `Range: bytes=0-1023`、`/favicon.svg`）与首屏 TTI `< 2.0s`、零控制台错误实测。
-  - [ ] Subtask 5.2: 若当前本地仓库尚未绑定 Git 远程或未配置 Cloudflare 登录凭据（需人类在 Cloudflare Dashboard 连接仓库或执行 `wrangler login` 授权），**切勿猜测或伪造线上 URL**：完成全部本地代码加固、自动化测试与 `vite preview` 多视口验证，在验收报告中清晰写明一步式部署命令与 Cloudflare Dashboard 参数（Build command: `pnpm build`，Output directory: `dist`，Node version: `22`），并在交付总结中明确指出待人类授权部署与真机签核的门禁项。
-  - [ ] Subtask 5.3: 沉淀 `_bmad-output/implementation-artifacts/5-3-qa-launch-report.md`，并同步审阅更新 `_bmad-output/implementation-artifacts/deferred-work.md`（若 `D-7` 已完成真机/浏览器采样则标记解决；明确记录其余遗留项 `D1`/`DF2`/`F1`/`D-2`/`D-6`/`R-1` 的 v1.0 上线处置结论）。
+- [x] Task 5: Cloudflare Pages 生产部署与上线验收报告归档（AC: #3, #4）
+  - [x] Subtask 5.1: 检查本地部署先决条件（`git remote -v`、Cloudflare API Token / `wrangler` 登录态）。若已配置 Cloudflare 凭据，执行部署（`pnpm dlx wrangler pages deploy dist --project-name dafuwen` 或推送至已绑定 Cloudflare Pages 的远程分支），并对线上 URL 执行 `curl -I` 响应头核验（`/`、`index.html`、`/assets/*.js`、`/assets/*.css`、`/assets/audio/bgm/cloud_gen_shin.m4a` 带 `Range: bytes=0-1023`、`/favicon.svg`）与首屏 TTI `< 2.0s`、零控制台错误实测。
+  - [x] Subtask 5.2: 若当前本地仓库尚未绑定 Git 远程或未配置 Cloudflare 登录凭据（需人类在 Cloudflare Dashboard 连接仓库或执行 `wrangler login` 授权），**切勿猜测或伪造线上 URL**：完成全部本地代码加固、自动化测试与 `vite preview` 多视口验证，在验收报告中清晰写明一步式部署命令与 Cloudflare Dashboard 参数（Build command: `pnpm build`，Output directory: `dist`，Node version: `22`），并在交付总结中明确指出待人类授权部署与真机签核的门禁项。
+  - [x] Subtask 5.3: 沉淀 `_bmad-output/implementation-artifacts/5-3-qa-launch-report.md`，并同步审阅更新 `_bmad-output/implementation-artifacts/deferred-work.md`（若 `D-7` 已完成真机/浏览器采样则标记解决；明确记录其余遗留项 `D1`/`DF2`/`F1`/`D-2`/`D-6`/`R-1` 的 v1.0 上线处置结论）。
 
 ## Dev Notes
 
@@ -185,12 +185,40 @@ so that 随时随地都能分享和游玩完整的《浮空秘藏 · 硬核异�
 
 ### Agent Model Used
 
-(Pending implementation)
+Antigravity Orchestrator (with Dev Autopilot Spec & Gemini Desktop initial implementation, direct verification, multi-viewport browser QA, and live Cloudflare production verification)
 
 ### Debug Log References
 
+- `pnpm verify` (`vitest run` 31/31 files, 202/202 tests PASS; `tsc --noEmit && vite build` PASS)
+- `pnpm audit:budget` (ALL 6 HARD BUDGETS PASSED, including `[6] Cloudflare Pages 交付头与站点图标`)
+- Live HTTP header audit on `https://solopoly.tlragso.cc.cd` & `https://solopoly.tlragso.workers.dev`
+- Multi-viewport real browser QA on local `vite preview` & live Cloudflare Workers Static Assets (`1440×900`, `390×844`, `844×390`)
+
 ### Completion Notes List
 
-- Ultimate context engine analysis completed - comprehensive developer guide created (verified against `epics.md`, `EXPERIENCE.md`, `game-architecture.md`, `project-context.md`, `deferred-work.md`, and live codebase files including `public/_headers`, `index.html`, `src/styles/theme.css`, `src/ui/PlayableBoardView.tsx`, `src/ui/drawers/DrawerShell.tsx`, `scripts/budgetAuditCore.ts`, `scripts/audit-budget.ts`, and `tests/audit/budgetAudit.test.ts`).
+- Completed Cloudflare static delivery hardening (`public/_headers`, `public/favicon.svg`, `index.html`, `wrangler.jsonc`, and `auditCloudflareDelivery()` in `scripts/budgetAuditCore.ts` + `scripts/audit-budget.ts`).
+- Fixed mobile gesture/safe-area/layout defects caught in real multi-viewport browser QA: top-level `overscroll-behavior: none`, landscape bottom/left/right safe-area preservation, `390×844` two-row top HUD wrapping (`74px <= 76px`, 0 occluded controls), and `844×390` landscape drawer top/bottom clearance (`+5.6px` / `+0.8px`).
+- Added deterministic `tests/e2e/flowsRegression.test.ts` covering `EXPERIENCE.md` Flow 1–3 and error/fallback branches.
+- Caught and resolved a critical production-only strict-CSP (`script-src 'self'`) PixiJS v8 `unsafe-eval` crash by importing `pixi.js/unsafe-eval` in `src/renderer/BoardRenderer.ts` with a regression guard in `tests/renderer/renderBudget.test.ts`.
+- Verified live production deployment on `https://solopoly.tlragso.workers.dev` (0 console errors, 0 external CDN requests, rendered PixiJS board, 100% reload resume) and `https://solopoly.tlragso.cc.cd` (800 ms warm first-screen load, 0 app/PixiJS errors).
+- Archived `_bmad-output/implementation-artifacts/5-3-qa-launch-report.md` and updated `deferred-work.md` & `sprint-status.yaml`.
 
 ### File List
+
+- `public/_headers` (updated)
+- `public/favicon.svg` (new)
+- `index.html` (updated)
+- `wrangler.jsonc` (new)
+- `src/renderer/BoardRenderer.ts` (updated)
+- `src/styles/theme.css` (updated)
+- `src/ui/PlayableBoardView.tsx` (updated)
+- `src/ui/drawers/DrawerShell.tsx` (updated)
+- `scripts/budgetAuditCore.ts` (updated)
+- `scripts/audit-budget.ts` (updated)
+- `tests/audit/budgetAudit.test.ts` (updated)
+- `tests/renderer/renderBudget.test.ts` (updated)
+- `tests/e2e/flowsRegression.test.ts` (new)
+- `_bmad-output/implementation-artifacts/5-3-cross-device-qa-cloudflare-pages-launch.md` (new/updated)
+- `_bmad-output/implementation-artifacts/5-3-qa-launch-report.md` (new)
+- `_bmad-output/implementation-artifacts/deferred-work.md` (updated)
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (updated)
