@@ -9,7 +9,7 @@ import {
 } from 'pixi.js';
 import { isBuyableTerrain } from '../../config/entities.ts';
 import type { MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
-import type { GameState } from '../../engine/state.ts';
+import { isNodeLockedByTileAction, type GameState } from '../../engine/state.ts';
 import type { DebtDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
 import type { NodeId, PlayerId } from '../../types/ids.ts';
 import type { JunctionHighlightMap } from '../boardVisualModel.ts';
@@ -364,7 +364,14 @@ export class VfxLayer {
     if (debtDisposalOverlay && state) {
       for (const node of map.nodes) {
         const rt = state.nodes[node.id];
-        if (!rt || rt.ownerId !== viewerPlayerId || !isBuyableTerrain(rt.terrain)) continue;
+        if (
+          !rt ||
+          rt.ownerId !== viewerPlayerId ||
+          !isBuyableTerrain(rt.terrain) ||
+          isNodeLockedByTileAction(state, node.id)
+        ) {
+          continue;
+        }
         hasDraw = true;
         const isFocused = debtDisposalOverlay.focusedNodeId === node.id;
         const ringColor = rt.mortgaged ? CRYSTAL_COLOR : SUCCESS_COLOR;

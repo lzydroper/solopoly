@@ -8,7 +8,7 @@ import {
 import { getPlayerColorHex } from '../../config/aiProfiles.ts';
 import { isBuyableTerrain } from '../../config/entities.ts';
 import type { MapNode } from '../../config/mapArchipelagoV2.ts';
-import type { GameConfig, GameState } from '../../engine/state.ts';
+import { isNodeLockedByTileAction, type GameConfig, type GameState } from '../../engine/state.ts';
 import type { BoardTheme, DebtDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
 import type { IslandId, NodeId, PlayerId } from '../../types/ids.ts';
 import { evaluateDangerToll } from '../../engine/economy.ts';
@@ -219,7 +219,8 @@ export class NodeTileLayer {
       debtDisposalOverlay !== null &&
       runtime !== undefined &&
       runtime.ownerId === viewerPlayerId &&
-      isBuyableTerrain(runtime.terrain);
+      isBuyableTerrain(runtime.terrain) &&
+      !isNodeLockedByTileAction(state, node.id);
     const isFoggedSecret = node.isSecret && !(runtime?.secretDiscovered ?? false);
 
     nodeContainer.eventMode = 'static';

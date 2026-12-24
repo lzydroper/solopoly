@@ -453,4 +453,190 @@ describe('Story 1.5 additive toll, hostile buyout, tax, suspendable debt & bankr
     expect(r4.value.nextState.pendingInteraction).toBeNull();
     expect(r4.value.nextState.players.human?.cash).toBe(0);
   });
+
+  it('allows side funding/management actions during normal landing decisions while blocking locked target node and uninterruptible interactions', () => {
+    const base = makeState('standard');
+    const timberQuote = base.marketPrices.timber;
+    const mortVal = calculateMortgageValue(TERRAIN_DEFINITIONS.gold.basePrice, 1, config);
+
+    // 1. 落到无主可购地 harbor_04（现金不足）时，可先黑市卖材、抵押/赎回/卖其他地、解锁天赋、使用安全即时道具，再直接购地
+    const tileActionState: GameState = {
+      ...base,
+      phase: 'LANDING_SETTLEMENT',
+      players: {
+        ...base.players,
+        human: {
+          ...base.players.human!,
+          position: 'harbor_04',
+          cash: 50,
+          timber: 3,
+          crystal: 5,
+          items: ['harvest_surge', 'quantum_teleport', 'remote_dice'],
+        },
+      },
+      nodes: {
+        ...base.nodes,
+        harbor_02: { ...base.nodes.harbor_02!, ownerId: 'human', level: 1, mortgaged: false },
+        harbor_03: { ...base.nodes.harbor_03!, ownerId: 'human', level: 1, mortgaged: false },
+        harbor_04: { ...base.nodes.harbor_04!, ownerId: null, level: 0, mortgaged: false },
+      },
+      pendingInteraction: {
+        kind: 'TILE_ACTION',
+        playerId: 'human',
+        nodeId: 'harbor_04',
+        actions: ['BUY', 'SKIP'],
+      },
+    };
+
+    const sellTimber = executeCommand(
+      tileActionState,
+      { type: 'TRADE_MARKET', actorId: 'human', clientSeq: 1, resource: 'timber', side: 'SELL', quantity: 1 },
+      config,
+    );
+    expect(isOk(sellTimber)).toBe(true);
+    if (!isOk(sellTimber)) return;
+    expect(sellTimber.value.nextState.players.human?.cash).toBe(50 + timberQuote);
+    expect(sellTimber.value.nextState.pendingInteraction?.kind).toBe('TILE_ACTION');
+
+    const buyTimber = executeCommand(
+      sellTimber.value.nextState,
+      { type: 'TRADE_MARKET', actorId: 'human', clientSeq: 2, resource: 'timber', side: 'BUY', quantity: 1 },
+      config,
+    );
+    expect(isOk(buyTimber)).toBe(true);
+    if (!isOk(buyTimber)) return;
+
+    const mortgageOther = executeCommand(
+      buyTimber.value.nextState,
+      { type: 'MORTGAGE_PROPERTY', actorId: 'human', clientSeq: 3, nodeId: 'harbor_02' },
+      config,
+    );
+    expect(isOk(mortgageOther)).toBe(true);
+    if (!isOk(mortgageOther)) return;
+    expect(mortgageOther.value.nextState.nodes.harbor_02?.mortgaged).toBe(true);
+    expect(mortgageOther.value.nextState.players.human?.cash).toBeGreaterThanOrEqual(mortVal);
+
+    // 脚下安全即时道具可用，但位移/骰子道具仍被封锁
+    const useSurge = executeCommand(
+      mortgageOther.value.nextState,
+      { type: 'USE_ITEM', actorId: 'human', clientSeq: 4, itemId: 'harvest_surge' },
+      config,
+    );
+    expect(isOk(useSurge)).toBe(true);
+    if (!isOk(useSurge)) return;
+    expect(useSurge.value.nextState.pendingInteraction?.kind).toBe('TILE_ACTION');
+
+    const useTeleport = executeCommand(
+      useSurge.value.nextState,
+      { type: 'USE_ITEM', actorId: 'human', clientSeq: 5, itemId: 'quantum_teleport', targetNodeId: 'harbor_01' },
+      config,
+    );
+    expect(isOk(useTeleport)).toBe(false);
+    if (!isOk(useTeleport)) {
+      expect(useTeleport.error.code).toBe('INVALID_PHASE');
+    }
+
+    const unlockTalent = executeCommand(
+      useSurge.value.nextState,
+      { type: 'UNLOCK_TALENT', actorId: 'human', clientSeq: 5, talentId: 'expedition_dividend' },
+      config,
+    );
+    expect(isOk(unlockTalent)).toBe(true);
+    if (!isOk(unlockTalent)) return;
+
+    // 筹够资金后直接购买脚下地块成功
+    const fundedState: GameState = {
+      ...unlockTalent.value.nextState,
+      players: {
+        ...unlockTalent.value.nextState.players,
+        human: { ...unlockTalent.value.nextState.players.human!, cash: 500 },
+      },
+    };
+    const buyLand = executeCommand(
+      fundedState,
+      { type: 'BUY_PROPERTY', actorId: 'human', clientSeq: 6, nodeId: 'harbor_04' },
+      config,
+    );
+    expect(isOk(buyLand)).toBe(true);
+    if (!isOk(buyLand)) return;
+    expect(buyLand.value.nextState.nodes.harbor_04?.ownerId).toBe('human');
+    expect(buyLand.value.nextState.pendingInteraction).toBeNull();
+
+    // 2. 踩在己方地等待就地升级时，禁止顺手抵押或出售脚下这格（harbor_02），但可处置其他格（harbor_03）
+    const upgradePendingState: GameState = {
+      ...tileActionState,
+      pendingInteraction: {
+        kind: 'TILE_ACTION',
+        playerId: 'human',
+        nodeId: 'harbor_02',
+        actions: ['FREE_UPGRADE', 'SKIP'],
+      },
+    };
+    const mortgageLocked = executeCommand(
+      upgradePendingState,
+      { type: 'MORTGAGE_PROPERTY', actorId: 'human', clientSeq: 1, nodeId: 'harbor_02' },
+      config,
+    );
+    expect(isOk(mortgageLocked)).toBe(false);
+    if (!isOk(mortgageLocked)) {
+      expect(mortgageLocked.error.code).toBe('INVALID_TARGET_NODE');
+    }
+    const sellLocked = executeCommand(
+      upgradePendingState,
+      { type: 'SELL_PROPERTY', actorId: 'human', clientSeq: 1, nodeId: 'harbor_02' },
+      config,
+    );
+    expect(isOk(sellLocked)).toBe(false);
+    if (!isOk(sellLocked)) {
+      expect(sellLocked.error.code).toBe('INVALID_TARGET_NODE');
+    }
+    const sellOther = executeCommand(
+      upgradePendingState,
+      { type: 'SELL_PROPERTY', actorId: 'human', clientSeq: 1, nodeId: 'harbor_03' },
+      config,
+    );
+    expect(isOk(sellOther)).toBe(true);
+
+    // 3. 特殊不可打断交互（如 JUNCTION_CHOICE / SHIELD_CHOICE）严格封锁旁路交易、抵押、天赋与道具
+    const junctionBlockedState: GameState = {
+      ...tileActionState,
+      phase: 'MOVING',
+      pendingInteraction: {
+        kind: 'JUNCTION_CHOICE',
+        playerId: 'human',
+        nodeId: 'harbor_02',
+        remainingSteps: 2,
+        options: ['harbor_03', 'harbor_01'],
+        lookaheads: {},
+      },
+    };
+    const tradeDuringJunction = executeCommand(
+      junctionBlockedState,
+      { type: 'TRADE_MARKET', actorId: 'human', clientSeq: 1, resource: 'timber', side: 'SELL', quantity: 1 },
+      config,
+    );
+    expect(isOk(tradeDuringJunction)).toBe(false);
+    if (!isOk(tradeDuringJunction)) {
+      expect(tradeDuringJunction.error.code).toBe('INVALID_PHASE');
+    }
+    const shieldBlockedState: GameState = {
+      ...tileActionState,
+      pendingInteraction: {
+        kind: 'SHIELD_CHOICE',
+        playerId: 'human',
+        nodeId: 'harbor_04',
+        rawToll: 200,
+        shieldedToll: 100,
+      },
+    };
+    const mortgageDuringShield = executeCommand(
+      shieldBlockedState,
+      { type: 'MORTGAGE_PROPERTY', actorId: 'human', clientSeq: 1, nodeId: 'harbor_02' },
+      config,
+    );
+    expect(isOk(mortgageDuringShield)).toBe(false);
+    if (!isOk(mortgageDuringShield)) {
+      expect(mortgageDuringShield.error.code).toBe('INVALID_PHASE');
+    }
+  });
 });
