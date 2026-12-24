@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Dev Autopilot V2.0 · Mission Control</title>
+  <title>Dev Autopilot V2.0 · 自动交付控制台</title>
   <style>
     :root {
       --bg: #0b1020;
@@ -11,66 +11,76 @@
       --panel-2: #17203a;
       --border: #263354;
       --text: #e6edf7;
-      --muted: #8ea0c2;
+      --muted: #93a4c6;
       --accent: #38bdf8;
       --emerald: #34d399;
       --amber: #fbbf24;
       --rose: #fb7185;
       --violet: #a78bfa;
+      --cyan: #22d3ee;
       --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --sans: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
     * { box-sizing: border-box; }
+    *::-webkit-scrollbar { width: 6px; height: 6px; }
+    *::-webkit-scrollbar-track { background: rgba(11, 16, 32, 0.45); border-radius: 999px; }
+    *::-webkit-scrollbar-thumb { background: #2c3c63; border-radius: 999px; }
+    *::-webkit-scrollbar-thumb:hover { background: #3e548a; }
+
     body {
       margin: 0;
       background: radial-gradient(circle at top right, #162244 0%, var(--bg) 52%);
       color: var(--text);
       font-family: var(--sans);
       min-height: 100vh;
-      line-height: 1.45;
+      line-height: 1.5;
     }
     .wrap { max-width: 1380px; margin: 0 auto; padding: 20px 22px 36px; display: grid; gap: 16px; }
+
     .topbar {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
       background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px;
     }
-    .title-group { display: flex; flex-direction: column; gap: 4px; }
+    .title-group { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
     .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    h1 { margin: 0; font-size: 20px; }
-    .subtitle { color: var(--muted); font-size: 13px; }
+    h1 { margin: 0; font-size: 20px; font-weight: 700; }
+    .subtitle { color: var(--muted); font-size: 12.5px; word-break: break-all; }
+
     .pill {
-      display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;
       font-size: 12px; font-weight: 600; border: 1px solid var(--border); background: var(--panel-2);
+      white-space: nowrap; max-width: 100%;
     }
-    .pill.running { color: var(--accent); border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.12); }
+    .pill.running, .pill.in_progress { color: var(--accent); border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.12); }
     .pill.completed, .pill.done, .pill.pass { color: var(--emerald); border-color: rgba(52,211,153,0.45); background: rgba(52,211,153,0.12); }
-    .pill.paused, .pill.pausing { color: var(--amber); border-color: rgba(251,191,36,0.5); background: rgba(251,191,36,0.12); }
+    .pill.paused, .pill.pausing, .pill.dry_run { color: var(--amber); border-color: rgba(251,191,36,0.5); background: rgba(251,191,36,0.12); }
     .pill.escalated, .pill.failed, .pill.budget_exceeded, .pill.verify_failed { color: var(--rose); border-color: rgba(251,113,133,0.5); background: rgba(251,113,133,0.12); }
     .pill.gemini { color: var(--violet); border-color: rgba(167,139,250,0.5); background: rgba(167,139,250,0.14); }
-    .pill.direct { color: #22d3ee; border-color: rgba(34,211,238,0.5); background: rgba(34,211,238,0.12); }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .pill.direct { color: var(--cyan); border-color: rgba(34,211,238,0.5); background: rgba(34,211,238,0.12); }
+    .pill.mono { font-family: var(--mono); font-size: 11.5px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
     .pulse .dot { animation: pulse 1.3s ease-in-out infinite; }
     @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.75); } }
 
     .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     button {
       cursor: pointer; border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
-      padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; font-family: var(--sans);
     }
     button:hover:not(:disabled) { border-color: var(--accent); background: #1e2a4a; }
     button.warn { border-color: rgba(251,191,36,0.5); color: var(--amber); }
     button.ok { border-color: rgba(52,211,153,0.5); color: var(--emerald); }
 
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; min-width: 0; }
     .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 8px; flex-wrap: wrap; }
-    .card-title { font-size: 14px; font-weight: 700; }
+    .card-title { font-size: 14.5px; font-weight: 700; }
     .card-meta { font-size: 12px; color: var(--muted); font-family: var(--mono); }
 
-    .pipeline { display: grid; grid-template-columns: repeat(5, minmax(140px, 1fr)); gap: 10px; }
-    @media (max-width: 900px) { .pipeline { grid-template-columns: repeat(2, 1fr); } }
+    .pipeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 900px) { .pipeline { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .stage {
       background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px;
-      padding: 12px 13px; display: flex; flex-direction: column; gap: 5px;
+      padding: 12px 13px; display: flex; flex-direction: column; gap: 5px; min-width: 0;
     }
     .stage.active { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(56,189,248,0.28), 0 8px 24px rgba(56,189,248,0.12); }
     .stage.done { border-color: rgba(52,211,153,0.45); }
@@ -81,58 +91,73 @@
     .stage-sub { font-size: 12px; color: var(--muted); min-height: 18px; }
 
     .budget-bar-wrap { margin-top: 12px; }
-    .budget-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-family: var(--mono); }
+    .budget-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 5px; flex-wrap: wrap; gap: 6px; }
     .bar { height: 7px; border-radius: 999px; background: #1c2745; overflow: hidden; }
     .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--violet)); transition: width 0.35s ease; }
     .bar-fill.danger { background: linear-gradient(90deg, var(--amber), var(--rose)); }
 
     .waves-strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
     .wave-box {
-      min-width: 190px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+      min-width: 220px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
     }
     .wave-box.running { border-color: var(--accent); }
     .wave-box.done { border-color: rgba(52,211,153,0.45); }
-    .wave-head { display: flex; justify-content: space-between; font-size: 12px; font-family: var(--mono); color: var(--muted); margin-bottom: 6px; }
+    .wave-box.escalated, .wave-box.failed { border-color: rgba(251,113,133,0.5); }
+    .wave-head { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
     .wave-items { display: flex; flex-direction: column; gap: 4px; }
-    .wave-chip { font-size: 12px; font-family: var(--mono); background: #0d1427; border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; }
+    .wave-chip { font-size: 12px; font-family: var(--mono); background: #0d1427; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
 
-    .grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 16px; }
     @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
 
-    .metrics-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
-    @media (max-width: 820px) { .metrics-grid { grid-template-columns: repeat(2, 1fr); } }
-    .metric { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 11px; }
-    .metric-label { font-size: 11px; color: var(--muted); }
-    .metric-val { font-size: 17px; font-weight: 700; font-family: var(--mono); margin-top: 2px; font-variant-numeric: tabular-nums; }
-    .metric-val.cyan { color: #22d3ee; }
-
-    .task-list { display: flex; flex-direction: column; gap: 8px; max-height: 290px; overflow-y: auto; }
-    .task-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+    .metrics-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 1120px) { .metrics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .metric {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 11px; display: flex; flex-direction: column; justify-content: space-between; min-height: 68px;
     }
-    .task-row.current { border-color: var(--accent); }
-    .task-main { min-width: 0; }
-    .task-id { font-family: var(--mono); font-size: 12px; color: var(--accent); }
-    .task-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .task-deps { font-size: 11px; color: var(--muted); font-family: var(--mono); }
-    .task-meta { display: flex; align-items: center; gap: 7px; flex-shrink: 0; font-family: var(--mono); font-size: 12px; flex-wrap: wrap; justify-content: flex-end; }
+    .metric-label { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+    .metric-val { font-size: 18px; font-weight: 700; font-family: var(--mono); margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .metric-val.cyan { color: var(--cyan); }
+
+    /* Task Queue: Clean 2-Row Card Layout (zero horizontal overflow or overlap) */
+    .task-list { display: flex; flex-direction: column; gap: 10px; max-height: 330px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
+    .task-row {
+      display: flex; flex-direction: column; gap: 8px; cursor: pointer;
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .task-row:hover { border-color: #3b5284; background: #1a2544; }
+    .task-row.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(56,189,248,0.22); }
+    .task-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .task-heading { min-width: 0; flex: 1; }
+    .task-id { font-family: var(--mono); font-size: 12px; color: var(--accent); font-weight: 600; word-break: break-word; }
+    .task-title { font-size: 13.5px; font-weight: 600; color: var(--text); margin-top: 2px; word-break: break-word; }
+    .task-status-col { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .task-dur { font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .task-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .task-paths {
+      font-size: 11.5px; color: var(--muted); font-family: var(--mono);
+      background: rgba(11, 16, 32, 0.55); border-radius: 7px; padding: 5px 8px; word-break: break-all;
+    }
 
     .logs {
       background: #080c18; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
-      font-family: var(--mono); font-size: 12px; max-height: 320px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+      font-family: var(--mono); font-size: 12px; max-height: 330px; overflow-y: auto; overflow-x: hidden;
+      white-space: pre-wrap; word-break: break-word;
     }
-    .log-line { padding: 2px 0; border-bottom: 1px solid rgba(38,51,84,0.35); }
+    .log-line { padding: 3px 0; border-bottom: 1px solid rgba(38,51,84,0.32); }
     .log-time { color: #64748b; margin-right: 8px; }
     .log-phase { color: var(--accent); font-weight: 700; }
 
-    .findings { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; }
-    .finding { border-radius: 10px; padding: 10px 12px; font-size: 12.5px; border: 1px solid var(--border); background: var(--panel-2); }
+    .findings { display: flex; flex-direction: column; gap: 8px; max-height: 330px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
+    .finding { border-radius: 10px; padding: 10px 12px; font-size: 12.5px; border: 1px solid var(--border); background: var(--panel-2); word-break: break-word; }
     .finding.blocking { border-color: rgba(251,113,133,0.5); background: rgba(251,113,133,0.08); }
     .finding.deferred { border-color: rgba(251,191,36,0.35); background: rgba(251,191,36,0.06); }
     .finding.lesson { border-color: rgba(52,211,153,0.4); background: rgba(52,211,153,0.07); }
-    .finding-loc { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 3px; }
-    .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 20px 8px; }
+    .finding-loc { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; word-break: break-all; }
+    .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 24px 8px; }
   </style>
 </head>
 <body>
@@ -140,30 +165,30 @@
     <div class="topbar">
       <div class="title-group">
         <div class="title-row">
-          <h1 id="projectName">Dev Autopilot V2.0</h1>
-          <span id="statusPill" class="pill running pulse"><span class="dot"></span><span id="statusText">CONNECTING</span></span>
-          <span id="transportPill" class="pill direct">bridge: --</span>
-          <span id="sourcePill" class="pill">source: --</span>
-          <span id="parallelPill" class="pill">lanes: 1x</span>
+          <h1 id="projectName">Dev Autopilot V2.0 · 自动交付控制台</h1>
+          <span id="statusPill" class="pill running pulse"><span class="dot"></span><span id="statusText">连接中</span></span>
+          <span id="transportPill" class="pill direct">卸载通道：--</span>
+          <span id="sourcePill" class="pill">任务源：--</span>
+          <span id="parallelPill" class="pill">执行泳道：单路串行</span>
         </div>
-        <div class="subtitle" id="subtitle">Waiting for workflow telemetry...</div>
+        <div class="subtitle" id="subtitle">正在等待流水线实时遥测数据...</div>
       </div>
       <div class="controls">
-        <button id="pauseBtn" class="warn" onclick="togglePause(true)">Pause After Current Wave</button>
-        <button id="resumeBtn" class="ok" style="display:none" onclick="togglePause(false)">Cancel Pause</button>
+        <button id="pauseBtn" class="warn" onclick="togglePause(true)">本波次结束后暂停</button>
+        <button id="resumeBtn" class="ok" style="display:none" onclick="togglePause(false)">取消暂停</button>
       </div>
     </div>
 
     <div class="card">
       <div class="card-head">
-        <div class="card-title" id="activeTaskLabel">Pipeline Stage Tracker</div>
-        <div class="card-meta" id="activeTaskMeta">Waiting...</div>
+        <div class="card-title" id="activeTaskLabel">五阶段流水线追踪</div>
+        <div class="card-meta" id="activeTaskMeta">等待任务启动</div>
       </div>
       <div class="pipeline" id="pipeline"></div>
       <div class="budget-bar-wrap">
         <div class="budget-labels">
-          <span id="elapsedLabel">Elapsed: 0s</span>
-          <span id="budgetLabel">Budget: --</span>
+          <span id="elapsedLabel">已耗时：0秒</span>
+          <span id="budgetLabel">时间预算：--</span>
         </div>
         <div class="bar"><div id="budgetFill" class="bar-fill" style="width:0%"></div></div>
       </div>
@@ -171,8 +196,8 @@
 
     <div class="card" id="wavesCard" style="display:none">
       <div class="card-head">
-        <div class="card-title">DAG Execution Waves &amp; Isolated Worktree Lanes</div>
-        <div class="card-meta" id="wavesMeta">Wave 0 / 0</div>
+        <div class="card-title">DAG 执行波次与隔离 Worktree 泳道</div>
+        <div class="card-meta" id="wavesMeta">第 0 / 0 波</div>
       </div>
       <div class="waves-strip" id="wavesStrip"></div>
     </div>
@@ -180,23 +205,23 @@
     <div class="grid-2">
       <div class="card">
         <div class="card-head">
-          <div class="card-title">Task Queue</div>
-          <div class="card-meta" id="queueCount">0 items</div>
+          <div class="card-title">任务队列（点击可切换查看该项详情）</div>
+          <div class="card-meta" id="queueCount">共 0 项</div>
         </div>
-        <div class="task-list" id="taskList"><div class="empty">No tasks loaded yet.</div></div>
+        <div class="task-list" id="taskList"><div class="empty">暂无任务</div></div>
       </div>
 
       <div class="card">
         <div class="card-head">
-          <div class="card-title">Zero-Token Direct Offload &amp; Antigravity Quota</div>
-          <div class="card-meta" id="deliveryMeta">delivery: --</div>
+          <div class="card-title">零 Token 直连卸载与 Antigravity 额度统计</div>
+          <div class="card-meta" id="deliveryMeta">交付方式：--</div>
         </div>
         <div class="metrics-grid">
-          <div class="metric"><div class="metric-label">Direct Gemini</div><div class="metric-val cyan" id="mDirect">0</div></div>
-          <div class="metric"><div class="metric-label">AGY Total</div><div class="metric-val" id="mTotal">0</div></div>
-          <div class="metric"><div class="metric-label">AGY Input</div><div class="metric-val" id="mInput">0</div></div>
-          <div class="metric"><div class="metric-label">AGY Output</div><div class="metric-val" id="mOutput">0</div></div>
-          <div class="metric"><div class="metric-label">Cache Read</div><div class="metric-val" id="mCache">0</div></div>
+          <div class="metric"><div class="metric-label">直连 Gemini</div><div class="metric-val cyan" id="mDirect">0</div></div>
+          <div class="metric"><div class="metric-label">总 Token</div><div class="metric-val" id="mTotal">0</div></div>
+          <div class="metric"><div class="metric-label">输入 Token</div><div class="metric-val" id="mInput">0</div></div>
+          <div class="metric"><div class="metric-label">输出 Token</div><div class="metric-val" id="mOutput">0</div></div>
+          <div class="metric"><div class="metric-label">缓存读取</div><div class="metric-val" id="mCache">0</div></div>
         </div>
         <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;" id="offloadBadges"></div>
         <div style="margin-top:10px; font-size:12px; color:var(--muted);" id="haltBox"></div>
@@ -206,35 +231,88 @@
     <div class="grid-2">
       <div class="card">
         <div class="card-head">
-          <div class="card-title">Live Event Stream</div>
-          <div class="card-meta" id="logCount">0 events</div>
+          <div class="card-title">实时事件日志</div>
+          <div class="card-meta" id="logCount">0 条记录</div>
         </div>
         <div class="logs" id="logs"></div>
       </div>
 
       <div class="card">
         <div class="card-head">
-          <div class="card-title">Review Findings &amp; Auto-Lessons</div>
-          <div class="card-meta" id="findingsMeta">0 blocking | 0 deferred</div>
+          <div class="card-title" id="findingsTitle">独立审查发现与自动沉淀经验</div>
+          <div class="card-meta" id="findingsMeta">0 阻塞 | 0 延后 | 0 经验</div>
         </div>
-        <div class="findings" id="findings"><div class="empty">No review findings yet.</div></div>
+        <div class="findings" id="findings"><div class="empty">暂无审查发现</div></div>
       </div>
     </div>
   </div>
 
   <script>
     const STAGES = [
-      { key: 'spec', num: '01', name: 'Spec / Mini-Spec', phases: ['create_spec'] },
-      { key: 'dev', num: '02', name: 'Implement', phases: ['implement'] },
-      { key: 'verify', num: '03', name: 'Hard Verify Gate', phases: ['verify_gate', 'resume_verify'] },
-      { key: 'review', num: '04', name: 'Review <-> Fix', phases: ['independent_review', 'review-only', 'fix_round_1', 'fix_round_2', 'fix_round_3'] },
-      { key: 'delivery', num: '05', name: 'Closeout & Merge', phases: ['closeout_commit'] },
+      { key: 'spec', num: '阶段 01', name: '需求与规格', phases: ['create_spec'] },
+      { key: 'dev', num: '阶段 02', name: '编码实现', phases: ['implement'] },
+      { key: 'verify', num: '阶段 03', name: '硬门禁校验', phases: ['verify_gate', 'resume_verify'] },
+      { key: 'review', num: '阶段 04', name: '独立审查 ↔ 修复', phases: ['independent_review', 'review-only', 'fix_round_1', 'fix_round_2', 'fix_round_3'] },
+      { key: 'delivery', num: '阶段 05', name: '归档与合并交付', phases: ['closeout_commit'] },
     ];
-    let lastLogLen = 0;
 
-    const fmtNum = n => n == null ? '0' : n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'K' : String(n);
-    const fmtSec = s => { s = Math.max(0, Math.round(s || 0)); const m = Math.floor(s/60), r = s%60; return m > 0 ? `${m}m ${r}s` : `${r}s`; };
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const STATUS_ZH = {
+      running: '运行中',
+      in_progress: '执行中',
+      pausing: '即将暂停',
+      paused: '已优雅暂停',
+      completed: '全部完成',
+      done: '已完成',
+      pass: '审查通过',
+      pending: '排队中',
+      dry_run: '试跑预览',
+      escalated: '已熔断待介入',
+      failed: '执行失败',
+      verify_failed: '门禁未通过',
+      budget_exceeded: '超出预算熔断',
+      idle: '空闲等待',
+    };
+
+    const SOURCE_ZH = { bmad: 'BMAD 迭代计划', markdown: 'Markdown 清单', inline: '即时任务列表', auto: '自动探测' };
+    const MODE_ZH = { full: '完整闭环', 'dev-review': '开发+审查', 'review-and-close': '断点复审交付', 'review-only': '仅只读审查' };
+    const DELIVERY_ZH = { commit: '当前分支提交', 'branch-pr': '特性分支提交', 'working-tree': '仅保留工作区', 'lane-commit': '并行泳道提交' };
+    const OFFLOAD_MODE_ZH = { auto: '优先卸载(自动降级)', always: '强制卸载', never: '仅原生执行' };
+    const TRANSPORT_ZH = { 'direct-cli': '直连 CLI（0 额度）', 'mcp-agent': 'MCP 代理', native: 'Antigravity 原生', none: '未触发', direct: 'Python 直连 CLI', mcp: 'MCP 中转' };
+    const PHASE_ZH = {
+      init: '初始化',
+      create_spec: '生成规格',
+      implement: '编码实现',
+      verify_gate: '运行硬门禁',
+      resume_verify: '断点门禁校验',
+      independent_review: '独立对抗审查',
+      'review-only': '只读审查',
+      closeout_commit: '归档与提交',
+    };
+
+    let lastLogLen = 0;
+    let selectedTaskId = null;
+    let latestData = null;
+
+    const zh = (map, key) => map[key] || key || '--';
+    const fmtNum = n => n == null ? '0' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n);
+    const fmtSec = s => { s = Math.max(0, Math.round(s || 0)); const m = Math.floor(s / 60), r = s % 60; return m > 0 ? `${m}分 ${r}秒` : `${r}秒`; };
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const shortHash = h => h ? String(h).slice(0, 7) : '';
+
+    function fmtPhase(p) {
+      if (!p) return '等待中';
+      if (p.startsWith('fix_round_')) return `阻塞项修复（第 ${p.replace('fix_round_', '')} 轮）`;
+      return PHASE_ZH[p] || p;
+    }
+
+    function fmtRouting(r) {
+      if (!r) return '独立 Pro 单审';
+      return r
+        .replace('auto-upgraded-3-lens', '自动升级 3 视角并行审')
+        .replace('forced-3-lens', '强制 3 视角并行审')
+        .replace('single-pro', '独立 Pro 单审')
+        .replace('standard', '标准独立审');
+    }
 
     function stageIndexOf(phase) {
       if (!phase) return -1;
@@ -244,25 +322,33 @@
       return -1;
     }
 
+    function selectTask(id) {
+      selectedTaskId = id;
+      if (latestData) render(latestData);
+    }
+
     async function togglePause(wantPause) {
       try { await fetch(wantPause ? '/api/pause' : '/api/resume', { method: 'POST' }); await poll(); } catch (e) {}
     }
 
     function render(data) {
       if (!data || !data.project) return;
+      latestData = data;
+
       document.getElementById('projectName').textContent = `${data.project} · Dev Autopilot V${data.engine_version || '2.0'}`;
       document.getElementById('subtitle').textContent =
-        `mode=${data.mode} | verify="${data.verify_command || '(none)'}" | adaptive=${data.adaptive_routing ? 'on' : 'off'} | workspace=${data.workspace || ''}`;
+        `模式：${zh(MODE_ZH, data.mode)} ｜ 门禁：${data.verify_command || '无'} ｜ 自适应审查：${data.adaptive_routing ? '开启' : '关闭'} ｜ 目录：${data.workspace || ''}`;
 
       const status = data.pause_requested && data.status === 'running' ? 'pausing' : (data.status || 'running');
       const sp = document.getElementById('statusPill');
       sp.className = `pill ${status} ${(status === 'running' || status === 'pausing') ? 'pulse' : ''}`;
-      document.getElementById('statusText').textContent = status.toUpperCase();
+      document.getElementById('statusText').textContent = zh(STATUS_ZH, status);
 
-      document.getElementById('transportPill').textContent = `offload: ${data.offload_mode || 'auto'} (${data.offload_transport || 'direct'})`;
-      document.getElementById('sourcePill').textContent = `source: ${data.task_source || 'auto'}`;
-      document.getElementById('parallelPill').textContent = data.parallel_lanes ? `DAG lanes: ${data.max_parallel || 2}x` : 'lanes: 1x seq';
-      document.getElementById('deliveryMeta').textContent = `delivery: ${data.delivery_mode || 'commit'}`;
+      document.getElementById('transportPill').textContent =
+        `卸载：${zh(OFFLOAD_MODE_ZH, data.offload_mode)} · ${zh(TRANSPORT_ZH, data.offload_transport || 'direct')}`;
+      document.getElementById('sourcePill').textContent = `任务源：${zh(SOURCE_ZH, data.task_source)}`;
+      document.getElementById('parallelPill').textContent = data.parallel_lanes ? `并行泳道：最多 ${data.max_parallel || 2} 路` : '执行泳道：单路串行';
+      document.getElementById('deliveryMeta').textContent = `交付方式：${zh(DELIVERY_ZH, data.delivery_mode)}`;
 
       const isRunning = data.status === 'running';
       document.getElementById('pauseBtn').style.display = (isRunning && !data.pause_requested) ? '' : 'none';
@@ -273,81 +359,116 @@
       const wavesCard = document.getElementById('wavesCard');
       if (waves.length > 0) {
         wavesCard.style.display = '';
-        document.getElementById('wavesMeta').textContent = `Wave ${data.current_wave || 0} / ${waves.length}`;
+        document.getElementById('wavesMeta').textContent = `当前第 ${data.current_wave || 0} / ${waves.length} 波`;
         document.getElementById('wavesStrip').innerHTML = waves.map(w => `
           <div class="wave-box ${w.status || ''}">
-            <div class="wave-head"><span>WAVE ${w.wave} ${w.parallel ? '(PARALLEL)' : '(SEQ)'}</span><span>${esc((w.status || 'pending').toUpperCase())}</span></div>
+            <div class="wave-head">
+              <span>第 ${w.wave} 波 · ${w.parallel ? '多路并行' : '单路顺序'}</span>
+              <span>${esc(zh(STATUS_ZH, w.status || 'pending'))}</span>
+            </div>
             <div class="wave-items">${(w.items || []).map(id => `<div class="wave-chip">${esc(id)}</div>`).join('')}</div>
           </div>
         `).join('');
       }
 
       const results = data.results || [];
-      const active = results.find(r => r.status === 'in_progress') || results[results.length - 1] || null;
+      let active = (selectedTaskId && results.find(r => r.id === selectedTaskId)) ||
+                   results.find(r => r.status === 'in_progress') ||
+                   results[results.length - 1] || null;
       const activeIdx = active ? stageIndexOf(active.phase_reached) : -1;
 
       document.getElementById('activeTaskLabel').textContent = active
-        ? `Pipeline Stage Tracker — ${active.id}: ${active.title || ''}`
-        : 'Pipeline Stage Tracker';
+        ? `五阶段流水线追踪 — ${active.id}`
+        : '五阶段流水线追踪';
       document.getElementById('activeTaskMeta').textContent = active
-        ? `Phase: ${active.phase_reached || 'init'} | Routing: ${active.review_routing || 'standard'} | Review R${active.review_rounds || 0}`
-        : 'Idle';
+        ? `当前阶段：${fmtPhase(active.phase_reached)} ｜ 审查策略：${fmtRouting(active.review_routing)} ｜ 审查轮次：第 ${active.review_rounds || 0} 轮`
+        : '等待任务启动';
 
       document.getElementById('pipeline').innerHTML = STAGES.map((st, idx) => {
-        let cls = 'stage', sub = 'Pending';
+        let cls = 'stage', sub = '等待中', tag = '';
         if (active) {
-          if (active.status === 'done' || active.status === 'pass') { cls += ' done'; sub = 'Completed'; }
-          else if (idx < activeIdx) { cls += ' done'; sub = 'Done'; }
+          if (active.status === 'done' || active.status === 'pass') { cls += ' done'; sub = '已通过'; tag = '完成'; }
+          else if (idx < activeIdx) { cls += ' done'; sub = '已通过'; tag = '完成'; }
           else if (idx === activeIdx) {
-            if (['escalated','failed','verify_failed','budget_exceeded'].includes(active.status)) { cls += ' error'; sub = active.status.toUpperCase(); }
-            else { cls += ' active'; sub = active.phase_reached && active.phase_reached.startsWith('fix_round_') ? `Fixing (${active.phase_reached})` : 'In progress...'; }
+            if (['escalated', 'failed', 'verify_failed', 'budget_exceeded'].includes(active.status)) {
+              cls += ' error'; sub = zh(STATUS_ZH, active.status); tag = '中断';
+            } else {
+              cls += ' active';
+              sub = active.phase_reached && active.phase_reached.startsWith('fix_round_') ? fmtPhase(active.phase_reached) : '正在执行...';
+              tag = '进行中';
+            }
           }
-          if (st.key === 'spec' && (data.mode === 'dev-review' || data.mode === 'review-and-close')) { cls = 'stage skipped'; sub = 'Skipped'; }
-          if (st.key === 'dev' && (data.mode === 'review-and-close' || data.mode === 'review-only')) { cls = 'stage skipped'; sub = 'Skipped'; }
+          if (st.key === 'spec' && (data.mode === 'dev-review' || data.mode === 'review-and-close')) { cls = 'stage skipped'; sub = '本模式跳过'; tag = '跳过'; }
+          if (st.key === 'dev' && (data.mode === 'review-and-close' || data.mode === 'review-only')) { cls = 'stage skipped'; sub = '本模式跳过'; tag = '跳过'; }
           if (st.key === 'dev' && active.offload_by_phase && active.offload_by_phase.dev && active.offload_by_phase.dev !== 'none') {
-            sub += ` · ${active.offload_by_phase.dev}`;
+            sub += ` · ${zh(TRANSPORT_ZH, active.offload_by_phase.dev)}`;
           }
         }
         return `<div class="${cls}">
-          <div class="stage-num"><span>STAGE ${st.num}</span><span>${cls.includes('done') ? 'OK' : cls.includes('active') ? 'LIVE' : cls.includes('error') ? 'HALT' : ''}</span></div>
+          <div class="stage-num"><span>${st.num}</span><span>${tag}</span></div>
           <div class="stage-name">${esc(st.name)}</div>
           <div class="stage-sub">${esc(sub)}</div>
         </div>`;
       }).join('');
 
-      const nowSec = data.started_epoch && data.status === 'running' ? (Date.now()/1000 - data.started_epoch) : (data.elapsed_sec || 0);
+      // Budget bar
+      const nowSec = data.started_epoch && data.status === 'running' ? (Date.now() / 1000 - data.started_epoch) : (data.elapsed_sec || 0);
       const maxSec = (data.budget && data.budget.maxSeconds) || 0;
       const pct = maxSec > 0 ? Math.min(100, (nowSec / maxSec) * 100) : 0;
-      document.getElementById('elapsedLabel').textContent = `Elapsed: ${fmtSec(nowSec)}`;
-      document.getElementById('budgetLabel').textContent = maxSec > 0 ? `Time Budget: ${fmtSec(maxSec)} (${pct.toFixed(0)}%) | Max Agents: ${(data.budget && data.budget.maxAgents) || '--'}` : 'Time Budget: Unlimited';
+      document.getElementById('elapsedLabel').textContent = `已耗时：${fmtSec(nowSec)}`;
+      document.getElementById('budgetLabel').textContent = maxSec > 0
+        ? `时间预算上限：${fmtSec(maxSec)}（已用 ${pct.toFixed(0)}%）｜ Agent 上限：${(data.budget && data.budget.maxAgents) || '--'}`
+        : '时间预算：不限';
       const fill = document.getElementById('budgetFill');
       fill.style.width = `${pct}%`;
       fill.className = `bar-fill ${pct >= 80 ? 'danger' : ''}`;
 
+      // Task Queue (2-row responsive cards, no horizontal overflow)
       const items = data.work_items || [];
-      document.getElementById('queueCount').textContent = `${items.length} item(s)`;
+      document.getElementById('queueCount').textContent = `共 ${items.length} 项`;
       const byId = Object.fromEntries(results.map(r => [r.id, r]));
       document.getElementById('taskList').innerHTML = items.length ? items.map(it => {
         const rep = byId[it.id];
         const st = rep ? rep.status : 'pending';
-        const isCurr = rep && rep.status === 'in_progress';
-        const directBadge = rep && rep.direct_gemini_calls > 0 ? `<span class="pill direct">Direct Gemini ×${rep.direct_gemini_calls}</span>` : (rep && rep.used_ask_gemini ? '<span class="pill gemini">Gemini MCP</span>' : '');
-        const branchBadge = rep && rep.lane_branch ? `<span class="pill">${esc(rep.lane_branch)}</span>` : '';
-        const hash = rep && rep.commit_hash ? `<span>${esc(rep.commit_hash)}</span>` : '';
-        const dur = rep && rep.elapsed_sec ? `<span>${fmtSec(rep.elapsed_sec)}</span>` : '';
-        const deps = (it.depends_on && it.depends_on.length) ? `depends: ${it.depends_on.join(', ')}` : '';
-        const paths = (it.touch_paths && it.touch_paths.length) ? `paths: ${it.touch_paths.join(', ')}` : '';
-        const metaLine = [deps, paths].filter(Boolean).join(' · ');
-        return `<div class="task-row ${isCurr ? 'current' : ''}">
-          <div class="task-main">
-            <div class="task-id">${esc(it.id)}</div>
-            <div class="task-title" title="${esc(it.title)}">${esc(it.title)}</div>
-            ${metaLine ? `<div class="task-deps">${esc(metaLine)}</div>` : ''}
-          </div>
-          <div class="task-meta">${directBadge}${branchBadge}${hash}${dur}<span class="pill ${st}">${esc(st)}</span></div>
-        </div>`;
-      }).join('') : '<div class="empty">No work items.</div>';
+        const isSelected = active && active.id === it.id;
 
+        const badges = [];
+        if (rep && rep.direct_gemini_calls > 0) badges.push(`<span class="pill direct">直连 Gemini ×${rep.direct_gemini_calls}</span>`);
+        else if (rep && rep.used_ask_gemini) badges.push(`<span class="pill gemini">Gemini MCP</span>`);
+        if (rep && rep.same_chat_continuations > 0) badges.push(`<span class="pill">同对话续跑 ×${rep.same_chat_continuations}</span>`);
+        if (rep && rep.new_chat_relays > 0) badges.push(`<span class="pill gemini">换新对话 ×${rep.new_chat_relays}</span>`);
+        if (rep && rep.lane_branch) {
+          const shortBr = rep.lane_branch.replace(/^autopilot\/lane-/, '泳道/');
+          badges.push(`<span class="pill mono" title="${esc(rep.lane_branch)}">分支：${esc(shortBr)}</span>`);
+        }
+        if (rep && rep.commit_hash) {
+          badges.push(`<span class="pill mono" title="${esc(rep.commit_hash)}">提交：${esc(shortHash(rep.commit_hash))}</span>`);
+        }
+        if (rep && rep.review_rounds > 0) {
+          badges.push(`<span class="pill">审查 ${rep.review_rounds} 轮</span>`);
+        }
+
+        const metaParts = [];
+        if (it.depends_on && it.depends_on.length) metaParts.push(`依赖：${it.depends_on.join(', ')}`);
+        if (it.touch_paths && it.touch_paths.length) metaParts.push(`范围：${it.touch_paths.join(' , ')}`);
+
+        return `<div class="task-row ${isSelected ? 'selected' : ''}" onclick="selectTask('${esc(it.id)}')">
+          <div class="task-top">
+            <div class="task-heading">
+              <div class="task-id">${esc(it.id)}</div>
+              <div class="task-title">${esc(it.title)}</div>
+            </div>
+            <div class="task-status-col">
+              ${rep && rep.elapsed_sec ? `<span class="task-dur">${fmtSec(rep.elapsed_sec)}</span>` : ''}
+              <span class="pill ${st}">${esc(zh(STATUS_ZH, st))}</span>
+            </div>
+          </div>
+          ${badges.length ? `<div class="task-badges">${badges.join('')}</div>` : ''}
+          ${metaParts.length ? `<div class="task-paths">${esc(metaParts.join(' ｜ '))}</div>` : ''}
+        </div>`;
+      }).join('') : '<div class="empty">暂无任务</div>';
+
+      // Metrics
       const tok = data.tokens || {};
       document.getElementById('mDirect').textContent = String(data.direct_gemini_calls || 0);
       document.getElementById('mTotal').textContent = fmtNum(tok.total_tokens || 0);
@@ -357,21 +478,29 @@
 
       const ob = (active && active.offload_by_phase) || {};
       document.getElementById('offloadBadges').innerHTML = [
-        ['Creator', ob.creator || 'none'],
-        ['Dev', ob.dev || 'none'],
-        ['Fix', ob.fix || 'none'],
-        ['Reviewer', (active && active.review_routing) || 'Antigravity Pro'],
-      ].map(([name, val]) => {
-        const cls = val === 'direct-cli' ? 'direct' : val === 'mcp-agent' ? 'gemini' : '';
-        return `<span class="pill ${cls}">${name}: ${esc(val)}</span>`;
+        ['规格', ob.creator || 'none', null],
+        ['编码', ob.dev || 'none', null],
+        ['修复', ob.fix || 'none', null],
+        ['审查', null, fmtRouting(active && active.review_routing)],
+      ].map(([label, rawVal, customText]) => {
+        const cls = rawVal === 'direct-cli' ? 'direct' : rawVal === 'mcp-agent' ? 'gemini' : '';
+        const txt = customText || zh(TRANSPORT_ZH, rawVal);
+        return `<span class="pill ${cls}">${label}：${esc(txt)}</span>`;
       }).join('');
 
+      const relayInfo = [];
+      if (data.same_chat_continuations > 0) relayInfo.push(`同对话续跑 ×${data.same_chat_continuations}`);
+      if (data.new_chat_relays > 0) relayInfo.push(`换新对话接力 ×${data.new_chat_relays}`);
+      const relayNote = relayInfo.length ? ` ｜ ${relayInfo.join(' · ')}` : '';
       document.getElementById('haltBox').textContent = data.halt_reason
-        ? `Halt / Escalation: ${data.halt_reason}`
-        : (data.lessons_loaded_count ? `Loaded ${data.lessons_loaded_count} repo lesson(s) from .autopilot-lessons.md` : '');
+        ? `中断 / 熔断原因：${data.halt_reason}${relayNote}`
+        : (data.lessons_loaded_count
+          ? `已加载 ${data.lessons_loaded_count} 条仓库历史避坑经验（.autopilot-lessons.md）${relayNote}`
+          : `暂无异常中断，各项护栏正常${relayNote}`);
 
+      // Logs
       const logs = data.logs || [];
-      document.getElementById('logCount').textContent = `${logs.length} events`;
+      document.getElementById('logCount').textContent = `共 ${logs.length} 条记录`;
       const logsEl = document.getElementById('logs');
       if (logs.length !== lastLogLen) {
         const atBottom = logsEl.scrollHeight - logsEl.scrollTop - logsEl.clientHeight < 60;
@@ -383,22 +512,28 @@
         lastLogLen = logs.length;
       }
 
+      // Findings & lessons
+      document.getElementById('findingsTitle').textContent = active
+        ? `独立审查发现与经验 — ${active.id}`
+        : '独立审查发现与自动沉淀经验';
       const blocking = (active && active.blocking_issues) || [];
       const deferred = (active && active.deferred_items) || [];
       const lessons = (active && active.lessons_added) || [];
-      document.getElementById('findingsMeta').textContent = `${blocking.length} blocking | ${deferred.length} deferred | ${lessons.length} lessons`;
+      document.getElementById('findingsMeta').textContent = `${blocking.length} 阻塞 ｜ ${deferred.length} 延后 ｜ ${lessons.length} 新经验`;
       const cards = [];
-      blocking.forEach(b => cards.push(`<div class="finding blocking"><strong>[BLOCKING ${esc(b.id)}]</strong> ${esc(b.issue)}<div class="finding-loc">${esc(b.location)}</div></div>`));
-      lessons.forEach(ls => cards.push(`<div class="finding lesson"><strong>[LESSON LEARNED]</strong> ${esc(ls)}</div>`));
-      deferred.forEach(d => cards.push(`<div class="finding deferred"><strong>[DEFERRED ${esc(d.id)}]</strong> ${esc(d.note)}<div class="finding-loc">${esc(d.location)}</div></div>`));
-      document.getElementById('findings').innerHTML = cards.length ? cards.join('') : '<div class="empty">No blocking or deferred findings yet.</div>';
+      blocking.forEach(b => cards.push(`<div class="finding blocking"><strong>[阻塞项 ${esc(b.id)}]</strong> ${esc(b.issue)}<div class="finding-loc">${esc(b.location)}</div></div>`));
+      lessons.forEach(ls => cards.push(`<div class="finding lesson"><strong>[新沉淀经验]</strong> ${esc(ls)}</div>`));
+      deferred.forEach(d => cards.push(`<div class="finding deferred"><strong>[延后建议 ${esc(d.id)}]</strong> ${esc(d.note)}<div class="finding-loc">${esc(d.location)}</div></div>`));
+      document.getElementById('findings').innerHTML = cards.length ? cards.join('') : '<div class="empty">当前任务无阻塞或延后发现</div>';
     }
 
     async function poll() {
       try {
         const res = await fetch('/api/state', { cache: 'no-store' });
         if (res.ok) render(await res.json());
-      } catch (e) { document.getElementById('statusText').textContent = 'DISCONNECTED'; }
+      } catch (e) {
+        document.getElementById('statusText').textContent = '连接已断开';
+      }
     }
     poll();
     setInterval(poll, 1000);
