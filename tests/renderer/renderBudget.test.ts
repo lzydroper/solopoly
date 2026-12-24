@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { ParticleContainer, Texture } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
@@ -305,5 +307,13 @@ describe('Story 5.2 — 渲染热路径分层脏检查、ParticleContainer 粒�
     // 二次调用应安全幂等，不抛异常
     expect(() => renderer.dispose()).not.toThrow();
     expect(renderer.getTelemetry().mounted).toBe(false);
+  });
+
+  it('BoardRenderer 显式加载 pixi.js/unsafe-eval 以兼容生产严格 CSP (script-src self)', () => {
+    const src = readFileSync(
+      resolve(process.cwd(), 'src/renderer/BoardRenderer.ts'),
+      'utf8',
+    );
+    expect(src).toMatch(/import\s+['"]pixi\.js\/unsafe-eval['"]\s*;/);
   });
 });

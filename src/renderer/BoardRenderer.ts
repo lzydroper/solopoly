@@ -1,3 +1,4 @@
+import 'pixi.js/unsafe-eval';
 import { Application, Container, type Ticker } from 'pixi.js';
 import { ISLAND_DEFINITIONS, isBuyableTerrain } from '../config/entities.ts';
 import type { MapNode } from '../config/mapArchipelagoV2.ts';
