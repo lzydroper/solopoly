@@ -2510,7 +2510,7 @@ export function PlayableBoardView() {
                 <div className="grid grid-cols-4 gap-1.5">
                   <AtlasButton
                     variant="secondary"
-                    className="h-9 min-h-[36px] px-2 text-caption"
+                    className="h-9 min-h-[36px] whitespace-nowrap px-1.5 text-caption"
                     onClick={() => sharedAudioManager.prevTrack()}
                   >
                     上一首
@@ -2521,7 +2521,7 @@ export function PlayableBoardView() {
                         ? 'primary'
                         : 'secondary'
                     }
-                    className="h-9 min-h-[36px] px-2 text-caption"
+                    className="h-9 min-h-[36px] whitespace-nowrap px-1.5 text-caption"
                     onClick={() => sharedAudioManager.toggleBgmPause()}
                   >
                     {audioSnap.bgmPaused || (!audioSnap.isBgmPlaying && !audioSnap.isBgmLoading)
@@ -2530,14 +2530,14 @@ export function PlayableBoardView() {
                   </AtlasButton>
                   <AtlasButton
                     variant="secondary"
-                    className="h-9 min-h-[36px] px-2 text-caption"
+                    className="h-9 min-h-[36px] whitespace-nowrap px-1.5 text-caption"
                     onClick={() => sharedAudioManager.nextTrack()}
                   >
                     下一首
                   </AtlasButton>
                   <AtlasButton
                     variant={audioSnap.muted ? 'danger' : 'secondary'}
-                    className="h-9 min-h-[36px] px-2 text-caption"
+                    className="h-9 min-h-[36px] whitespace-nowrap px-1.5 text-caption"
                     onClick={() => sharedAudioManager.toggleMute()}
                   >
                     {audioSnap.muted ? '取消静音' : '全局静音'}
@@ -2582,20 +2582,20 @@ export function PlayableBoardView() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-2.5">
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-border-hairline bg-surface-cloud px-3 py-2">
-                  <span className="text-label text-ink-primary">画布主题</span>
+                  <span className="whitespace-nowrap text-label text-ink-primary">画布主题</span>
                   <button
                     type="button"
                     onClick={toggleBoardTheme}
-                    className="atlas-focus-ring h-9 cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-2.5 text-caption font-semibold text-primary-deep hover:bg-surface-parchment-alt"
+                    className="atlas-focus-ring h-9 shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-border-bronze bg-surface-parchment px-2.5 text-caption font-semibold text-primary-deep hover:bg-surface-parchment-alt"
                   >
-                    {boardTheme === 'astral' ? '星海星象仪' : '古卷云海'}
+                    {boardTheme === 'astral' ? '星海星象' : '古卷云海'}
                   </button>
                 </div>
 
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-border-hairline bg-surface-cloud px-3 py-2">
-                  <span className="text-label text-ink-primary">减少动态</span>
+                  <span className="whitespace-nowrap text-label text-ink-primary">减少动态</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -2607,7 +2607,7 @@ export function PlayableBoardView() {
                             : null;
                       setReducedMotionOverride(next);
                     }}
-                    className="atlas-focus-ring h-9 cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-2.5 text-caption text-ink-primary hover:bg-surface-parchment-alt"
+                    className="atlas-focus-ring h-9 shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-border-bronze bg-surface-parchment px-2.5 text-caption text-ink-primary hover:bg-surface-parchment-alt"
                   >
                     {reducedMotionOverride === null
                       ? '跟随系统'

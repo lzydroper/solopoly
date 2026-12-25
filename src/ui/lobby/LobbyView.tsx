@@ -781,7 +781,7 @@ export function LobbyView() {
                 <div>
                   <div className="text-label text-ink-primary">画布主题</div>
                   <div className="text-caption text-ink-secondary">
-                    切换星海星象仪与奇幻古卷云海双主题
+                    切换星海星象与古卷云海双主题
                   </div>
                 </div>
                 <button
@@ -790,9 +790,9 @@ export function LobbyView() {
                     runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
                     toggleBoardTheme();
                   }}
-                  className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-md border border-border-bronze bg-surface-parchment px-3 text-caption font-semibold text-primary-deep hover:bg-surface-parchment-alt"
+                  className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-border-bronze bg-surface-parchment px-3 text-caption font-semibold text-primary-deep hover:bg-surface-parchment-alt"
                 >
-                  {boardTheme === 'astral' ? '星海星象仪' : '古卷云海'}
+                  {boardTheme === 'astral' ? '星海星象' : '古卷云海'}
                 </button>
               </div>
 
