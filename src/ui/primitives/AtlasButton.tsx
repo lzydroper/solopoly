@@ -35,6 +35,7 @@ export function AtlasButton({
   holdHint,
   disabled = false,
   className = '',
+  style,
   type = 'button',
   children,
   ...rest
@@ -127,10 +128,25 @@ export function AtlasButton({
       }}
       onPointerDown={(e) => {
         if (isHoldMode && !disabled && (e.pointerType !== 'mouse' || e.button === 0)) {
+          if (typeof window !== 'undefined') {
+            window.getSelection?.()?.removeAllRanges();
+          }
           e.currentTarget.setPointerCapture?.(e.pointerId);
           startHold();
         }
         rest.onPointerDown?.(e);
+      }}
+      onContextMenu={(e) => {
+        if (isHoldMode) {
+          e.preventDefault();
+        }
+        rest.onContextMenu?.(e);
+      }}
+      onDragStart={(e) => {
+        if (isHoldMode) {
+          e.preventDefault();
+        }
+        rest.onDragStart?.(e);
       }}
       onPointerUp={(e) => {
         if (isHoldMode) {
@@ -170,7 +186,18 @@ export function AtlasButton({
         rest.onKeyUp?.(e);
       }}
       aria-description={holdHint}
-      className={`atlas-focus-ring relative inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center overflow-hidden rounded-md border px-4 text-label transition-transform active:translate-y-px disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted ${variantClasses} ${className}`}
+      style={
+        isHoldMode
+          ? {
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+              WebkitTouchCallout: 'none',
+              touchAction: 'none',
+              ...style,
+            }
+          : style
+      }
+      className={`atlas-focus-ring relative inline-flex min-h-[44px] min-w-[44px] cursor-pointer select-none items-center justify-center overflow-hidden rounded-md border px-4 text-label transition-transform active:translate-y-px disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted ${isHoldMode ? 'touch-none [-webkit-touch-callout:none] [-webkit-user-select:none]' : ''} ${variantClasses} ${className}`}
     >
       {isHoldMode && holdProgress > 0 && (
         <span
@@ -179,7 +206,7 @@ export function AtlasButton({
           className="pointer-events-none absolute inset-y-0 left-0 bg-ink-primary/65"
         />
       )}
-      <span className="relative z-10 inline-flex items-center justify-center gap-1.5">
+      <span className="pointer-events-none relative z-10 inline-flex select-none items-center justify-center gap-1.5">
         {children}
       </span>
     </button>
