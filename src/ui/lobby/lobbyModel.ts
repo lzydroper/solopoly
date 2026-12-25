@@ -20,6 +20,7 @@ import { formatMapDisplayName } from '../../engine/mapGenerator.ts';
 import type { GameOptions } from '../../engine/state.ts';
 import {
   isValidRoomCode,
+  MAX_ROOM_DISPLAY_NAME_LENGTH,
   MAX_ROOM_SEATS,
   MIN_ROOM_SEATS,
   normalizeRoomCode,
@@ -115,6 +116,42 @@ export function normalizeHumanName(raw: string): string {
     return DEFAULT_HUMAN_NAME;
   }
   return Array.from(trimmed).slice(0, MAX_HUMAN_NAME_LENGTH).join('');
+}
+
+/**
+ * 读取本地持久化的常用玩家名称（单机大厅与好友房间共用）；
+ * 未设置或读档异常时安全回退至 DEFAULT_HUMAN_NAME（'领主'）。
+ */
+export function resolvePreferredPlayerName(
+  persistence: PersistenceManager,
+  maxLength: number = MAX_HUMAN_NAME_LENGTH,
+): string {
+  const res = persistence.loadSettings();
+  if (!res.ok) {
+    return DEFAULT_HUMAN_NAME;
+  }
+  const saved = res.value.preferredPlayerName?.trim().replace(/\s+/g, ' ');
+  if (!saved) {
+    return DEFAULT_HUMAN_NAME;
+  }
+  return Array.from(saved).slice(0, maxLength).join('');
+}
+
+/**
+ * 将本次开局/入房实际使用的非空称谓写入本地设置，供下次默认预填；
+ * 若玩家留空走临时默认名，则保留此前已记住的常用名。
+ */
+export function rememberPreferredPlayerName(
+  persistence: PersistenceManager,
+  raw: string,
+): string | null {
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const normalized = Array.from(trimmed).slice(0, MAX_ROOM_DISPLAY_NAME_LENGTH).join('');
+  persistence.saveSettings({ preferredPlayerName: normalized });
+  return normalized;
 }
 
 export function clampAiCount(count: number): number {

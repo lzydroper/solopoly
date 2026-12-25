@@ -27,6 +27,7 @@ import {
 } from '../../runtime/roomProtocol.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
+import { gamePersistence } from '../../storage/persistence.ts';
 import type { AiProfileId } from '../../types/ids.ts';
 import { PlayerCrestIcon } from '../hud/PlayerCrestIcon.tsx';
 import { AtlasButton } from '../primitives/AtlasButton.tsx';
@@ -39,21 +40,29 @@ import {
   computeMinAiFillCount,
   createRandomMapSeedTag,
   PRESSURE_MODE_OPTIONS,
+  rememberPreferredPlayerName,
+  resolvePreferredPlayerName,
   VICTORY_MODE_OPTIONS,
 } from './lobbyModel.ts';
 
 interface FriendRoomPanelProps {
   readonly initialInviteCode: string | null;
+  readonly onPreferredNameSaved?: (name: string) => void;
 }
 
-export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
+export function FriendRoomPanel({
+  initialInviteCode,
+  onPreferredNameSaved,
+}: FriendRoomPanelProps) {
   const remoteRoom = useGameStore((s) => s.remoteRoom);
   const connectRemoteRoom = useGameStore((s) => s.connectRemoteRoom);
   const updateRemoteRoomConfig = useGameStore((s) => s.updateRemoteRoomConfig);
   const startRemoteRoomGame = useGameStore((s) => s.startRemoteRoomGame);
   const disconnectRemoteRoom = useGameStore((s) => s.disconnectRemoteRoom);
 
-  const [displayName, setDisplayName] = useState('领主');
+  const [displayName, setDisplayName] = useState(() =>
+    resolvePreferredPlayerName(gamePersistence, MAX_ROOM_DISPLAY_NAME_LENGTH),
+  );
   const [joinCodeInput, setJoinCodeInput] = useState(initialInviteCode ?? '');
   const [savedSession, setSavedSession] = useState<RemoteSessionRecord | null>(() =>
     loadRemoteSession(),
@@ -186,6 +195,10 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
       ) {
         return;
       }
+      const savedName = rememberPreferredPlayerName(gamePersistence, displayName);
+      if (savedName) {
+        onPreferredNameSaved?.(savedName);
+      }
       runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
       connectRemoteRoom(parsed.data);
     } catch {
@@ -251,6 +264,10 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
         useUiStore.getState().activeScreen !== 'lobby'
       ) {
         return;
+      }
+      const savedName = rememberPreferredPlayerName(gamePersistence, displayName);
+      if (savedName) {
+        onPreferredNameSaved?.(savedName);
       }
       runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
       connectRemoteRoom(parsed.data);

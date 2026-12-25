@@ -28,9 +28,12 @@ import {
   MAP_CATALOG,
   MAX_HUMAN_NAME_LENGTH,
   MAX_MAP_SEED_LENGTH,
+  normalizeHumanName,
   parseRoomCodeFromSearch,
   PRESSURE_MODE_OPTIONS,
+  rememberPreferredPlayerName,
   resolveLobbyResumeCard,
+  resolvePreferredPlayerName,
   VICTORY_MODE_OPTIONS,
   type LobbyDraftConfig,
 } from './lobbyModel.ts';
@@ -79,7 +82,10 @@ export function LobbyView() {
       : 'solo',
   );
   const [resumeState, setResumeState] = useState(() => resolveLobbyResumeCard(gamePersistence));
-  const [draft, setDraft] = useState<LobbyDraftConfig>(DEFAULT_LOBBY_DRAFT);
+  const [draft, setDraft] = useState<LobbyDraftConfig>(() => ({
+    ...DEFAULT_LOBBY_DRAFT,
+    humanName: resolvePreferredPlayerName(gamePersistence, MAX_HUMAN_NAME_LENGTH),
+  }));
   const seedRollCountRef = useRef(0);
   const [activeModal, setActiveModal] = useState<LobbyModalId | null>(null);
   const [audioSnap, setAudioSnap] = useState<AudioSnapshot>(() =>
@@ -139,6 +145,7 @@ export function LobbyView() {
     if (submittingRef.current) return;
     submittingRef.current = true;
     runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
+    rememberPreferredPlayerName(gamePersistence, draft.humanName);
     const options = buildNewGameOptions(draft);
     startNewGame(options);
     enterGame();
@@ -338,7 +345,15 @@ export function LobbyView() {
           </div>
 
           {playModeTab === 'friend_room' ? (
-            <FriendRoomPanel initialInviteCode={initialInviteCode} />
+            <FriendRoomPanel
+              initialInviteCode={initialInviteCode}
+              onPreferredNameSaved={(savedName) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  humanName: normalizeHumanName(savedName),
+                }))
+              }
+            />
           ) : (
           <form
             onSubmit={(ev) => {

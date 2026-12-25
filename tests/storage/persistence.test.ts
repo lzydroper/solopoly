@@ -929,4 +929,46 @@ describe('Story 4.1 — 三键隔离持久化引擎、Zod 校验迁移与中断�
       expect(useGameStore.getState().config.map.id).toBe('archipelago_v2');
     }
   });
+
+  it('UserSettingsRecord 向后兼容无 preferredPlayerName 的旧设置并持久化保存常用名称', () => {
+    const storage = new MemoryStorageMock();
+    const manager = createPersistenceManager({ storage });
+
+    // 旧版 v1 设置无 preferredPlayerName 时可无损读取
+    const legacySettings = {
+      schemaVersion: SAVE_SCHEMA_VERSION,
+      updatedAt: 1_700_000_000_000,
+      bgmVolume: 0.45,
+      sfxVolume: 0.7,
+      muted: false,
+      bgmPaused: false,
+      bgmOrderMode: 'sequential',
+      bgmTrackId: null,
+      reducedMotionOverride: null,
+      boardTheme: 'astral',
+      onboardingHintsDisabled: false,
+      dismissedHintIds: [],
+    };
+    storage.data.set(STORAGE_KEYS.SETTINGS, JSON.stringify(legacySettings));
+
+    const loadedLegacy = manager.loadSettings();
+    expect(loadedLegacy.ok).toBe(true);
+    if (loadedLegacy.ok) {
+      expect(loadedLegacy.value.preferredPlayerName).toBeUndefined();
+    }
+
+    // 写入常用名称后跨实例读取一致，且不破坏原有其他设置项
+    const saved = manager.saveSettings({ preferredPlayerName: '  星海船长  ' });
+    expect(saved.ok).toBe(true);
+    if (saved.ok) {
+      expect(saved.value.preferredPlayerName).toBe('星海船长');
+      expect(saved.value.boardTheme).toBe('astral');
+    }
+
+    const reloaded = createPersistenceManager({ storage }).loadSettings();
+    expect(reloaded.ok).toBe(true);
+    if (reloaded.ok) {
+      expect(reloaded.value.preferredPlayerName).toBe('星海船长');
+    }
+  });
 });

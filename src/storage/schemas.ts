@@ -555,6 +555,7 @@ export const UserSettingsRecordSchema = z.object({
   onboardingHintsDisabled: z.boolean(),
   dismissedHintIds: z.array(z.string().min(1)),
   hideRemoteEmotes: z.boolean().optional(),
+  preferredPlayerName: z.string().trim().min(1).max(16).optional(),
 });
 
 export interface UserSettingsRecord {
@@ -571,6 +572,7 @@ export interface UserSettingsRecord {
   readonly onboardingHintsDisabled: boolean;
   readonly dismissedHintIds: readonly string[];
   readonly hideRemoteEmotes?: boolean;
+  readonly preferredPlayerName?: string;
 }
 
 export function extractActiveRunSummary(state: GameState): ActiveRunSummary {
@@ -735,6 +737,7 @@ const USER_SETTINGS_KNOWN_KEYS = new Set([
   'onboardingHintsDisabled',
   'dismissedHintIds',
   'hideRemoteEmotes',
+  'preferredPlayerName',
 ]);
 
 function hasAtLeastOneKnownKey(
@@ -854,6 +857,9 @@ export function migrateUserSettingsRaw(raw: unknown, now: number = Date.now()): 
         raw.dismissedHintIds === undefined ? defaults.dismissedHintIds : raw.dismissedHintIds,
       hideRemoteEmotes:
         raw.hideRemoteEmotes === undefined ? defaults.hideRemoteEmotes : raw.hideRemoteEmotes,
+      ...(raw.preferredPlayerName !== undefined
+        ? { preferredPlayerName: raw.preferredPlayerName }
+        : {}),
     };
   }
   return raw;

@@ -19,7 +19,9 @@ import {
   normalizeHumanName,
   parseRoomCodeFromSearch,
   PRESSURE_MODE_OPTIONS,
+  rememberPreferredPlayerName,
   resolveLobbyResumeCard,
+  resolvePreferredPlayerName,
   selectAiFillProfilesForRoom,
   VICTORY_MODE_OPTIONS,
 } from '../../src/ui/lobby/lobbyModel.ts';
@@ -276,5 +278,29 @@ describe('Story 4.2 — S01 开局航海日志大厅数据模型与续玩卡决�
     expect(buildFriendRoomStartValidation(1, 1)).toEqual({ valid: true, totalPlayers: 2 });
     expect(buildFriendRoomStartValidation(4, 2)).toEqual({ valid: true, totalPlayers: 6 });
     expect(buildFriendRoomStartValidation(5, 2).valid).toBe(false);
+  });
+
+  it('单机大厅与好友房间共用本地记忆玩家名称，空白输入不覆盖已保存称谓并按端侧上限截断', () => {
+    const storage = new InMemoryStorage();
+    const persistence = createPersistenceManager({ storage, onNotice: () => {} });
+
+    // 未保存时默认回退 '领主'
+    expect(resolvePreferredPlayerName(persistence)).toBe('领主');
+    expect(resolvePreferredPlayerName(persistence, 16)).toBe('领主');
+
+    // 保存后单机（12字）与好友房（16字）共用同一记忆名称
+    expect(rememberPreferredPlayerName(persistence, '  星海远航领主阿明  ')).toBe('星海远航领主阿明');
+    expect(resolvePreferredPlayerName(persistence)).toBe('星海远航领主阿明');
+    expect(resolvePreferredPlayerName(persistence, 16)).toBe('星海远航领主阿明');
+
+    // 留空不覆盖已有记忆名称
+    expect(rememberPreferredPlayerName(persistence, '   ')).toBeNull();
+    expect(resolvePreferredPlayerName(persistence)).toBe('星海远航领主阿明');
+
+    // 超过 12 字但在 16 字内的好友房名称：单机读取自动截断至 12 字，好友房保留 16 字
+    const longRoomName = '一二三四五六七八九十甲乙丙丁戊己庚';
+    expect(rememberPreferredPlayerName(persistence, longRoomName)).toBe('一二三四五六七八九十甲乙丙丁戊己');
+    expect(resolvePreferredPlayerName(persistence, 16)).toBe('一二三四五六七八九十甲乙丙丁戊己');
+    expect(resolvePreferredPlayerName(persistence, 12)).toBe('一二三四五六七八九十甲乙');
   });
 });
