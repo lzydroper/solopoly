@@ -31,7 +31,8 @@ export const MAX_ROOM_DISPLAY_NAME_LENGTH = 16 as const;
 export const TURN_DURATION_PRESETS = [30, 35, 40, 45] as const;
 export const MIN_TURN_DURATION_SEC = 30 as const;
 export const MAX_TURN_DURATION_SEC = 45 as const;
-export const DEFAULT_TURN_DURATION_SEC = 40 as const;
+/** 0 代表不限时（默认不做超时限制，永久等待玩家操作） */
+export const DEFAULT_TURN_DURATION_SEC = 0 as const;
 
 export const ROOM_EMOTE_IDS = [
   'hurry_up',
@@ -100,6 +101,10 @@ const CashGoalPresetSchema = z.union([
   z.literal(25000),
 ]) satisfies z.ZodType<CashGoalPreset>;
 const MapIdSchema = z.enum([...MAP_IDS] as [MapId, ...MapId[]]);
+const TurnDurationSecSchema = z.union([
+  z.literal(0),
+  z.number().int().min(MIN_TURN_DURATION_SEC).max(MAX_TURN_DURATION_SEC),
+]);
 
 export const RoomConfigSchema = z
   .object({
@@ -107,12 +112,7 @@ export const RoomConfigSchema = z
     cashGoal: CashGoalPresetSchema,
     pressureMode: PressureModeSchema,
     bountiesEnabled: z.boolean(),
-    turnDurationSec: z
-      .number()
-      .int()
-      .min(MIN_TURN_DURATION_SEC)
-      .max(MAX_TURN_DURATION_SEC)
-      .default(DEFAULT_TURN_DURATION_SEC),
+    turnDurationSec: TurnDurationSecSchema.default(DEFAULT_TURN_DURATION_SEC),
     mapId: MapIdSchema.default(DEFAULT_MAP_ID),
     mapSeed: z.string().trim().max(MAX_MAP_SEED_LENGTH).default(''),
     aiFillProfiles: z.array(AiProfileIdSchema).max(MAX_ROOM_SEATS - 1),
@@ -190,12 +190,7 @@ export const RoomLobbySnapshotSchema = z.object({
   serverTimeMs: z.number().int().min(0),
   turnDeadlineMs: z.number().int().min(0).nullable().optional(),
   timerOwnerId: z.string().min(1).nullable().optional(),
-  turnDurationSec: z
-    .number()
-    .int()
-    .min(MIN_TURN_DURATION_SEC)
-    .max(MAX_TURN_DURATION_SEC)
-    .optional(),
+  turnDurationSec: TurnDurationSecSchema.optional(),
   gameState: GameStateSchema.nullable(),
 });
 
@@ -398,12 +393,7 @@ export const ServerWsMessageSchema = z.discriminatedUnion('type', [
     serverTimeMs: z.number().int().min(0),
     turnDeadlineMs: z.number().int().min(0).nullable().optional(),
     timerOwnerId: z.string().min(1).nullable().optional(),
-    turnDurationSec: z
-      .number()
-      .int()
-      .min(MIN_TURN_DURATION_SEC)
-      .max(MAX_TURN_DURATION_SEC)
-      .optional(),
+    turnDurationSec: TurnDurationSecSchema.optional(),
     state: GameStateSchema,
   }),
   z.object({
@@ -416,12 +406,7 @@ export const ServerWsMessageSchema = z.discriminatedUnion('type', [
     isAutopilot: z.boolean().optional(),
     turnDeadlineMs: z.number().int().min(0).nullable().optional(),
     timerOwnerId: z.string().min(1).nullable().optional(),
-    turnDurationSec: z
-      .number()
-      .int()
-      .min(MIN_TURN_DURATION_SEC)
-      .max(MAX_TURN_DURATION_SEC)
-      .optional(),
+    turnDurationSec: TurnDurationSecSchema.optional(),
     events: z.array(DomainEventPayloadSchema),
     nextState: GameStateSchema,
   }),

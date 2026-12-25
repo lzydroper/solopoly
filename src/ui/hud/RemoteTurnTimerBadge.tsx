@@ -22,11 +22,17 @@ export function RemoteTurnTimerBadge() {
   const lastBeepSecRef = useRef<number | null>(null);
 
   const turnDeadlineMs = remoteRoom?.turnDeadlineMs ?? null;
+  const turnDurationSec = remoteRoom?.turnDurationSec ?? 0;
   const timerOwnerId = remoteRoom?.timerOwnerId ?? null;
   const serverOffsetMs = remoteRoom?.serverOffsetMs ?? 0;
 
   useEffect(() => {
-    if (transportMode !== 'remote' || turnDeadlineMs === null || phase === 'GAME_OVER') {
+    if (
+      transportMode !== 'remote' ||
+      turnDurationSec <= 0 ||
+      turnDeadlineMs === null ||
+      phase === 'GAME_OVER'
+    ) {
       return;
     }
     setNowMs(Date.now());
@@ -36,12 +42,13 @@ export function RemoteTurnTimerBadge() {
     return () => {
       window.clearInterval(timer);
     };
-  }, [transportMode, turnDeadlineMs, phase]);
+  }, [transportMode, turnDurationSec, turnDeadlineMs, phase]);
 
   const isVisible =
     transportMode === 'remote' &&
     remoteRoom !== null &&
     phase !== 'GAME_OVER' &&
+    turnDurationSec > 0 &&
     turnDeadlineMs !== null &&
     timerOwnerId !== null;
 

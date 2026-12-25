@@ -718,25 +718,31 @@ export function FriendRoomPanel({ initialInviteCode }: FriendRoomPanelProps) {
             </div>
           </div>
 
-          {/* 4. 每回合倒计时（超时自动 AI 托管） */}
+          {/* 4. 每回合倒计时（可选，默认不做超时限制，再次点击已选档位取消） */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-label text-ink-primary">每回合倒计时（超时自动 AI 托管）</span>
-              <span className="font-numeric-badge text-caption text-ink-secondary tabular-nums">
-                当前 {snapshot.config.turnDurationSec ?? DEFAULT_TURN_DURATION_SEC} 秒
-              </span>
+              <span className="text-label text-ink-primary">每回合倒计时（可选，超时自动 AI 托管）</span>
+              {(snapshot.config.turnDurationSec ?? DEFAULT_TURN_DURATION_SEC) > 0 && (
+                <span className="font-numeric-badge text-caption text-ink-secondary tabular-nums">
+                  当前 {snapshot.config.turnDurationSec} 秒
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-4 gap-2">
               {TURN_DURATION_PRESETS.map((sec) => {
-                const active =
-                  (snapshot.config.turnDurationSec ?? DEFAULT_TURN_DURATION_SEC) === sec;
+                const currentSec = snapshot.config.turnDurationSec ?? DEFAULT_TURN_DURATION_SEC;
+                const active = currentSec === sec;
                 return (
                   <button
                     key={sec}
                     type="button"
                     disabled={!isHost}
+                    aria-pressed={active}
                     onClick={() =>
-                      pushConfigUpdate({ ...snapshot.config, turnDurationSec: sec })
+                      pushConfigUpdate({
+                        ...snapshot.config,
+                        turnDurationSec: active ? 0 : sec,
+                      })
                     }
                     className={`atlas-focus-ring font-numeric-badge min-h-[44px] cursor-pointer rounded-lg border px-2 text-caption font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
                       active

@@ -1565,4 +1565,63 @@ describe('worker + RoomDurableObject authoritative friend room flow', () => {
       expect(rollEventsA.nextState.options.mapSeed).toBe('srv-proc-1');
     }
   });
+
+  it('defaults to unlimited turn time (turnDurationSec = 0) and waits permanently even after disconnect', async () => {
+    const { env, getRoomObject } = createTestEnv();
+
+    const createRes = await worker.fetch(
+      new Request('https://solopoly.test/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          displayName: '房主不限时',
+          config: { ...DEFAULT_ROOM_CONFIG, aiFillProfiles: ['crimson'] },
+        }),
+      }),
+      env,
+    );
+    expect(createRes.status).toBe(201);
+    const hostJoin = (await createRes.json()) as RoomJoinResult;
+    expect(hostJoin.snapshot.config.turnDurationSec).toBe(0);
+
+    const roomObj = getRoomObject(hostJoin.roomCode);
+    const hostWs = patchResponseWithSocket(
+      await roomObj.fetch(new Request(`https://room.internal/internal/ws?token=${hostJoin.sessionToken}`)),
+    )!;
+    const activeMap = (
+      roomObj as unknown as { activeSockets: Map<WorkerWebSocketLike, { seatId: string }> }
+    ).activeSockets;
+    const hostServerSock = [...activeMap.entries()].find(([, m]) => m.seatId === 'seat_1')![0];
+
+    await roomObj.webSocketMessage(
+      hostServerSock,
+      JSON.stringify({ type: 'ROOM_START_GAME', sessionToken: hostJoin.sessionToken }),
+    );
+
+    const syncMsg = [...hostWs.outboundToClient].reverse().find((m) => m.type === 'GAME_SYNC');
+    expect(syncMsg?.type).toBe('GAME_SYNC');
+    if (syncMsg?.type === 'GAME_SYNC') {
+      expect(syncMsg.turnDurationSec).toBe(0);
+      expect(syncMsg.turnDeadlineMs).toBeNull();
+      expect(syncMsg.timerOwnerId).toBeNull();
+    }
+
+    // Even when the active human disconnects, unlimited mode waits permanently without autopilot takeover
+    await roomObj.webSocketClose(hostServerSock);
+    await roomObj.alarm();
+
+    const recordRef = (roomObj as unknown as {
+      record: {
+        turnDeadlineMs: number | null;
+        timerOwnerId: string | null;
+        humanSeats: Array<{ seatId: string; autopilot?: boolean }>;
+        gameState: { activePlayerId: string; turn: number } | null;
+      };
+    }).record;
+    expect(recordRef.turnDeadlineMs).toBeNull();
+    expect(recordRef.timerOwnerId).toBeNull();
+    expect(recordRef.humanSeats[0]?.autopilot).toBe(false);
+    expect(recordRef.gameState?.activePlayerId).toBe('seat_1');
+    expect(recordRef.gameState?.turn).toBe(1);
+  });
 });

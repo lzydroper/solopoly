@@ -615,13 +615,19 @@ export class RoomDurableObject {
       return;
     }
 
+    const turnDurationSec = this.getTurnDurationSec(this.record);
+    if (turnDurationSec <= 0) {
+      this.record.turnDeadlineMs = null;
+      this.record.timerOwnerId = null;
+      await this.clearAlarmIfSupported();
+      return;
+    }
+
     const seat = this.record.humanSeats.find((s) => s.playerId === resp.actorId);
     const connectedSeats = this.getConnectedSeats(options?.excludeSockets);
     const isConnected = seat ? connectedSeats.has(seat.seatId) : false;
     const isShortGrace = Boolean(seat?.autopilot) || !isConnected;
-    const desiredDurationMs = isShortGrace
-      ? this.autopilotGraceMs
-      : this.getTurnDurationSec(this.record) * 1000;
+    const desiredDurationMs = isShortGrace ? this.autopilotGraceMs : turnDurationSec * 1000;
 
     if (
       options?.forceReset ||

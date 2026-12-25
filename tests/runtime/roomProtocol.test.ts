@@ -158,7 +158,7 @@ describe('roomProtocol schemas & room code helpers', () => {
   });
 
   it('validates Story 6.2 turnDurationSec bounds, Unicode code-point display names, upper bounds, and emote schemas', () => {
-    // turnDurationSec defaults to 40 when omitted and enforces 30..45 integer bounds
+    // turnDurationSec defaults to 0 (unlimited) when omitted and allows 0 or 30..45 integer bounds
     const withoutTimer = RoomConfigSchema.safeParse({
       victoryMode: 'dual',
       cashGoal: 15000,
@@ -169,7 +169,14 @@ describe('roomProtocol schemas & room code helpers', () => {
     expect(withoutTimer.success).toBe(true);
     if (withoutTimer.success) {
       expect(withoutTimer.data.turnDurationSec).toBe(DEFAULT_TURN_DURATION_SEC);
+      expect(withoutTimer.data.turnDurationSec).toBe(0);
     }
+    expect(
+      RoomConfigSchema.safeParse({ ...DEFAULT_ROOM_CONFIG, turnDurationSec: 0 }).success,
+    ).toBe(true);
+    expect(
+      RoomConfigSchema.safeParse({ ...DEFAULT_ROOM_CONFIG, turnDurationSec: 1 }).success,
+    ).toBe(false);
     expect(
       RoomConfigSchema.safeParse({ ...DEFAULT_ROOM_CONFIG, turnDurationSec: 29 }).success,
     ).toBe(false);
