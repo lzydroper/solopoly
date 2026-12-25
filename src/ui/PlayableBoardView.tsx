@@ -1219,18 +1219,6 @@ export function PlayableBoardView() {
               )}
             </button>
 
-            {/* 联机预设快捷短语（零自由输入；手机窄屏移至顶栏正下方通知槽，保持单实例） */}
-            {!isCompactViewport && (
-              <RemoteEmoteControls
-                hidden={hideRemoteEmotes}
-                onBeforeOpen={() => {
-                  collapsePendingIfExpanded();
-                  setSettingsOpen(false);
-                  setWeatherInfoOpen(false);
-                }}
-              />
-            )}
-
             {/* 系统设置（含画布主题、BGM/SFX 与全局静音；静音时附极小提示红点） */}
             <button
               type="button"
@@ -1253,21 +1241,9 @@ export function PlayableBoardView() {
           </div>
         </header>
 
-        {/* 顶栏下方统一非重叠通知纵列（窄屏联机条 / 窄屏主槽位 / 暴涨 / 天象 / 浮桥 / 战况公告 / 道具与系统Toast / 错误） */}
+        {/* 顶栏下方统一非重叠通知纵列（窄屏倒计时 / 窄屏主槽位 / 暴涨 / 天象 / 浮桥 / 战况公告 / 道具与系统Toast / 错误） */}
         <div className="relative mt-1.5 flex w-full max-w-[1440px] flex-col items-center gap-1.5">
-          {isCompactViewport && transportMode === 'remote' && (
-            <div className="pointer-events-auto flex items-center justify-center gap-1.5 rounded-2xl border border-border-bronze/70 bg-surface-parchment/92 px-2 py-0.5 shadow-(--shadow-hud)">
-              <RemoteTurnTimerBadge />
-              <RemoteEmoteControls
-                hidden={hideRemoteEmotes}
-                onBeforeOpen={() => {
-                  collapsePendingIfExpanded();
-                  setSettingsOpen(false);
-                  setWeatherInfoOpen(false);
-                }}
-              />
-            </div>
-          )}
+          {isCompactViewport && <RemoteTurnTimerBadge />}
           {primaryCenterSlot && (
             <div className="flex justify-center xl:hidden">{primaryCenterSlot}</div>
           )}
@@ -1448,7 +1424,7 @@ export function PlayableBoardView() {
         </div>
       </div>
 
-      {/* 右侧镜头控制条 S06 */}
+      {/* 右侧镜头控制条 S06（联机短语按钮置于右下角镜头按钮正上方） */}
       <CameraControlRail
         onFocusActive={() => rendererRef.current?.focusPlayer(gameState.activePlayerId, true)}
         onFitAll={() => rendererRef.current?.fitAll(true)}
@@ -1456,6 +1432,18 @@ export function PlayableBoardView() {
         onZoomOut={() => rendererRef.current?.zoomBy(0.8)}
         onOpenCompendium={toggleCompendium}
         hasUnseenCompendium={compendiumUnseenCount > 0}
+        topSlot={
+          transportMode === 'remote' && !hideRemoteEmotes ? (
+            <RemoteEmoteControls
+              hidden={hideRemoteEmotes}
+              onBeforeOpen={() => {
+                collapsePendingIfExpanded();
+                setSettingsOpen(false);
+                setWeatherInfoOpen(false);
+              }}
+            />
+          ) : null
+        }
       />
 
       {/* S15 局内/局外统一收藏图鉴与生涯战绩弹窗（单层互斥，不中断回合状态） */}

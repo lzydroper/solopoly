@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useUiStore } from '../../state/uiStore.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 
@@ -9,6 +9,8 @@ interface CameraControlRailProps {
   readonly onZoomOut: () => void;
   readonly onOpenCompendium?: () => void;
   readonly hasUnseenCompendium?: boolean;
+  /** 联机快捷短语等附属按钮，放置于右下角镜头按钮正上方 */
+  readonly topSlot?: ReactNode;
 }
 
 /**
@@ -23,8 +25,10 @@ export function CameraControlRail({
   onZoomOut,
   onOpenCompendium,
   hasUnseenCompendium = false,
+  topSlot,
 }: CameraControlRailProps) {
   const cameraUi = useUiStore((s) => s.cameraUi);
+  const closePopover = useUiStore((s) => s.closePopover);
   const [mobileExpanded, setMobileExpanded] = useState(false);
 
   const renderButtons = (collapseAfterTap: boolean) => (
@@ -110,12 +114,23 @@ export function CameraControlRail({
         {renderButtons(false)}
       </aside>
 
-      {/* 移动端折叠镜头按钮（贴近单行底栏上方右侧，地图主视野完全敞亮） */}
+      {/* 桌面端右下角独立附属槽位（如联机快捷短语） */}
+      {topSlot && (
+        <div
+          style={{ bottom: 'calc(var(--safe-bottom, 0px) + 5rem)' }}
+          className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] z-20 hidden md:flex"
+        >
+          {topSlot}
+        </div>
+      )}
+
+      {/* 移动端折叠镜头按钮（贴近单行底栏上方右侧，附属短语钮位于镜头按钮正上方） */}
       <aside
         aria-label="地图镜头控制"
         style={{ bottom: 'calc(var(--safe-bottom, 0px) + 5rem)' }}
-        className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] z-20 flex flex-col items-end gap-1.5 md:hidden"
+        className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] z-20 flex flex-col items-end gap-2 md:hidden"
       >
+        {!mobileExpanded && topSlot}
         {mobileExpanded && (
           <div className="flex flex-col gap-1.5 rounded-xl border border-border-bronze/85 bg-surface-cloud/95 p-1.5 backdrop-blur-md shadow-(--shadow-drawer)">
             {renderButtons(true)}
@@ -123,7 +138,15 @@ export function CameraControlRail({
         )}
         <button
           type="button"
-          onClick={() => setMobileExpanded((prev) => !prev)}
+          onClick={() => {
+            setMobileExpanded((prev) => {
+              const next = !prev;
+              if (next) {
+                closePopover();
+              }
+              return next;
+            });
+          }}
           aria-expanded={mobileExpanded}
           aria-label={
             mobileExpanded

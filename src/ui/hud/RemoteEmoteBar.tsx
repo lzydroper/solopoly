@@ -77,21 +77,21 @@ export function RemoteEmoteControls({
           }
           togglePopover('emote');
         }}
-        className={`atlas-focus-ring inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-caption font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 md:h-9 md:px-2.5 ${
+        className={`atlas-focus-ring flex h-11 w-11 cursor-pointer flex-col items-center justify-center rounded-xl border shadow-(--shadow-hud) backdrop-blur-md transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
           open
-            ? 'bg-primary/25 text-ink-primary'
-            : 'text-ink-primary hover:bg-surface-cloud/80'
+            ? 'border-border-bronze bg-primary text-ink-primary'
+            : 'border-border-bronze/85 bg-surface-parchment/95 text-ink-primary hover:bg-surface-parchment-alt'
         }`}
       >
-        <AtlasIcon id="badge_star" size={14} />
-        <span className="hidden sm:inline">短语</span>
+        <AtlasIcon id="badge_star" size={17} />
+        <span className="text-[10px] leading-none font-semibold">短语</span>
       </button>
 
       {open && (
         <div
           role="dialog"
           aria-label="选择预设桌游快捷短语"
-          className="absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border-2 border-border-bronze bg-surface-parchment/98 p-2.5 shadow-(--shadow-modal)"
+          className="absolute right-0 bottom-full z-40 mb-2 w-[min(17rem,calc(100vw-1.5rem))] rounded-2xl border-2 border-border-bronze bg-surface-parchment/98 p-2.5 shadow-(--shadow-modal)"
         >
           <div className="mb-2 flex items-center justify-between px-1">
             <span className="text-caption font-semibold text-ink-primary">预设桌游短语</span>
