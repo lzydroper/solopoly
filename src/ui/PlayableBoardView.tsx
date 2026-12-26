@@ -34,7 +34,7 @@ import { RivalGlancePopover } from './hud/RivalGlancePopover.tsx';
 import { SelectedNodeCard } from './hud/SelectedNodeCard.tsx';
 import { StampProgressPopover } from './hud/StampProgressPopover.tsx';
 import { resolveEscapeAction } from './hudPolicies.ts';
-import { BoardSettingsModal } from './modals/BoardSettingsModal.tsx';
+import { SettingsModal } from './modals/SettingsModal.tsx';
 import {
   buildAutoFillDebtCommand,
   computeDebtPreview,
@@ -46,6 +46,7 @@ import {
 } from './modals/PendingInteractionModal.tsx';
 import { RunConclusionModal } from './modals/RunConclusionModal.tsx';
 import { AtlasIcon } from './primitives/AtlasIcon.tsx';
+import { CloseButton } from './primitives/CloseButton.tsx';
 
 export function PlayableBoardView() {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -277,7 +278,7 @@ export function PlayableBoardView() {
           (remoteRoom.connectionStatus === 'error'
             ? '联机房间连接异常，可点击立即重试或返回大厅'
             : remoteRoom.connectionStatus === 'closed'
-              ? '与权威房间的连接已断开，可尝试立即重连或返回大厅'
+              ? '与房间断开连接，可尝试立即重连或返回大厅'
               : null)
       : null;
 
@@ -354,10 +355,10 @@ export function PlayableBoardView() {
         rendererRef.current?.fitAll(true);
       } else if (ev.key === '+' || ev.key === '=') {
         if (settingsOpen || compendiumOpen) return;
-        rendererRef.current?.zoomBy(1.25);
+        rendererRef.current?.zoomBy(1.16);
       } else if (ev.key === '-' || ev.key === '_') {
         if (settingsOpen || compendiumOpen) return;
-        rendererRef.current?.zoomBy(0.8);
+        rendererRef.current?.zoomBy(0.86);
       } else if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4') {
         if (settingsOpen || compendiumOpen || estateMapMode || debtMapMode) return;
         if (showHumanPending && pending?.kind === 'JUNCTION_CHOICE') {
@@ -711,7 +712,7 @@ export function PlayableBoardView() {
       return (
         <div
           role="status"
-          className="pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-full border border-border-bronze bg-surface-parchment/95 px-3.5 text-caption font-semibold text-ink-primary shadow-(--shadow-hud)"
+          className="atlas-glass-surface pointer-events-auto inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3.5 text-caption font-semibold text-ink-primary"
         >
           <AtlasIcon id="relic_junction_compass" size={15} />
           <span>
@@ -725,7 +726,7 @@ export function PlayableBoardView() {
       return (
         <div
           role="status"
-          className="pointer-events-auto inline-flex h-9 max-w-md items-center gap-2 rounded-full border border-border-bronze bg-surface-parchment/95 px-3.5 text-caption text-ink-primary shadow-(--shadow-hud)"
+          className="atlas-glass-surface pointer-events-auto inline-flex h-9 max-w-full items-center gap-2 rounded-full border px-3.5 text-caption text-ink-primary"
         >
           <span className="truncate font-semibold text-primary-deep">
             {ITEM_DEFINITIONS[targetingState.itemId].name} · 请选择目标
@@ -745,10 +746,10 @@ export function PlayableBoardView() {
       return (
         <div
           role="status"
-          className={`pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border px-3 text-caption shadow-(--shadow-hud) ${
+          className={`atlas-glass-surface pointer-events-auto inline-flex h-9 max-w-full items-center gap-2 rounded-full border px-3 text-caption ${
             debtPreview.shortfall === 0
-              ? 'border-success/80 bg-surface-parchment/96 text-success'
-              : 'border-danger/75 bg-surface-parchment/96 text-danger'
+              ? 'border-success/80 text-success'
+              : 'border-danger/75 text-danger'
           }`}
         >
           {debtPreview.shortfall > 0 ? (
@@ -792,7 +793,7 @@ export function PlayableBoardView() {
       return (
         <div
           role="status"
-          className="pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-danger/70 bg-surface-parchment/96 pr-1.5 pl-3 text-caption text-ink-primary shadow-(--shadow-hud)"
+          className="atlas-glass-surface pointer-events-auto inline-flex h-9 max-w-full items-center gap-2 rounded-full border border-danger/70 pr-1.5 pl-3 text-caption text-ink-primary"
         >
           <span className="font-semibold text-danger">领地处置</span>
           <button
@@ -805,14 +806,11 @@ export function PlayableBoardView() {
           >
             返回领地
           </button>
-          <button
-            type="button"
-            aria-label="退出地图领地处置"
+          <CloseButton
+            size="sm"
+            ariaLabel="退出地图领地处置"
             onClick={() => setEstateMapMode(false)}
-            className="atlas-focus-ring flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-secondary hover:bg-surface-cloud hover:text-ink-primary"
-          >
-            ×
-          </button>
+          />
         </div>
       );
     }
@@ -828,7 +826,7 @@ export function PlayableBoardView() {
       return (
         <div
           role="status"
-          className="pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-full border border-primary bg-surface-parchment/95 px-3 text-caption font-semibold text-primary-deep shadow-(--shadow-hud)"
+          className="atlas-glass-surface pointer-events-auto inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border border-primary px-3 text-caption font-semibold text-primary-deep"
         >
           <PlayerCrestIcon
             playerId={pending.winnerId}
@@ -846,7 +844,7 @@ export function PlayableBoardView() {
       return (
         <div
           role="status"
-          className="pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-full border border-border-bronze/75 bg-surface-parchment/92 px-3 text-caption font-semibold text-ink-primary shadow-(--shadow-hud)"
+          className="atlas-glass-surface pointer-events-auto inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3 text-caption font-semibold text-ink-primary"
         >
           <PlayerCrestIcon
             playerId={activePlayer.id}
@@ -968,12 +966,12 @@ export function PlayableBoardView() {
       {dangerFlash && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-50 border-8 border-danger/70 bg-danger/10 transition-opacity duration-200"
+          className="pointer-events-none fixed inset-0 z-[60] border-8 border-danger/70 bg-danger/10 transition-opacity duration-200"
         />
       )}
 
-      {/* 顶部 HUD + 通知纵列 */}
-      <div className="safe-pad-top safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 top-0 z-[35] flex flex-col items-center px-2 pt-1.5 md:px-3 md:pt-2">
+      {/* 顶部 HUD + 通知纵列（z-32，严格低于 z-40 抽屉/浮层与 z-45 决策弹窗） */}
+      <div className="safe-pad-top safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 top-0 z-[32] flex flex-col items-center px-2 pt-1.5 md:px-3 md:pt-2">
         <BoardTopBar
           gameState={gameState}
           human={human}
@@ -1035,7 +1033,7 @@ export function PlayableBoardView() {
           onResumeRemoteManualControl={resumeRemoteManualControl}
           onCloseWeatherInfo={() => setWeatherInfoOpen(false)}
           onCloseBridgePreview={() => setBridgePreview(null)}
-          onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, 1.15, 'manual')}
+          onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, undefined, 'manual')}
           onDismissToast={() => dismissToast()}
           onClearError={clearError}
         />
@@ -1045,8 +1043,8 @@ export function PlayableBoardView() {
       <CameraControlRail
         onFocusActive={() => rendererRef.current?.focusPlayer(gameState.activePlayerId, true)}
         onFitAll={() => rendererRef.current?.fitAll(true)}
-        onZoomIn={() => rendererRef.current?.zoomBy(1.25)}
-        onZoomOut={() => rendererRef.current?.zoomBy(0.8)}
+        onZoomIn={() => rendererRef.current?.zoomBy(1.16)}
+        onZoomOut={() => rendererRef.current?.zoomBy(0.86)}
         onOpenCompendium={toggleCompendium}
         hasUnseenCompendium={compendiumUnseenCount > 0}
         topSlot={
@@ -1075,7 +1073,7 @@ export function PlayableBoardView() {
       {/* 顶层浮层 */}
       {activePopover === 'stamps' && (
         <StampProgressPopover
-          onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, 1.15, 'manual')}
+          onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, undefined, 'manual')}
         />
       )}
       {activePopover === 'rivals' && (
@@ -1087,7 +1085,7 @@ export function PlayableBoardView() {
       )}
       {activePopover === 'ticker' && (
         <BattleLogPopover
-          onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, 1.15, 'manual')}
+          onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, undefined, 'manual')}
         />
       )}
 
@@ -1205,7 +1203,7 @@ export function PlayableBoardView() {
       {activeDrawer === 'market' && humanCanUseMarket && <MarketDrawer />}
       {activeDrawer === 'estates' && humanCanUseMarket && (
         <EstatesDrawer
-          onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, 1.15)}
+          onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, undefined, 'manual')}
           onEnterSellMode={() => {
             useUiStore.getState().closeDrawer();
             selectNode(null);
@@ -1229,7 +1227,7 @@ export function PlayableBoardView() {
           />
         )}
 
-      {/* S14 紧凑恒定结构债务赎身面板 */}
+      {/* S14 紧凑恒定结构清偿债务面板 */}
       {isCollapsiblePending &&
         pending?.kind === 'DEBT_LIQUIDATION' &&
         debtPreview &&
@@ -1250,26 +1248,28 @@ export function PlayableBoardView() {
           />
         )}
 
-      {/* S16 紧凑一屏式系统设置面板 */}
+      {/* S16 统一系统设置面板 */}
       {settingsOpen && (
-        <BoardSettingsModal
+        <SettingsModal
           audioSnap={audioSnap}
           boardTheme={boardTheme}
           reducedMotionOverride={reducedMotionOverride}
           onboardingHintsDisabled={onboardingHintsDisabled}
           dismissedHintIds={dismissedHintIds}
-          hideRemoteEmotes={hideRemoteEmotes}
-          transportMode={transportMode}
-          canSurrender={canSurrender}
           onClose={() => setSettingsOpen(false)}
           onToggleBoardTheme={toggleBoardTheme}
           onSetReducedMotionOverride={setReducedMotionOverride}
           onSetOnboardingHintsDisabled={setOnboardingHintsDisabled}
           onResetOnboardingHints={resetOnboardingHints}
-          onSetHideRemoteEmotes={setHideRemoteEmotes}
-          onReturnToLobby={handleReturnToLobby}
-          onSurrender={handleSurrender}
-          onRestartGame={restartGame}
+          inGame={{
+            hideRemoteEmotes,
+            transportMode,
+            canSurrender,
+            onSetHideRemoteEmotes: setHideRemoteEmotes,
+            onReturnToLobby: handleReturnToLobby,
+            onSurrender: handleSurrender,
+            onRestartGame: restartGame,
+          }}
         />
       )}
 

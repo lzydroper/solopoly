@@ -8,6 +8,7 @@ import {
   getMarketQuote,
   getMarketSellLimit,
   getRemainingMarketSellLimit,
+  WEATHER_MULTIPLIERS,
 } from '../../engine/economy.ts';
 import { canPerformSideAction } from '../../engine/state.ts';
 import { useGameStore } from '../../state/gameStore.ts';
@@ -25,14 +26,14 @@ const MARKET_ROWS: readonly {
 }[] = [
   {
     resource: 'timber',
-    label: '浮空建材',
+    label: '建材',
     subtitle: '用于领地升级与建造',
     iconId: 'badge_timber',
     accentClass: 'text-timber',
   },
   {
     resource: 'crystal',
-    label: '以太秘晶',
+    label: '秘晶',
     subtitle: '用于强买、Lv.4 进化与天赋',
     iconId: 'badge_crystal',
     accentClass: 'text-crystal',
@@ -41,7 +42,8 @@ const MARKET_ROWS: readonly {
 
 /**
  * S08 浮空黑市抽屉：
- * - 双行情仪表卡（直显相对基准价涨跌幅、实时买卖价、本轮限售进度条）
+ * - 双行情报价卡（相对基准价涨跌幅、常态价格区间条、买卖报价、本轮限售进度）
+ * - 底部只读天象与市况说明条（不提供操盘书快捷按钮）
  */
 export function MarketDrawer() {
   const config = useGameStore((state) => state.config);
@@ -56,12 +58,12 @@ export function MarketDrawer() {
   const canTrade = canPerformSideAction(gameState, localPlayerId);
   const surgeTurns = gameState.marketSurgeTurnsRemaining;
   const surgePercent = Math.round(config.balance.market.manipulatorSurgeRatio * 100);
+  const weatherMultipliers = WEATHER_MULTIPLIERS[gameState.weather];
 
   return (
     <DrawerShell
       ariaLabel="浮空黑市"
       title="浮空黑市"
-      compact
       badges={
         <>
           <span className="inline-flex items-center gap-1 text-caption font-medium text-crystal">
@@ -86,6 +88,28 @@ export function MarketDrawer() {
           )}
         </>
       }
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
+          <div className="flex items-center gap-2 text-ink-secondary">
+            <AtlasIcon id={getWeatherIconId(gameState.weather)} size={15} className="shrink-0" />
+            <span className="font-numeric text-ink-primary">
+              {formatTemplate(APP_COPY.weatherEffect, {
+                name: WEATHER_NAMES[gameState.weather],
+                ...weatherMultipliers,
+              })}
+            </span>
+          </div>
+          <span
+            className={`font-numeric text-[12px] font-medium ${
+              surgeTurns > 0 ? 'text-warning' : 'text-ink-muted'
+            }`}
+          >
+            {surgeTurns > 0
+              ? `操盘暴涨生效中 · 市价 +${surgePercent}%（剩 ${surgeTurns} 回合）`
+              : '市况平稳 · 无操盘暴涨'}
+          </span>
+        </div>
+      }
       onClose={closeDrawer}
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -95,6 +119,26 @@ export function MarketDrawer() {
             resource === 'timber'
               ? config.balance.market.timberInitial
               : config.balance.market.crystalInitial;
+          const minPrice =
+            resource === 'timber'
+              ? config.balance.market.timberMin
+              : config.balance.market.crystalMin;
+          const maxPrice =
+            resource === 'timber'
+              ? config.balance.market.timberMax
+              : config.balance.market.crystalMax;
+          const rangeSpan = Math.max(1, maxPrice - minPrice);
+          const rawRatio = (quote.sellPrice - minPrice) / rangeSpan;
+          const rangePct = Math.max(0, Math.min(100, Math.round(rawRatio * 100)));
+          const rangeTag =
+            quote.sellPrice > maxPrice
+              ? { text: '暴涨', cls: 'bg-warning-soft text-warning' }
+              : rawRatio <= 0.3
+                ? { text: '低位', cls: 'bg-crystal-soft text-crystal' }
+                : rawRatio >= 0.72
+                  ? { text: '高位', cls: 'bg-warning-soft text-warning' }
+                  : { text: '中位', cls: 'bg-surface-parchment text-ink-secondary' };
+
           const deltaPct = Math.round(((quote.sellPrice - initialPrice) / initialPrice) * 100);
           const sold = gameState.marketSoldThisRoundByPlayer[localPlayerId]?.[resource] ?? 0;
           const limit = getMarketSellLimit(resource, config);
@@ -117,11 +161,11 @@ export function MarketDrawer() {
               {/* 顶部：资源头 + 涨跌幅 + 库存 */}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-parchment">
-                    <AtlasIcon id={iconId} size={24} />
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-parchment">
+                    <AtlasIcon id={iconId} size={22} />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <h3 className={`text-title ${accentClass}`}>{label}</h3>
                       <span
                         className={`font-numeric-badge rounded-md px-1.5 py-0.5 text-[11px] ${
@@ -144,16 +188,46 @@ export function MarketDrawer() {
                 </div>
               </div>
 
+              {/* macOS 股市风格常态价格区间条 */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-ink-muted">常态区间</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${rangeTag.cls}`}>
+                      {rangeTag.text}
+                    </span>
+                    <span className="font-numeric text-ink-secondary">
+                      {minPrice}–{maxPrice}
+                    </span>
+                  </div>
+                </div>
+                <div className="relative h-2 w-full rounded-full bg-surface-parchment-deep/75">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      quote.sellPrice > maxPrice ? 'bg-warning' : 'bg-primary/65'
+                    }`}
+                    style={{ width: `${rangePct}%` }}
+                  />
+                  <span
+                    aria-hidden="true"
+                    style={{ left: `clamp(0px, calc(${rangePct}% - 5px), calc(100% - 10px))` }}
+                    className={`absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border border-surface-cloud shadow-(--shadow-tile) ${
+                      quote.sellPrice > maxPrice ? 'bg-warning' : 'bg-primary-deep'
+                    }`}
+                  />
+                </div>
+              </div>
+
               {/* 中部：双栏报价 + 本轮限售进度条 */}
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="flex items-center justify-between rounded-lg bg-surface-parchment/75 px-3 py-2">
+                  <div className="flex items-center justify-between rounded-lg bg-surface-parchment/75 px-3 py-1.5">
                     <span className="text-caption text-ink-secondary">买入</span>
                     <span className="font-numeric-hud text-base text-ink-primary">
                       {quote.buyPrice}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between rounded-lg bg-warning-soft/45 px-3 py-2">
+                  <div className="flex items-center justify-between rounded-lg bg-warning-soft/45 px-3 py-1.5">
                     <span className="text-caption text-ink-secondary">卖出</span>
                     <span className="font-numeric-hud text-base text-primary-deep">
                       {quote.sellPrice}
@@ -194,10 +268,10 @@ export function MarketDrawer() {
                       quantity: 1,
                     })
                   }
-                  className="atlas-focus-ring font-numeric-badge min-h-[42px] cursor-pointer rounded-xl border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary transition-colors enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted"
+                  className="atlas-focus-ring font-numeric-badge min-h-[40px] cursor-pointer rounded-xl border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary transition-colors enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted disabled:opacity-45"
                 >
                   {buyDisabled && human.cash < quote.buyPrice && canTrade
-                    ? `差 ${quote.buyPrice - human.cash} 金`
+                    ? `差 ${quote.buyPrice - human.cash} 金币`
                     : `买入 1 · ${quote.buyPrice}`}
                 </button>
                 <button
@@ -212,7 +286,7 @@ export function MarketDrawer() {
                       quantity: 1,
                     })
                   }
-                  className="atlas-focus-ring font-numeric-badge min-h-[42px] cursor-pointer rounded-xl border border-border-bronze bg-surface-parchment px-3 text-caption font-semibold text-ink-primary transition-colors enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted"
+                  className="atlas-focus-ring font-numeric-badge min-h-[40px] cursor-pointer rounded-xl border border-border-bronze bg-surface-parchment px-3 text-caption font-semibold text-ink-primary transition-colors enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted disabled:opacity-45"
                 >
                   {sellDisabled && canTrade
                     ? remaining <= 0

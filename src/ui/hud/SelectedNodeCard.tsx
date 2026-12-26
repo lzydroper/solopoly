@@ -13,6 +13,7 @@ import { useGameStore } from '../../state/gameStore.ts';
 import type { NodeId } from '../../types/ids.ts';
 import { AtlasButton } from '../primitives/AtlasButton.tsx';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
+import { CloseButton } from '../primitives/CloseButton.tsx';
 import { PlayerCrestIcon } from './PlayerCrestIcon.tsx';
 
 export interface SelectedNodeDebtActions {
@@ -96,18 +97,25 @@ export function SelectedNodeCard({
     : null;
 
   const description = isFoggedSecret
-    ? '云雾深锁的未勘探秘境。首次踏入此格将自动揭开隐藏地貌，并立即触发丰厚的首登秘境奇遇！'
+    ? '未勘探秘境，首次踏入将揭开隐藏地貌并触发首登奖励。'
     : TERRAIN_DESCRIPTIONS[rt.terrain];
+
+  const hasStatusStrip =
+    !isFoggedSecret &&
+    ((!buyable && rt.terrain === 'checkpoint' && human !== undefined) ||
+      (!buyable && terrainDef.cooldownTurns > 0) ||
+      Boolean(rt.barricadeOwnerId) ||
+      rt.rpsRobotPool !== null);
 
   return (
     <aside
       role="region"
       aria-label="地块详情"
-      className={`safe-pad-bottom pointer-events-none fixed inset-x-0 z-30 flex justify-center px-3 ${
+      className={`atlas-transition-bottom safe-pad-bottom pointer-events-none fixed inset-x-0 z-[32] flex justify-center pl-3 pr-[calc(var(--safe-right,0px)+4.25rem)] md:px-3 ${
         elevated ? 'bottom-[124px]' : 'bottom-[74px]'
       }`}
     >
-      <div className="pointer-events-auto w-full max-w-lg rounded-2xl border border-border-bronze/90 bg-surface-parchment/95 px-4 py-3.5 backdrop-blur-md shadow-(--shadow-modal)">
+      <div className="atlas-glass-surface atlas-animate-sheet pointer-events-auto w-full max-w-lg rounded-2xl border px-3.5 py-3">
         {/* 顶行：图标 + 地名 + 所属岛徽标 + 关闭钮 */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -122,157 +130,148 @@ export function SelectedNodeCard({
                 <span className="rounded-md border border-border-hairline bg-surface-cloud px-1.5 py-0.5 text-[11px] text-ink-secondary">
                   {islandDef.name}
                 </span>
-                {!isFoggedSecret && (
-                  <span className="rounded-md bg-surface-parchment-alt px-1.5 py-0.5 text-[11px] font-medium text-ink-primary">
-                    {terrainDef.name}
-                  </span>
-                )}
                 {!isFoggedSecret && meta.isChokepoint && (
                   <span className="rounded-md border border-warning/60 bg-warning-soft px-1.5 py-0.5 text-[11px] font-semibold text-warning">
-                    咽喉要道
+                    咽喉
                   </span>
                 )}
               </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            aria-label="关闭地块详情"
+          <CloseButton
+            ariaLabel="关闭地块详情"
             onClick={() => (onCloseOverride ? onCloseOverride() : selectNode(null))}
-            className="atlas-focus-ring flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border-hairline bg-surface-cloud text-label text-ink-secondary hover:bg-surface-parchment-alt hover:text-ink-primary"
-          >
-            ×
-          </button>
+          />
         </div>
 
-        {/* 中段：机制介绍说明 */}
-        <p className="mt-2 text-body leading-relaxed text-ink-secondary">{description}</p>
+        {/* 中段：机制一句话说明 */}
+        <p className="mt-1.5 text-caption leading-relaxed text-ink-secondary">{description}</p>
 
-        {/* 底行：动态状态与数值胶囊 */}
+        {/* 底行：清爽核心数值栏 + 仅存在时显示的特殊状态条 */}
         {!isFoggedSecret && (
-          <div className="font-numeric-badge mt-2.5 flex flex-wrap items-center gap-1.5 text-caption">
-            {/* 归属胶囊 */}
-            {buyable ? (
-              owner ? (
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-border-bronze/75 bg-surface-cloud px-2.5 py-1 text-ink-primary">
-                  <PlayerCrestIcon
-                    playerId={owner.id}
-                    playerOrder={gameState.playerOrder}
-                    size={14}
-                  />
-                  <span>
-                    归属：{owner.name} · Lv.{rt.level}
-                    {rt.evolution === 'fortress'
-                      ? ' 要塞'
-                      : rt.evolution === 'wonder'
-                        ? ' 奇观'
-                        : ''}
+          <div className="font-numeric mt-2 space-y-1.5 text-caption">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border-hairline/70 bg-surface-cloud/80 px-3 py-1.5">
+              {/* 归属 */}
+              {buyable ? (
+                owner ? (
+                  <span className="inline-flex items-center gap-1.5 font-medium text-ink-primary">
+                    <PlayerCrestIcon
+                      playerId={owner.id}
+                      playerOrder={gameState.playerOrder}
+                      size={14}
+                    />
+                    <span>
+                      {owner.name} · Lv.{rt.level}
+                      {rt.evolution === 'fortress'
+                        ? ' 要塞'
+                        : rt.evolution === 'wonder'
+                          ? ' 奇观'
+                          : ''}
+                    </span>
+                    {rt.mortgaged && <span className="text-danger">已抵押</span>}
                   </span>
-                  {rt.mortgaged && <span className="text-danger">（已抵押）</span>}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-lg border border-border-hairline bg-surface-cloud px-2.5 py-1 text-ink-secondary">
-                  归属：无主可购
-                </span>
-              )
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-lg border border-border-hairline bg-surface-cloud px-2.5 py-1 text-ink-secondary">
-                归属：公共设施
-              </span>
-            )}
-
-            {/* 区域检查点盖章状态 */}
-            {!buyable && rt.terrain === 'checkpoint' && human && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold ${
-                  human.stamps.includes(meta.islandId)
-                    ? 'border-success/55 bg-success-soft text-success'
-                    : 'border-danger/45 bg-danger-soft text-danger'
-                }`}
-              >
-                {human.stamps.includes(meta.islandId) ? (
-                  <>
-                    <AtlasIcon id="badge_checked" size={13} />
-                    <span>本轮已盖章</span>
-                  </>
                 ) : (
-                  <span>未盖章 · 经过即可采集</span>
+                  <span className="text-ink-secondary">无主可购</span>
+                )
+              ) : (
+                <span className="text-ink-secondary">公共设施</span>
+              )}
+
+              {/* 无主购地价 */}
+              {buyPrice !== null && (
+                <span className="font-semibold text-primary-deep">
+                  地价 {buyPrice} 金币
+                </span>
+              )}
+
+              {/* 有主过路费 */}
+              {tollInfo && tollInfo.total > 0 && (
+                <span
+                  className={`font-semibold ${
+                    danger?.isDanger ? 'text-danger' : 'text-ink-primary'
+                  }`}
+                >
+                  过路费 {tollInfo.total.toLocaleString('en-US')} 金币
+                  {synergyCount > 0 ? ` · ${synergyCount}连携` : ''}
+                </span>
+              )}
+
+              {/* 敌方非 Lv.4 强买参考价 */}
+              {buyoutCost && (
+                <span className="font-medium text-crystal">
+                  强买 {buyoutCost.gold} 金币
+                  {buyoutCost.crystal > 0 ? ` + ${buyoutCost.crystal} 秘晶` : ''}
+                </span>
+              )}
+
+              {/* 可购地回港产出 */}
+              {yieldInfo && (yieldInfo.gold > 0 || yieldInfo.timber > 0 || yieldInfo.crystal > 0) && (
+                <span className="text-ink-secondary">
+                  产出{' '}
+                  {[
+                    yieldInfo.gold > 0 ? `${yieldInfo.gold} 金币` : '',
+                    yieldInfo.timber > 0 ? `${yieldInfo.timber} 建材` : '',
+                    yieldInfo.crystal > 0 ? `${yieldInfo.crystal} 秘晶` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' / ')}
+                </span>
+              )}
+            </div>
+
+            {hasStatusStrip && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {/* 检查点盖章状态 */}
+                {!buyable && rt.terrain === 'checkpoint' && human && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-semibold ${
+                      human.stamps.includes(meta.islandId)
+                        ? 'border-success/55 bg-success-soft text-success'
+                        : 'border-danger/45 bg-danger-soft text-danger'
+                    }`}
+                  >
+                    {human.stamps.includes(meta.islandId) ? (
+                      <>
+                        <AtlasIcon id="badge_checked" size={13} />
+                        <span>已盖章</span>
+                      </>
+                    ) : (
+                      <span>未盖章 · 经过即可采集</span>
+                    )}
+                  </span>
                 )}
-              </span>
-            )}
 
-            {/* 设施冷却状态 */}
-            {!buyable && terrainDef.cooldownTurns > 0 && (
-              <span
-                className={`rounded-lg border px-2.5 py-1 ${
-                  rt.cooldownRemaining > 0
-                    ? 'border-warning/60 bg-warning-soft text-warning'
-                    : 'border-success/45 bg-success-soft text-success'
-                }`}
-              >
-                {rt.cooldownRemaining > 0 ? `冷却中：剩 ${rt.cooldownRemaining} 回合` : '当前可用'}
-              </span>
-            )}
+                {/* 设施冷却状态 */}
+                {!buyable && terrainDef.cooldownTurns > 0 && (
+                  <span
+                    className={`rounded-lg border px-2 py-0.5 ${
+                      rt.cooldownRemaining > 0
+                        ? 'border-warning/60 bg-warning-soft text-warning'
+                        : 'border-success/45 bg-success-soft text-success'
+                    }`}
+                  >
+                    {rt.cooldownRemaining > 0 ? `冷却中：剩 ${rt.cooldownRemaining} 回合` : '当前可用'}
+                  </span>
+                )}
 
-            {/* 无主购地价 */}
-            {buyPrice !== null && (
-              <span className="rounded-lg border border-primary/55 bg-surface-cloud px-2.5 py-1 text-primary-deep">
-                购地价 {buyPrice} 金
-              </span>
-            )}
-
-            {/* 有主过路费 */}
-            {tollInfo && tollInfo.total > 0 && (
-              <span
-                className={`rounded-lg border px-2.5 py-1 ${
-                  danger?.isDanger
-                    ? 'border-danger bg-danger-soft text-danger'
-                    : 'border-border-bronze/70 bg-surface-cloud text-ink-primary'
-                }`}
-              >
-                过路费 {tollInfo.total.toLocaleString('en-US')} 金
-                {synergyCount > 0 ? ` · ${synergyCount} 连携` : ''}
-              </span>
-            )}
-
-            {/* 敌方非 Lv.4 强买参考价 */}
-            {buyoutCost && (
-              <span className="rounded-lg border border-crystal/45 bg-crystal-soft/60 px-2.5 py-1 text-crystal">
-                强买 {buyoutCost.gold} 金
-                {buyoutCost.crystal > 0 ? ` + ${buyoutCost.crystal} 晶` : ''}
-              </span>
-            )}
-
-            {/* 可购地回港产出 */}
-            {yieldInfo && (yieldInfo.gold > 0 || yieldInfo.timber > 0 || yieldInfo.crystal > 0) && (
-              <span className="rounded-lg border border-border-hairline bg-surface-cloud px-2.5 py-1 text-ink-secondary">
-                回港产出：
-                {[
-                  yieldInfo.gold > 0 ? `${yieldInfo.gold}金` : '',
-                  yieldInfo.timber > 0 ? `${yieldInfo.timber}木` : '',
-                  yieldInfo.crystal > 0 ? `${yieldInfo.crystal}晶` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' / ')}
-              </span>
-            )}
-
-            {/* 路障与猜拳机器人动态部署 */}
-            {rt.barricadeOwnerId && (
-              <span className="rounded-lg border border-warning/60 bg-warning-soft px-2.5 py-1 text-warning">
-                已布防路障（{gameState.players[rt.barricadeOwnerId]?.name ?? rt.barricadeOwnerId}）
-              </span>
-            )}
-            {rt.rpsRobotPool !== null && (
-              <span className="rounded-lg border border-warning bg-warning-soft px-2.5 py-1 text-warning">
-                猜拳机器人 · 奖池 {rt.rpsRobotPool} 金
-              </span>
+                {/* 路障与猜拳机器人动态部署 */}
+                {rt.barricadeOwnerId && (
+                  <span className="rounded-lg border border-warning/60 bg-warning-soft px-2 py-0.5 text-warning">
+                    已布防路障（{gameState.players[rt.barricadeOwnerId]?.name ?? rt.barricadeOwnerId}）
+                  </span>
+                )}
+                {rt.rpsRobotPool !== null && (
+                  <span className="rounded-lg border border-warning bg-warning-soft px-2 py-0.5 text-warning">
+                    猜拳机器人 · 奖池 {rt.rpsRobotPool} 金币
+                  </span>
+                )}
+              </div>
             )}
           </div>
         )}
 
-        {/* 地图处置模式复用（负债赎身 & 领地出售）：在完整介绍下方直接提供即时抵押 / 赎回 / 长按永久抛售按钮 */}
+        {/* 地图处置模式复用（清偿债务 & 地图处置）：在完整介绍下方直接提供即时抵押 / 赎回 / 长按永久抛售按钮 */}
         {debtActions && (
           <div className="mt-3 flex items-center gap-2 border-t border-border-hairline/80 pt-3">
             {debtActions.canMortgage && (
@@ -304,7 +303,7 @@ export function SelectedNodeCard({
                 onClick={debtActions.onSell}
                 className="min-h-[44px] flex-1 rounded-xl px-3 text-label"
               >
-                <span>{debtActions.isMortgaged ? '长按抛售补差' : '长按永久抛售'}</span>
+                <span>{debtActions.isMortgaged ? '抛售补差' : '永久抛售'}</span>
                 <span className="font-numeric-badge">+{debtActions.sellValue}</span>
               </AtlasButton>
             )}

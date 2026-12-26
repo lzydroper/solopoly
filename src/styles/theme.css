@@ -50,22 +50,23 @@
   --color-scrim-ink: #2A1E15;
   --color-fog-cloud: #F7F1E3;
 
-  /* 8 级本地零 CDN 字体族 */
-  --font-display: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
-  --font-heading: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
-  --font-title: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
-  --font-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
-  --font-label: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
-  --font-caption: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
-  --font-numeric-hud: "SF Mono", "Cascadia Mono", "Consolas", "PingFang SC", ui-monospace, monospace;
-  --font-numeric-badge: "SF Mono", "Cascadia Mono", "Consolas", "PingFang SC", ui-monospace, monospace;
+  /* 现代 macOS 统一系统无衬线字体栈（零外部 CDN） */
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-heading: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-title: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-label: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-caption: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-numeric-hud: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "PingFang SC", monospace;
+  --font-numeric-badge: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "PingFang SC", monospace;
 
-  /* 6 级圆角梯度（--radius 对应 Tailwind v4 默认 rounded / DESIGN.md rounded.DEFAULT） */
-  --radius-sm: 4px;
+  /* 严格递增的同心圆角阶梯（6 / 8 / 10 / 14 / 18 / 24px） */
+  --radius-sm: 6px;
   --radius: 8px;
   --radius-md: 10px;
   --radius-lg: 14px;
-  --radius-xl: 20px;
+  --radius-xl: 18px;
+  --radius-2xl: 24px;
   --radius-full: 9999px;
 
   /* 4px / 8px 空间网格与安全边距 / 触控最小热区 */
@@ -82,11 +83,12 @@
   --spacing-safe-margin-mobile: 12px;
   --spacing-touch-min: 44px;
 
-  /* 剪纸叠层暖褐墨影 */
-  --shadow-tile: 0 2px 6px rgba(58, 43, 31, 0.16);
-  --shadow-hud: 0 4px 14px rgba(58, 43, 31, 0.16);
-  --shadow-drawer: 0 10px 24px rgba(58, 43, 31, 0.22);
-  --shadow-modal: 0 18px 40px rgba(42, 30, 21, 0.34);
+  /* 双层软阴影体系（贴边微影 + 环境柔影） */
+  --shadow-tile: 0 1px 2px rgba(58, 43, 31, 0.08), 0 3px 8px rgba(58, 43, 31, 0.08);
+  --shadow-tooltip: 0 1px 2px rgba(58, 43, 31, 0.10), 0 4px 12px rgba(58, 43, 31, 0.12);
+  --shadow-hud: 0 1px 3px rgba(58, 43, 31, 0.10), 0 8px 22px rgba(58, 43, 31, 0.14);
+  --shadow-drawer: 0 2px 6px rgba(58, 43, 31, 0.10), 0 14px 32px rgba(58, 43, 31, 0.18);
+  --shadow-modal: 0 4px 10px rgba(42, 30, 21, 0.14), 0 22px 48px rgba(42, 30, 21, 0.26);
 }
 
 @layer base {
@@ -95,10 +97,17 @@
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
+    /* 古卷云海通透毛玻璃表面（Vibrancy） */
+    --glass-surface-bg: rgba(244, 234, 213, 0.84);
+    --glass-panel-bg: rgba(250, 244, 231, 0.88);
+    --glass-border: rgba(158, 116, 56, 0.28);
+    --glass-highlight: rgba(255, 255, 255, 0.58);
+    --segment-track-bg: rgba(58, 43, 31, 0.07);
+    --segment-track-border: rgba(158, 116, 56, 0.18);
     color-scheme: light;
   }
 
-  /* 方案 C 暗色星海星象仪主题（全量语义令牌联动，零组件硬编码） */
+  /* 暗色星海星象主题（全量语义令牌 + 通透毛玻璃联动） */
   :root[data-theme="astral"] {
     color-scheme: dark;
     --color-surface-sky: #070C1B;
@@ -130,10 +139,19 @@
 
     --color-scrim-ink: #040712;
     --color-fog-cloud: #1B2340;
-    --shadow-tile: 0 4px 12px rgba(2, 6, 18, 0.45);
-    --shadow-hud: 0 8px 24px rgba(2, 6, 18, 0.52);
-    --shadow-drawer: 0 14px 36px rgba(2, 6, 18, 0.65);
-    --shadow-modal: 0 22px 54px rgba(2, 6, 18, 0.78);
+
+    --glass-surface-bg: rgba(16, 23, 43, 0.82);
+    --glass-panel-bg: rgba(19, 27, 49, 0.88);
+    --glass-border: rgba(255, 255, 255, 0.12);
+    --glass-highlight: rgba(255, 255, 255, 0.08);
+    --segment-track-bg: rgba(4, 7, 18, 0.42);
+    --segment-track-border: rgba(255, 255, 255, 0.10);
+
+    --shadow-tile: 0 1px 2px rgba(2, 6, 18, 0.35), 0 4px 10px rgba(2, 6, 18, 0.32);
+    --shadow-tooltip: 0 1px 3px rgba(2, 6, 18, 0.40), 0 6px 16px rgba(2, 6, 18, 0.38);
+    --shadow-hud: 0 2px 6px rgba(2, 6, 18, 0.42), 0 10px 28px rgba(2, 6, 18, 0.46);
+    --shadow-drawer: 0 4px 10px rgba(2, 6, 18, 0.46), 0 18px 42px rgba(2, 6, 18, 0.56);
+    --shadow-modal: 0 6px 14px rgba(2, 6, 18, 0.52), 0 26px 60px rgba(2, 6, 18, 0.68);
   }
 
   html,
@@ -149,33 +167,94 @@
     background-color: var(--color-surface-sky);
     color: var(--color-ink-primary);
     font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 }
 
-@layer utilities {
-  /* 8 级排版组合工具类 */
+@keyframes atlas-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes atlas-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes atlas-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes atlas-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 苹果式通透毛玻璃表面：-webkit-backdrop-filter 严格置于标准 backdrop-filter 之前，防打包剥离标准属性 */
+@utility atlas-glass-surface {
+  background-color: var(--glass-surface-bg);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-hud);
+}
+
+@utility atlas-glass-panel {
+  background-color: var(--glass-panel-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-modal);
+}
+
+/* 语义排版预设与安全区类放在 @layer components 中，确保所有 Tailwind 原子工具类（font-semibold / text-2xl / pb-2 等）可正常覆盖 */
+@layer components {
   .text-display {
     font-family: var(--font-display);
-    font-size: 32px;
+    font-size: 30px;
     font-weight: 700;
     line-height: 1.2;
-    letter-spacing: 0.04em;
+    letter-spacing: -0.015em;
   }
 
   .text-heading {
     font-family: var(--font-heading);
-    font-size: 20px;
+    font-size: 19px;
     font-weight: 700;
     line-height: 1.3;
-    letter-spacing: 0.02em;
+    letter-spacing: -0.01em;
   }
 
   .text-title {
     font-family: var(--font-title);
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 600;
     line-height: 1.35;
-    letter-spacing: 0.01em;
+    letter-spacing: -0.005em;
   }
 
   .text-body {
@@ -190,8 +269,8 @@
     font-family: var(--font-label);
     font-size: 13px;
     font-weight: 600;
-    line-height: 1.3;
-    letter-spacing: 0.03em;
+    line-height: 1.35;
+    letter-spacing: 0em;
   }
 
   .text-caption {
@@ -199,7 +278,13 @@
     font-size: 12px;
     font-weight: 400;
     line-height: 1.4;
-    letter-spacing: 0.01em;
+    letter-spacing: 0em;
+  }
+
+  /* 独立等宽数字工具类：与字号解耦 */
+  .font-numeric {
+    font-family: var(--font-numeric-hud);
+    font-variant-numeric: tabular-nums;
   }
 
   .font-numeric-hud {
@@ -207,17 +292,38 @@
     font-size: 18px;
     font-weight: 700;
     line-height: 1.1;
-    letter-spacing: 0em;
+    letter-spacing: -0.01em;
     font-variant-numeric: tabular-nums;
   }
 
   .font-numeric-badge {
     font-family: var(--font-numeric-badge);
     font-size: 12px;
-    font-weight: 700;
-    line-height: 1;
+    font-weight: 600;
+    line-height: 1.1;
     letter-spacing: 0em;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* 克制微动效（180ms Apple 缓动，严格尊重减少动态） */
+  .atlas-animate-modal {
+    animation: atlas-modal-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .atlas-animate-sheet {
+    animation: atlas-sheet-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .atlas-animate-popover {
+    animation: atlas-popover-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .atlas-animate-backdrop {
+    animation: atlas-backdrop-in 160ms ease-out both;
+  }
+
+  .atlas-transition-bottom {
+    transition: bottom 200ms ease-out;
   }
 
   /* 地图画布防误触约束 */
@@ -228,16 +334,16 @@
     -webkit-user-select: none;
   }
 
-  /* 键盘聚焦环（DESIGN.md 规范） */
+  /* 键盘聚焦环 */
   .atlas-focus-ring:focus-visible {
     outline: 2px solid var(--color-primary-deep);
     outline-offset: 2px;
   }
 
-  /* 羊皮纸细轨自定义滚动条（防原生 17px 灰条挤占布局） */
+  /* 细轨自定义滚动条（防原生 17px 灰条挤占布局） */
   .atlas-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: rgba(158, 116, 56, 0.55) transparent;
+    scrollbar-color: rgba(158, 116, 56, 0.45) transparent;
     scrollbar-gutter: stable;
   }
 
@@ -251,7 +357,7 @@
   }
 
   .atlas-scrollbar::-webkit-scrollbar-thumb {
-    background-color: rgba(158, 116, 56, 0.45);
+    background-color: rgba(158, 116, 56, 0.42);
     border-radius: 9999px;
   }
 
@@ -259,7 +365,7 @@
     background-color: rgba(140, 88, 16, 0.72);
   }
 
-  /* 安全区辅助内边距（覆盖竖屏与横屏刘海/灵动岛） */
+  /* 安全区辅助内边距（放在 components 层，不反压显式 padding 工具类） */
   .safe-pad-top {
     padding-top: calc(var(--safe-top) + var(--spacing-safe-margin-mobile));
   }
@@ -276,22 +382,7 @@
     padding-right: calc(var(--safe-right) + var(--spacing-safe-margin-mobile));
   }
 
-  /* 三态抽屉高度纪律：竖屏 ≤ 52vh，桌面 ≤ 38vh（max 420px），横屏 ≤ 72vh */
-  .atlas-drawer-height {
-    height: min(52vh, 460px);
-  }
-
-  @media (min-width: 1024px) and (min-height: 521px) {
-    .atlas-drawer-height {
-      height: min(38vh, 420px);
-    }
-  }
-
   @media (max-height: 520px) and (orientation: landscape) {
-    .atlas-drawer-height {
-      height: min(72vh, 360px);
-    }
-
     .hud-top-landscape-compact {
       padding-top: 0.25rem;
       padding-bottom: 0.25rem;
@@ -309,8 +400,28 @@
   }
 }
 
-/* 暗色星海主题下：亮底色按钮/徽章位于 @layer 之外，确保优先级高于 @layer utilities 的 text-ink-*，守住 WCAG AA+ 对比度（排除 disabled 态） */
-:root[data-theme="astral"] :is(.bg-primary, .bg-primary-deep, .bg-warning, .bg-success):not(:disabled) {
+/* 开启系统「减少动态」或应用内「减少动态」时全部微动效与脉冲动画归零 */
+:root[data-reduced-motion="true"] :is(.atlas-animate-modal, .atlas-animate-sheet, .atlas-animate-popover, .atlas-animate-backdrop, .animate-pulse, .motion-safe\:animate-pulse) {
+  animation: none !important;
+}
+
+:root[data-reduced-motion="true"] .atlas-transition-bottom {
+  transition-duration: 0ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="false"]) :is(.atlas-animate-modal, .atlas-animate-sheet, .atlas-animate-popover, .atlas-animate-backdrop, .animate-pulse, .motion-safe\:animate-pulse) {
+    animation: none !important;
+  }
+
+  :root:not([data-reduced-motion="false"]) .atlas-transition-bottom {
+    transition-duration: 0ms !important;
+  }
+}
+
+/* 暗色星海主题下：亮底色按钮/徽章与只读选中分段项守住 WCAG AA+ 对比度 */
+:root[data-theme="astral"] :is(.bg-primary, .bg-primary-deep, .bg-warning, .bg-success):not(:disabled),
+:root[data-theme="astral"] [data-segmented-selected="true"] {
   color: #1C1308;
 }
 

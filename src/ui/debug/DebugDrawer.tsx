@@ -22,6 +22,7 @@ import {
   type WeatherId,
 } from '../../types/ids.ts';
 import { logger, type LogEntry } from '../../utils/logger.ts';
+import { CloseButton } from '../primitives/CloseButton.tsx';
 import {
   applyDevGrantItem,
   applyDevGrantRelic,
@@ -204,13 +205,7 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
             Ctrl+Shift+D 切换 · 仅开发环境可见
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="atlas-focus-ring flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-border-bronze/70 bg-surface-elevated px-2.5 text-caption font-semibold text-ink-primary hover:bg-black/5"
-        >
-          关闭
-        </button>
+        <CloseButton ariaLabel="关闭调试抽屉" onClick={onClose} />
       </header>
 
       {statusMessage && (
@@ -221,7 +216,7 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
 
       <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3 text-[12px]">
         {/* 1. 性能与渲染遥测 */}
-        <section className="rounded-xl border border-border-bronze/50 bg-surface-elevated/80 p-2.5">
+        <section className="rounded-xl border border-border-bronze/50 bg-surface-cloud/85 p-2.5">
           <div className="mb-1.5 font-semibold text-primary-deep">渲染与引擎遥测</div>
           <div className="grid grid-cols-2 gap-1.5 tabular-nums">
             <div className="rounded-lg bg-black/5 px-2 py-1">
@@ -249,7 +244,7 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
         </section>
 
         {/* 2. 种子与指定下次骰点 */}
-        <section className="rounded-xl border border-border-bronze/50 bg-surface-elevated/80 p-2.5">
+        <section className="rounded-xl border border-border-bronze/50 bg-surface-cloud/85 p-2.5">
           <div className="mb-1.5 font-semibold text-primary-deep">
             随机种子与指定下次骰点
           </div>
@@ -317,7 +312,7 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
         </section>
 
         {/* 3. 目标玩家与一键发资源/道具/遗物 */}
-        <section className="rounded-xl border border-border-bronze/50 bg-surface-elevated/80 p-2.5">
+        <section className="rounded-xl border border-border-bronze/50 bg-surface-cloud/85 p-2.5">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="font-semibold text-primary-deep">资源 / 道具 / 遗物发放</span>
             <select
@@ -335,7 +330,7 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
           </div>
           {targetPlayer && (
             <div className="mb-2 text-[11px] text-ink-secondary tabular-nums">
-              现金 {targetPlayer.cash} · 建材 {targetPlayer.timber} · 秘晶 {targetPlayer.crystal} ·
+              金币 {targetPlayer.cash} · 建材 {targetPlayer.timber} · 秘晶 {targetPlayer.crystal} ·
               位置 {targetPlayer.position}
             </div>
           )}
@@ -432,7 +427,7 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
         </section>
 
         {/* 4. 天象 / 瞬移 / 奇遇 / 进化 / 债务速测 */}
-        <section className="rounded-xl border border-border-bronze/50 bg-surface-elevated/80 p-2.5">
+        <section className="rounded-xl border border-border-bronze/50 bg-surface-cloud/85 p-2.5">
           <div className="mb-1.5 font-semibold text-primary-deep">
             天象 / 瞬移 / 场景直触
           </div>
@@ -553,7 +548,7 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
             <button
               type="button"
               onClick={() => {
-                const resolved = resolveInteractiveTarget('债务赎身');
+                const resolved = resolveInteractiveTarget('清偿债务');
                 if (!resolved) return;
                 ensureInGame();
                 const parsedDue = Number(debtAmountInput);
@@ -564,19 +559,19 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
                 applyDevGameState?.(applyDevTriggerDebt(gameState, resolved.playerId, normalizedDue));
                 notify(
                   resolved.reroutedToHuman
-                    ? `弹窗仅面向人类显示，已为人类直触债务赎身（欠款 ${normalizedDue}）`
-                    : `已直触债务赎身（欠款 ${normalizedDue}）`,
+                    ? `弹窗仅面向人类显示，已为人类直触清偿债务（欠款 ${normalizedDue}）`
+                    : `已直触清偿债务（欠款 ${normalizedDue}）`,
                 );
               }}
               className="cursor-pointer rounded-lg border border-danger/60 bg-danger-soft px-2.5 py-1 font-semibold text-danger hover:bg-danger/20"
             >
-              直触债务赎身
+              直触清偿债务
             </button>
           </div>
         </section>
 
         {/* 5. JSON 快照导入导出 */}
-        <section className="rounded-xl border border-border-bronze/50 bg-surface-elevated/80 p-2.5">
+        <section className="rounded-xl border border-border-bronze/50 bg-surface-cloud/85 p-2.5">
           <div className="mb-1.5 font-semibold text-primary-deep">JSON 快照导入 / 导出</div>
           <div className="mb-1.5 flex gap-1.5">
             <button
@@ -611,7 +606,7 @@ export default function DebugDrawer({ open, onClose }: DebugDrawerProps) {
         </section>
 
         {/* 6. 最近 100 条环形诊断日志 */}
-        <section className="rounded-xl border border-border-bronze/50 bg-surface-elevated/80 p-2.5">
+        <section className="rounded-xl border border-border-bronze/50 bg-surface-cloud/85 p-2.5">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="font-semibold text-primary-deep tabular-nums">
               诊断日志（{logs.length}/100）

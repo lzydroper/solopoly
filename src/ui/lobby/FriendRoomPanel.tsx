@@ -32,6 +32,7 @@ import type { AiProfileId } from '../../types/ids.ts';
 import { PlayerCrestIcon } from '../hud/PlayerCrestIcon.tsx';
 import { AtlasButton } from '../primitives/AtlasButton.tsx';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
+import { SegmentedControl } from '../primitives/SegmentedControl.tsx';
 import {
   buildFriendRoomStartValidation,
   buildRoomInviteUrl,
@@ -69,6 +70,7 @@ export function FriendRoomPanel({
   );
   const [busyAction, setBusyAction] = useState<'create' | 'join' | 'reconnect' | null>(null);
   const [startingGame, setStartingGame] = useState(false);
+  const [roomRulesExpanded, setRoomRulesExpanded] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [roomMapSeedInput, setRoomMapSeedInput] = useState<string>(DEFAULT_PROCEDURAL_MAP_SEED);
@@ -205,7 +207,7 @@ export function FriendRoomPanel({
       if (!mountedRef.current || controller.signal.aborted) {
         return;
       }
-      setStatusError('无法连接权威房间服务，请确认服务在线后重试');
+      setStatusError('无法连接房间服务，请确认服务在线后重试');
     } finally {
       if (requestAbortRef.current === controller) {
         requestAbortRef.current = null;
@@ -234,7 +236,7 @@ export function FriendRoomPanel({
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          displayName: normalizeRoomDisplayName(displayName, '远征好友'),
+          displayName: normalizeRoomDisplayName(displayName),
         }),
       });
       const json: unknown = await response.json();
@@ -324,8 +326,8 @@ export function FriendRoomPanel({
       if (!response.ok) {
         const msg =
           typeof json === 'object' && json !== null && 'message' in json
-            ? String((json as { message?: unknown }).message ?? '原位重连失败')
-            : '原位重连失败';
+            ? String((json as { message?: unknown }).message ?? '重连房间失败')
+            : '重连房间失败';
         setStatusError(msg);
         return;
       }
@@ -340,7 +342,7 @@ export function FriendRoomPanel({
       if (!mountedRef.current || controller.signal.aborted) {
         return;
       }
-      setStatusError('重连权威房间失败，请检查网络连接后重试');
+      setStatusError('重连房间失败，请检查网络连接后重试');
     } finally {
       if (requestAbortRef.current === controller) {
         requestAbortRef.current = null;
@@ -407,9 +409,20 @@ export function FriendRoomPanel({
   const handleSelectAiFillCount = (count: number): void => {
     if (!snapshot || !isHost) return;
     const clamped = Math.max(minAiCount, Math.min(maxAiCount, count));
+    const current = snapshot.config.aiFillProfiles;
+    let nextProfiles: AiProfileId[];
+    if (clamped <= current.length) {
+      nextProfiles = current.slice(0, clamped);
+    } else {
+      const additions = AI_PROFILE_ORDER.filter((id) => !current.includes(id)).slice(
+        0,
+        clamped - current.length,
+      );
+      nextProfiles = [...current, ...additions];
+    }
     pushConfigUpdate({
       ...snapshot.config,
-      aiFillProfiles: AI_PROFILE_ORDER.slice(0, clamped),
+      aiFillProfiles: nextProfiles,
     });
   };
 
@@ -419,51 +432,60 @@ export function FriendRoomPanel({
       snapshot.config.aiFillProfiles.length,
     );
     const activeError = remoteRoom.lastRoomError ?? statusError;
+    const victoryShort =
+      snapshot.config.victoryMode === 'dual'
+        ? `胜利 ${Math.round(snapshot.config.cashGoal / 1000)}k`
+        : snapshot.config.victoryMode === 'elimination'
+          ? '淘汰胜利'
+          : '无尽模式';
+    const pressureShort = snapshot.config.pressureMode === 'standard' ? '标准' : '舒缓';
+    const bountyShort = snapshot.config.bountiesEnabled ? '悬赏开' : '悬赏关';
+    const timerSec = snapshot.config.turnDurationSec ?? DEFAULT_TURN_DURATION_SEC;
+    const timerShort = timerSec > 0 ? `${timerSec}秒` : '不限时';
+    const roomRulesSummary = `${victoryShort} · ${pressureShort} · ${bountyShort} · ${timerShort}`;
 
     return (
-      <div className="space-y-5">
-        {/* 房间号与邀请链接顶栏 */}
-        <div className="flex flex-col gap-3 rounded-xl border-2 border-primary bg-surface-cloud/90 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-caption font-semibold text-ink-secondary">私密好友房间码</span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                  remoteRoom.connectionStatus === 'open'
-                    ? 'bg-success-soft text-success'
-                    : remoteRoom.connectionStatus === 'closed' ||
-                        remoteRoom.connectionStatus === 'error'
-                      ? 'bg-danger-soft text-danger'
-                      : 'bg-warning-soft text-warning'
-                }`}
-              >
-                {remoteRoom.connectionStatus === 'open'
-                  ? '权威房间已连通'
+      <div className="space-y-3.5">
+        {/* 顶部紧凑房号栏：等宽房间码 + 复制链接 + 离开 */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-primary/65 bg-surface-cloud/90 px-3.5 py-2.5 ring-1 ring-primary/20">
+          <div className="flex items-center gap-3">
+            <span
+              title={
+                remoteRoom.connectionStatus === 'open'
+                  ? '已连接房间'
                   : remoteRoom.connectionStatus === 'closed'
                     ? '连接已断开'
                     : remoteRoom.connectionStatus === 'error'
                       ? '连接异常'
-                      : '正在同步连接'}
-              </span>
-              <span className="rounded-full border border-border-hairline bg-surface-parchment px-2 py-0.5 text-[11px] text-ink-secondary">
-                {isHost ? '你是房主' : '已入房（等待房主开局）'}
-              </span>
-            </div>
-            <div className="font-numeric-hud text-2xl tracking-[0.22em] text-primary-deep">
+                      : '正在连接'
+              }
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                remoteRoom.connectionStatus === 'open'
+                  ? 'bg-success'
+                  : remoteRoom.connectionStatus === 'closed' ||
+                      remoteRoom.connectionStatus === 'error'
+                    ? 'bg-danger'
+                    : 'bg-warning'
+              }`}
+            />
+            <span className="font-numeric-hud text-xl tracking-[0.2em] text-primary-deep">
               {remoteRoom.roomCode}
-            </div>
+            </span>
+            <span className="text-caption text-ink-secondary">
+              {isHost ? '房主' : '等待房主开局'}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <AtlasButton
               type="button"
               variant="primary"
               onClick={() => {
                 void handleCopyInviteLink();
               }}
-              className="min-h-[44px] px-4 text-caption"
+              className="min-h-[38px] px-3.5 text-caption"
             >
-              复制邀请链接
+              复制链接
             </AtlasButton>
             <AtlasButton
               type="button"
@@ -476,325 +498,97 @@ export function FriendRoomPanel({
                 disconnectRemoteRoom();
                 setSavedSession(null);
               }}
-              className="min-h-[44px] px-4 text-caption"
+              className="min-h-[38px] px-3 text-caption"
             >
-              离开房间
+              离开
             </AtlasButton>
           </div>
         </div>
 
         {copyStatus && (
-          <p role="status" className="rounded-lg bg-success-soft px-3 py-2 text-caption text-success">
+          <p role="status" className="rounded-lg bg-success-soft px-3 py-1.5 text-caption text-success">
             {copyStatus}
           </p>
         )}
         {activeError && (
-          <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-caption text-danger">
+          <p role="alert" className="rounded-lg bg-danger-soft px-3 py-1.5 text-caption text-danger">
             {activeError}
           </p>
         )}
 
-        {/* 2–6 席位实时名单 */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
+        {/* 6 席位紧凑网格（每席单行 ~46px） */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-caption text-ink-secondary">
             <span className="text-label text-ink-primary">
-              房间席位（<span className="font-numeric-badge">{snapshot.seats.length}/{MAX_ROOM_SEATS}</span>）
+              房间席位 <span className="font-numeric">{snapshot.seats.length}/{MAX_ROOM_SEATS}</span>
             </span>
-            <span className="text-caption text-ink-muted">
-              对称联机：全员同初始资源、同黑市限售、同规则引擎判定
-            </span>
+            <span>全员规则一致</span>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
             {snapshot.seats.map((seat) => {
               const isSelf = seat.playerId === remoteRoom.playerId;
               const isSeatHost = seat.seatId === snapshot.hostSeatId;
+              const statusText = seat.isAi
+                ? 'AI'
+                : seat.autopilot
+                  ? '托管'
+                  : seat.connected
+                    ? '在线'
+                    : '离线';
               return (
                 <div
                   key={seat.seatId}
-                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+                  className={`flex h-[46px] items-center justify-between gap-1.5 rounded-xl border px-2.5 ${
                     isSelf
-                      ? 'border-primary bg-primary/12'
+                      ? 'border-primary/75 bg-primary/12'
                       : 'border-border-hairline bg-surface-cloud'
                   }`}
                 >
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <PlayerCrestIcon
                       playerId={seat.playerId}
                       playerOrder={seatPlayerOrder}
-                      size={20}
+                      size={18}
                     />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-label text-ink-primary">
-                          {seat.displayName}
-                        </span>
-                        {isSeatHost && (
-                          <span className="shrink-0 rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-ink-primary">
-                            房主
-                          </span>
-                        )}
-                        {isSelf && (
-                          <span className="shrink-0 rounded bg-primary-deep px-1.5 py-0.5 text-[10px] font-semibold text-ink-inverse">
-                            你
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-ink-secondary">
-                        {seat.isAi
-                          ? `性格 AI · ${seat.aiProfileId ? AI_PROFILES[seat.aiProfileId].archetype : '补位'}`
-                          : seat.autopilot
-                            ? 'AI 托管中'
-                            : seat.connected
-                              ? '真人在线'
-                              : '离线 / 重连中'}
-                      </div>
-                    </div>
+                    <span className="truncate text-caption font-semibold text-ink-primary">
+                      {seat.displayName}
+                    </span>
+                    {isSeatHost && (
+                      <span className="shrink-0 rounded bg-primary px-1 py-0.5 text-[10px] font-semibold leading-none text-ink-primary">
+                        房主
+                      </span>
+                    )}
+                    {isSelf && (
+                      <span className="shrink-0 rounded bg-primary-deep px-1 py-0.5 text-[10px] font-semibold leading-none text-ink-inverse">
+                        你
+                      </span>
+                    )}
                   </div>
+                  <span className="shrink-0 text-[11px] text-ink-muted">{statusText}</span>
                 </div>
               );
             })}
           </div>
         </div>
 
-        {/* 房主可调 / 访客只读的对称联机规则 */}
-        <div className="space-y-4 rounded-xl border border-border-hairline bg-surface-cloud/75 p-4">
-          {/* 1. 空位 AI 补位 */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-label text-ink-primary">空位性格 AI 补位（总席位 2–6 人）</span>
-              <span className="font-numeric-badge text-caption text-ink-secondary">
-                真人 {humanCount} + AI {snapshot.config.aiFillProfiles.length} ={' '}
-                {humanCount + snapshot.config.aiFillProfiles.length} 席
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {Array.from(
-                { length: maxAiCount - minAiCount + 1 },
-                (_, idx) => minAiCount + idx,
-              ).map((count) => {
-                const active = snapshot.config.aiFillProfiles.length === count;
-                return (
-                  <button
-                    key={count}
-                    type="button"
-                    disabled={!isHost}
-                    onClick={() => handleSelectAiFillCount(count)}
-                    className={`atlas-focus-ring font-numeric-badge min-h-[44px] min-w-[52px] cursor-pointer rounded-lg border px-3 text-caption font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
-                      active
-                        ? 'border-border-bronze bg-primary text-ink-primary shadow-(--shadow-tile)'
-                        : 'border-border-hairline bg-surface-parchment text-ink-secondary hover:bg-surface-parchment-alt'
-                    }`}
-                  >
-                    补 {count} AI
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap gap-2 pt-1">
-              {AI_PROFILE_ORDER.map((profileId) => {
-                const profile = AI_PROFILES[profileId];
-                const checked = snapshot.config.aiFillProfiles.includes(profileId);
-                return (
-                  <button
-                    key={profileId}
-                    type="button"
-                    disabled={!isHost}
-                    aria-pressed={checked}
-                    onClick={() => handleToggleAiProfile(profileId)}
-                    className={`atlas-focus-ring inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border px-3 text-caption transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
-                      checked
-                        ? 'border-border-bronze bg-surface-parchment font-semibold text-ink-primary'
-                        : 'border-border-hairline bg-surface-cloud text-ink-muted hover:text-ink-primary'
-                    }`}
-                  >
-                    <PlayerCrestIcon playerId={profileId} size={14} />
-                    <span>{profile.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 2. 胜利模式与现金目标 */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="space-y-2">
-              <span className="block text-label text-ink-primary">胜利模式</span>
-              <div className="grid grid-cols-3 gap-2">
-                {VICTORY_MODE_OPTIONS.map((opt) => {
-                  const active = snapshot.config.victoryMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() =>
-                        pushConfigUpdate({ ...snapshot.config, victoryMode: opt.id })
-                      }
-                      className={`atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border px-2 text-caption font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
-                        active
-                          ? 'border-border-bronze bg-primary text-ink-primary'
-                          : 'border-border-hairline bg-surface-parchment text-ink-secondary'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {snapshot.config.victoryMode === 'dual' && (
-              <div className="space-y-2">
-                <span className="block text-label text-ink-primary">净现金目标</span>
-                <div className="grid grid-cols-3 gap-2">
-                  {CASH_GOAL_PRESETS.map((goal) => {
-                    const active = snapshot.config.cashGoal === goal;
-                    return (
-                      <button
-                        key={goal}
-                        type="button"
-                        disabled={!isHost}
-                        onClick={() =>
-                          pushConfigUpdate({ ...snapshot.config, cashGoal: goal })
-                        }
-                        className={`atlas-focus-ring font-numeric-badge min-h-[44px] cursor-pointer rounded-lg border px-2 text-caption font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
-                          active
-                            ? 'border-border-bronze bg-primary text-ink-primary'
-                            : 'border-border-hairline bg-surface-parchment text-ink-secondary'
-                        }`}
-                      >
-                        {goal.toLocaleString('en-US')}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* 3. 经济压力 & 对称阶段悬赏 */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="space-y-2">
-              <span className="block text-label text-ink-primary">经济压力</span>
-              <div className="grid grid-cols-2 gap-2">
-                {PRESSURE_MODE_OPTIONS.map((opt) => {
-                  const active = snapshot.config.pressureMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() =>
-                        pushConfigUpdate({ ...snapshot.config, pressureMode: opt.id })
-                      }
-                      className={`atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border px-2 text-caption font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
-                        active
-                          ? 'border-border-bronze bg-primary text-ink-primary'
-                          : 'border-border-hairline bg-surface-parchment text-ink-secondary'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <span className="block text-label text-ink-primary">
-                对称阶段悬赏（全员同步开放 / 关闭）
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { value: true, label: '全员开放 5 环悬赏' },
-                  { value: false, label: '全员关闭悬赏' },
-                ].map((opt) => {
-                  const active = snapshot.config.bountiesEnabled === opt.value;
-                  return (
-                    <button
-                      key={String(opt.value)}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() =>
-                        pushConfigUpdate({ ...snapshot.config, bountiesEnabled: opt.value })
-                      }
-                      className={`atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border px-2 text-caption font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
-                        active
-                          ? 'border-border-bronze bg-primary text-ink-primary'
-                          : 'border-border-hairline bg-surface-parchment text-ink-secondary'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* 4. 每回合倒计时（可选，默认不做超时限制，再次点击已选档位取消） */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-label text-ink-primary">每回合倒计时（可选，超时自动 AI 托管）</span>
-              {(snapshot.config.turnDurationSec ?? DEFAULT_TURN_DURATION_SEC) > 0 && (
-                <span className="font-numeric-badge text-caption text-ink-secondary tabular-nums">
-                  当前 {snapshot.config.turnDurationSec} 秒
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-4 gap-2">
-              {TURN_DURATION_PRESETS.map((sec) => {
-                const currentSec = snapshot.config.turnDurationSec ?? DEFAULT_TURN_DURATION_SEC;
-                const active = currentSec === sec;
-                return (
-                  <button
-                    key={sec}
-                    type="button"
-                    disabled={!isHost}
-                    aria-pressed={active}
-                    onClick={() =>
-                      pushConfigUpdate({
-                        ...snapshot.config,
-                        turnDurationSec: active ? 0 : sec,
-                      })
-                    }
-                    className={`atlas-focus-ring font-numeric-badge min-h-[44px] cursor-pointer rounded-lg border px-2 text-caption font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
-                      active
-                        ? 'border-border-bronze bg-primary text-ink-primary'
-                        : 'border-border-hairline bg-surface-parchment text-ink-secondary'
-                    }`}
-                  >
-                    {sec} 秒
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 5. 异形浮空航图（全员同步，同种子 100% 一致） */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-label text-ink-primary">异形浮空航图</span>
-              <span className="text-caption text-ink-secondary">
-                {
-                  (
-                    MAP_CATALOG.find(
-                      (m) => m.id === (snapshot.config.mapId ?? DEFAULT_MAP_ID),
-                    ) ?? MAP_CATALOG[0]!
-                  ).name
-                }
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {/* 默认直显：地图选择（紧凑 4 格） + 补位 AI 人数 */}
+        <div className="space-y-2.5">
+          <div className="space-y-1.5">
+            <span className="block text-label text-ink-primary">选择地图</span>
+            <div
+              role="radiogroup"
+              aria-label="选择房间地图"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+            >
               {MAP_CATALOG.map((mapEntry) => {
                 const active = (snapshot.config.mapId ?? DEFAULT_MAP_ID) === mapEntry.id;
                 return (
                   <button
                     key={mapEntry.id}
                     type="button"
+                    role="radio"
+                    aria-checked={active}
                     disabled={!isHost}
                     onClick={() =>
                       pushConfigUpdate({
@@ -806,21 +600,25 @@ export function FriendRoomPanel({
                             : '',
                       })
                     }
-                    className={`atlas-focus-ring flex min-h-[48px] cursor-pointer flex-col items-start justify-center rounded-lg border px-2.5 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-75 ${
+                    className={`atlas-focus-ring flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-xl border px-2.5 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                       active
-                        ? 'border-border-bronze bg-primary text-ink-primary'
-                        : 'border-border-hairline bg-surface-parchment text-ink-secondary'
+                        ? 'border-primary/80 bg-surface-cloud ring-2 ring-primary/35 shadow-(--shadow-tile)'
+                        : 'border-border-hairline bg-surface-cloud/70 text-ink-secondary hover:bg-surface-parchment-alt'
                     }`}
                   >
-                    <span className="text-caption font-semibold">{mapEntry.name}</span>
-                    <span className="text-[11px] opacity-80">{mapEntry.nodeCountLabel}</span>
+                    <span className="truncate text-caption font-semibold text-ink-primary">
+                      {mapEntry.name}
+                    </span>
+                    <span className="font-numeric text-[11px] text-ink-muted">
+                      {mapEntry.nodeCountLabel}
+                    </span>
                   </button>
                 );
               })}
             </div>
 
             {(snapshot.config.mapId ?? DEFAULT_MAP_ID) === 'procedural' && (
-              <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-2 rounded-xl border border-border-hairline bg-surface-cloud/75 p-2 sm:flex-row sm:items-center">
                 <input
                   type="text"
                   disabled={!isHost}
@@ -860,16 +658,18 @@ export function FriendRoomPanel({
                       });
                     }
                   }}
-                  placeholder="过程化地图种子"
-                  aria-label="房间过程化地图种子"
-                  className="atlas-focus-ring min-h-[44px] flex-1 rounded-lg border border-border-bronze bg-surface-parchment px-3 text-caption text-ink-primary disabled:opacity-75"
+                  placeholder="地图种子"
+                  aria-label="房间地图种子"
+                  className="atlas-focus-ring min-h-[38px] flex-1 rounded-lg border border-border-bronze/75 bg-surface-parchment px-3 text-caption text-ink-primary disabled:opacity-45"
                 />
                 {isHost && (
-                  <div className="flex gap-2">
+                  <div className="flex gap-1.5">
                     <AtlasButton
                       type="button"
                       variant="secondary"
+                      onPointerDown={(ev) => ev.preventDefault()}
                       onClick={() => {
+                        isEditingMapSeedRef.current = false;
                         const normalized =
                           normalizeMapSeed(roomMapSeedInput) || DEFAULT_PROCEDURAL_MAP_SEED;
                         setRoomMapSeedInput(normalized);
@@ -879,14 +679,16 @@ export function FriendRoomPanel({
                           mapSeed: normalized,
                         });
                       }}
-                      className="min-h-[44px] px-3 text-caption"
+                      className="min-h-[38px] px-3 text-caption"
                     >
-                      应用种子
+                      应用
                     </AtlasButton>
                     <AtlasButton
                       type="button"
                       variant="secondary"
+                      onPointerDown={(ev) => ev.preventDefault()}
                       onClick={() => {
+                        isEditingMapSeedRef.current = false;
                         seedRollCountRef.current += 1;
                         const nextSeed = createRandomMapSeedTag(
                           Date.now(),
@@ -899,7 +701,7 @@ export function FriendRoomPanel({
                           mapSeed: nextSeed,
                         });
                       }}
-                      className="min-h-[44px] px-3 text-caption"
+                      className="min-h-[38px] px-3 text-caption"
                     >
                       随机种子
                     </AtlasButton>
@@ -908,13 +710,222 @@ export function FriendRoomPanel({
               </div>
             )}
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-label text-ink-primary">补位 AI</span>
+            <SegmentedControl
+              ariaLabel="补位 AI 人数"
+              role="radiogroup"
+              size="sm"
+              disabled={!isHost}
+              value={String(snapshot.config.aiFillProfiles.length)}
+              onChange={(val) => handleSelectAiFillCount(Number(val))}
+              options={Array.from(
+                { length: maxAiCount - minAiCount + 1 },
+                (_, idx) => minAiCount + idx,
+              ).map((count) => ({
+                value: String(count),
+                label: `${count} 位`,
+              }))}
+            />
+          </div>
         </div>
 
-        {/* 底部发车控制 */}
-        <div className="flex flex-col items-stretch justify-between gap-3 border-t border-border-hairline pt-4 sm:flex-row sm:items-center">
+        {/* 折叠式「自定义房间规则」条 */}
+        <div className="rounded-xl border border-border-hairline/85 bg-surface-cloud/65">
+          <button
+            type="button"
+            aria-expanded={roomRulesExpanded}
+            onClick={() => setRoomRulesExpanded((prev) => !prev)}
+            className="atlas-focus-ring flex min-h-[42px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-left transition-colors hover:bg-surface-parchment-alt/55"
+          >
+            <span className="shrink-0 text-label text-ink-primary">自定义房间规则</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="font-numeric truncate text-caption text-ink-secondary">
+                {roomRulesSummary}
+              </span>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                width={14}
+                height={14}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`shrink-0 text-ink-muted transition-transform ${
+                  roomRulesExpanded ? 'rotate-180' : ''
+                }`}
+              >
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </div>
+          </button>
+
+          {roomRulesExpanded && (
+            <div className="space-y-3 border-t border-border-hairline/70 px-3.5 py-3">
+              {/* 补位 AI 性格 */}
+              <div className="space-y-1.5">
+                <span className="block text-caption font-semibold text-ink-secondary">
+                  补位 AI 性格
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {AI_PROFILE_ORDER.map((profileId) => {
+                    const profile = AI_PROFILES[profileId];
+                    const checked = snapshot.config.aiFillProfiles.includes(profileId);
+                    return (
+                      <button
+                        key={profileId}
+                        type="button"
+                        disabled={!isHost}
+                        aria-pressed={checked}
+                        onClick={() => handleToggleAiProfile(profileId)}
+                        className={`atlas-focus-ring inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-caption transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                          checked
+                            ? 'border-border-bronze bg-surface-parchment font-semibold text-ink-primary'
+                            : 'border-border-hairline bg-surface-cloud text-ink-muted hover:text-ink-primary'
+                        }`}
+                      >
+                        <PlayerCrestIcon playerId={profileId} size={14} />
+                        <span>{profile.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 胜利模式 & 金币目标 */}
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <span className="block text-caption font-semibold text-ink-secondary">
+                    胜利模式
+                  </span>
+                  <SegmentedControl
+                    ariaLabel="胜利模式"
+                    role="radiogroup"
+                    size="sm"
+                    fullWidth
+                    disabled={!isHost}
+                    value={snapshot.config.victoryMode}
+                    onChange={(mode) =>
+                      pushConfigUpdate({ ...snapshot.config, victoryMode: mode })
+                    }
+                    options={VICTORY_MODE_OPTIONS.map((opt) => ({
+                      value: opt.id,
+                      label: opt.label,
+                    }))}
+                  />
+                </div>
+
+                {snapshot.config.victoryMode === 'dual' && (
+                  <div className="space-y-1.5">
+                    <span className="block text-caption font-semibold text-ink-secondary">
+                      金币目标
+                    </span>
+                    <SegmentedControl
+                      ariaLabel="金币目标"
+                      role="radiogroup"
+                      size="sm"
+                      fullWidth
+                      disabled={!isHost}
+                      value={String(snapshot.config.cashGoal)}
+                      onChange={(val) =>
+                        pushConfigUpdate({
+                          ...snapshot.config,
+                          cashGoal: Number(val) as (typeof CASH_GOAL_PRESETS)[number],
+                        })
+                      }
+                      options={CASH_GOAL_PRESETS.map((goal) => ({
+                        value: String(goal),
+                        label: goal.toLocaleString('en-US'),
+                      }))}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* 经济压力 & 5 环悬赏 */}
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <span className="block text-caption font-semibold text-ink-secondary">
+                    经济压力
+                  </span>
+                  <SegmentedControl
+                    ariaLabel="经济压力"
+                    role="radiogroup"
+                    size="sm"
+                    fullWidth
+                    disabled={!isHost}
+                    value={snapshot.config.pressureMode}
+                    onChange={(mode) =>
+                      pushConfigUpdate({ ...snapshot.config, pressureMode: mode })
+                    }
+                    options={PRESSURE_MODE_OPTIONS.map((opt) => ({
+                      value: opt.id,
+                      label: opt.label,
+                    }))}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="block text-caption font-semibold text-ink-secondary">
+                    5 环悬赏
+                  </span>
+                  <SegmentedControl
+                    ariaLabel="5 环悬赏"
+                    role="radiogroup"
+                    size="sm"
+                    fullWidth
+                    disabled={!isHost}
+                    value={snapshot.config.bountiesEnabled ? 'on' : 'off'}
+                    onChange={(val) =>
+                      pushConfigUpdate({ ...snapshot.config, bountiesEnabled: val === 'on' })
+                    }
+                    options={[
+                      { value: 'on', label: '开启' },
+                      { value: 'off', label: '关闭' },
+                    ]}
+                  />
+                </div>
+              </div>
+
+              {/* 回合倒计时 */}
+              <div className="space-y-1.5">
+                <span className="block text-caption font-semibold text-ink-secondary">
+                  回合倒计时
+                </span>
+                <SegmentedControl
+                  ariaLabel="回合倒计时"
+                  role="radiogroup"
+                  size="sm"
+                  fullWidth
+                  disabled={!isHost}
+                  value={String(timerSec)}
+                  onChange={(val) =>
+                    pushConfigUpdate({
+                      ...snapshot.config,
+                      turnDurationSec: Number(val),
+                    })
+                  }
+                  options={[
+                    { value: '0', label: '不限时' },
+                    ...TURN_DURATION_PRESETS.map((sec) => ({
+                      value: String(sec),
+                      label: `${sec} 秒`,
+                    })),
+                  ]}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 底部主行动区 */}
+        <div className="flex flex-col items-stretch justify-between gap-2.5 border-t border-border-hairline/70 pt-3 sm:flex-row sm:items-center">
           <p className="text-caption text-ink-muted">
             {startValidation.valid
-              ? `当前共 ${startValidation.totalPlayers} 席就绪，全部采用 multiplayer-symmetric 对称规则由权威服务端裁决`
+              ? `${startValidation.totalPlayers} 席已就绪`
               : startValidation.reason}
           </p>
           {isHost ? (
@@ -949,13 +960,13 @@ export function FriendRoomPanel({
                 }
                 setStartingGame(true);
               }}
-              className="min-h-[48px] px-8 text-title sm:w-auto"
+              className="min-h-[46px] px-8 text-title sm:w-auto"
             >
-              {startingGame ? '正在开启航程…' : '开启联机航程'}
+              {startingGame ? '正在开始…' : '开始联机'}
             </AtlasButton>
           ) : (
-            <span className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border-hairline bg-surface-cloud px-5 text-caption font-semibold text-ink-secondary">
-              等待房主点击「开启联机航程」…
+            <span className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-border-hairline bg-surface-cloud px-5 text-caption font-semibold text-ink-secondary">
+              等待房主开始…
             </span>
           )}
         </div>
@@ -969,23 +980,21 @@ export function FriendRoomPanel({
     normalizeRoomCode(initialInviteCode) === savedSession.roomCode;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {savedSession && (
-        <div className="flex flex-col gap-3 rounded-xl border-2 border-primary bg-primary/12 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <AtlasIcon id="tile_portal" size={16} />
-              <span className="text-label font-semibold text-ink-primary">
-                {matchesInviteSession
-                  ? `检测到你已在邀请房间 ${savedSession.roomCode} 中`
-                  : `重连进行中的好友房间（${savedSession.roomCode}）`}
-              </span>
-            </div>
-            <p className="text-caption text-ink-secondary">
-              称谓：{savedSession.displayName} · 凭原席位令牌直接原位恢复，不覆盖单机存档
-            </p>
+        <div className="flex flex-col gap-2.5 rounded-xl border border-primary/70 bg-primary/10 px-3.5 py-2.5 ring-1 ring-primary/20 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-2 text-caption">
+            <AtlasIcon id="tile_portal" size={16} className="shrink-0" />
+            <span className="truncate font-semibold text-ink-primary">
+              {matchesInviteSession
+                ? `已在房间 ${savedSession.roomCode} 中`
+                : `回到上次房间 ${savedSession.roomCode}`}
+            </span>
+            <span className="hidden text-ink-secondary sm:inline">
+              · {savedSession.displayName}
+            </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <AtlasButton
               type="button"
               variant="primary"
@@ -993,9 +1002,9 @@ export function FriendRoomPanel({
               onClick={() => {
                 void handleReconnectSavedRoom(savedSession);
               }}
-              className="min-h-[44px] px-4 text-caption"
+              className="min-h-[38px] px-3.5 text-caption"
             >
-              {busyAction === 'reconnect' ? '正在重连…' : '原位重连'}
+              {busyAction === 'reconnect' ? '重连中…' : '回到房间'}
             </AtlasButton>
             <AtlasButton
               type="button"
@@ -1005,17 +1014,17 @@ export function FriendRoomPanel({
                 clearRemoteSession();
                 setSavedSession(null);
               }}
-              className="min-h-[44px] px-3 text-caption"
+              className="min-h-[38px] px-3 text-caption"
             >
-              放弃凭证
+              忽略
             </AtlasButton>
           </div>
         </div>
       )}
 
-      <div className="space-y-2">
-        <label htmlFor="friend-room-name" className="block text-label text-ink-primary">
-          你的联机称谓
+      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+        <label htmlFor="friend-room-name" className="shrink-0 text-label text-ink-primary">
+          昵称
         </label>
         <input
           id="friend-room-name"
@@ -1024,7 +1033,7 @@ export function FriendRoomPanel({
           value={displayName}
           onChange={(ev) => setDisplayName(ev.target.value)}
           placeholder="领主"
-          className="atlas-focus-ring min-h-[44px] w-full rounded-lg border border-border-bronze bg-surface-cloud px-3.5 text-body text-ink-primary placeholder:text-ink-muted"
+          className="atlas-focus-ring min-h-[42px] flex-1 rounded-lg border border-border-bronze/80 bg-surface-cloud px-3 text-body text-ink-primary placeholder:text-ink-muted"
         />
       </div>
 
@@ -1034,15 +1043,15 @@ export function FriendRoomPanel({
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="flex flex-col justify-between gap-3 rounded-xl border border-border-bronze/80 bg-surface-cloud/85 p-4">
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-border-hairline bg-surface-cloud/85 p-4">
           <div className="space-y-1">
             <div className="flex items-center gap-1.5 text-title text-ink-primary">
               <AtlasIcon id="relic_junction_compass" size={18} />
-              <span>创建好友私密房间</span>
+              <span>创建房间</span>
             </div>
             <p className="text-caption leading-relaxed text-ink-secondary">
-              生成 6 位房间码与同源邀请链接，支持 2–6 人开黑及空位自动补性格 AI。
+              生成房间码与邀请链接，支持 2–6 人联机及 AI 补位。
             </p>
           </div>
           <AtlasButton
@@ -1052,17 +1061,17 @@ export function FriendRoomPanel({
             onClick={() => {
               void handleCreateRoom();
             }}
-            className="min-h-[46px] w-full text-label"
+            className="min-h-[44px] w-full text-label"
           >
-            {busyAction === 'create' ? '正在创建房间…' : '创建好友房间'}
+            {busyAction === 'create' ? '正在创建…' : '创建好友房间'}
           </AtlasButton>
         </div>
 
-        <div className="flex flex-col justify-between gap-3 rounded-xl border border-border-bronze/80 bg-surface-cloud/85 p-4">
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-border-hairline bg-surface-cloud/85 p-4">
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-title text-ink-primary">
               <AtlasIcon id="tile_portal" size={18} />
-              <span>输入房间码加入</span>
+              <span>加入房间</span>
             </div>
             <input
               ref={joinCodeInputRef}
@@ -1072,7 +1081,7 @@ export function FriendRoomPanel({
               value={joinCodeInput}
               onChange={(ev) => setJoinCodeInput(ev.target.value.toUpperCase())}
               placeholder="输入 6 位房间码，如 HK9W2M"
-              className="atlas-focus-ring font-numeric-hud min-h-[44px] w-full rounded-lg border border-border-bronze bg-surface-parchment px-3.5 text-body uppercase tracking-[0.16em] text-ink-primary placeholder:tracking-normal placeholder:text-ink-muted"
+              className="atlas-focus-ring font-numeric min-h-[42px] w-full rounded-lg border border-border-bronze/80 bg-surface-parchment px-3 text-body font-semibold uppercase tracking-[0.16em] text-ink-primary placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-muted"
             />
           </div>
           <AtlasButton
@@ -1082,9 +1091,9 @@ export function FriendRoomPanel({
             onClick={() => {
               void handleJoinRoom();
             }}
-            className="min-h-[46px] w-full text-label"
+            className="min-h-[44px] w-full text-label"
           >
-            {busyAction === 'join' ? '正在加入房间…' : '加入好友房间'}
+            {busyAction === 'join' ? '正在加入…' : '加入好友房间'}
           </AtlasButton>
         </div>
       </div>

@@ -54,9 +54,9 @@ export class AppErrorBoundary extends Component<Props, State> {
     return (
       <main className="safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right flex h-full w-full items-center justify-center overflow-y-auto bg-surface-sky p-4 text-ink-primary">
         <section className="w-full max-w-md rounded-xl border border-border-bronze bg-surface-parchment p-6 shadow-(--shadow-modal)">
-          <h1 className="text-heading text-danger">航海图渲染中断</h1>
+          <h1 className="text-heading text-danger">界面渲染中断</h1>
           <p className="mt-3 text-body text-ink-secondary">
-            检测到未捕获的界面异常，请刷新页面以重新载入航海日志。
+            检测到未捕获的界面异常，请刷新页面重新载入。
           </p>
           <p className="mt-2 max-h-40 overflow-y-auto break-words rounded-md border border-border-hairline bg-surface-cloud px-3 py-2 text-caption text-ink-muted">
             {this.state.message}

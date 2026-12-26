@@ -5,6 +5,7 @@ import { runtimeBus } from './runtime/eventBus.ts';
 import { useUiStore } from './state/uiStore.ts';
 import { gamePersistence } from './storage/persistence.ts';
 import { LobbyView } from './ui/lobby/LobbyView.tsx';
+import { CloseButton } from './ui/primitives/CloseButton.tsx';
 
 const PlayableBoardView = lazy(() =>
   import('./ui/PlayableBoardView.tsx').then((m) => ({ default: m.PlayableBoardView })),
@@ -21,6 +22,7 @@ function makeAudioPersistKey(snap: AudioSnapshot): string {
 export function App() {
   const activeScreen = useUiStore((s) => s.activeScreen);
   const boardTheme = useUiStore((s) => s.boardTheme);
+  const reducedMotionOverride = useUiStore((s) => s.reducedMotionOverride);
   const toastQueue = useUiStore((s) => s.toastQueue);
   const dismissToast = useUiStore((s) => s.dismissToast);
   const activeToast = toastQueue[0] ?? null;
@@ -48,6 +50,15 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = boardTheme;
   }, [boardTheme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.reducedMotion =
+      reducedMotionOverride === null
+        ? 'system'
+        : reducedMotionOverride
+          ? 'true'
+          : 'false';
+  }, [reducedMotionOverride]);
 
   useEffect(() => {
     if (!activeToast) return;
@@ -87,6 +98,12 @@ export function App() {
       useUiStore.getState().setDismissedHintIds(s.dismissedHintIds);
       useUiStore.getState().setHideRemoteEmotes(Boolean(s.hideRemoteEmotes));
       document.documentElement.dataset.theme = s.boardTheme;
+      document.documentElement.dataset.reducedMotion =
+        s.reducedMotionOverride === null
+          ? 'system'
+          : s.reducedMotionOverride
+            ? 'true'
+            : 'false';
     }
 
     // 3. 全局音频监听与自动起播（支持大厅与局内全场景 SFX/BGM）
@@ -171,23 +188,16 @@ export function App() {
           <div
             role="status"
             aria-live="polite"
-            className={`pointer-events-auto flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-caption shadow-(--shadow-modal) ${
+            className={`pointer-events-auto flex items-center gap-2 rounded-full border py-1 pr-1.5 pl-3.5 text-caption ${
               activeToast.tone === 'danger'
-                ? 'border-danger bg-danger-soft text-danger'
+                ? 'border-danger/75 bg-danger-soft/92 text-danger backdrop-blur-md shadow-(--shadow-modal)'
                 : activeToast.tone === 'warning'
-                  ? 'border-border-bronze bg-surface-parchment text-ink-primary'
-                  : 'border-primary bg-surface-parchment text-ink-primary'
+                  ? 'atlas-glass-surface border-warning/70 text-warning'
+                  : 'atlas-glass-surface text-ink-primary'
             }`}
           >
             <span>{activeToast.message}</span>
-            <button
-              type="button"
-              aria-label="关闭提示"
-              onClick={dismissToast}
-              className="atlas-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-label font-semibold text-primary-deep hover:bg-black/5"
-            >
-              ×
-            </button>
+            <CloseButton size="sm" ariaLabel="关闭提示" onClick={dismissToast} />
           </div>
         </div>
       )}

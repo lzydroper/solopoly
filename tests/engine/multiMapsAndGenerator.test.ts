@@ -128,7 +128,7 @@ describe('Story 6.3 — 多主题异形浮空群岛地图包与过程化异形�
     expect(resolveMapDefinition(DEFAULT_MAP_ID).id).toBe('archipelago_v2');
     expect(resolveMapDefinition('unknown_map_id').id).toBe('archipelago_v2');
     expect(formatMapDisplayName('twin_rings_v1')).toBe('双环星轨群岛');
-    expect(formatMapDisplayName('procedural', 'alpha-7')).toBe('随机异形群岛 · alpha-7');
+    expect(formatMapDisplayName('procedural', 'alpha-7')).toBe('随机群岛 · alpha-7');
   });
 
   it('《双环星轨群岛》与《新月裂谷星链》均 100% 通过 GDD 拓扑与连通性规范', () => {
@@ -288,7 +288,7 @@ describe('Story 6.3 — 多主题异形浮空群岛地图包与过程化异形�
     const summaryRes = persistence.readActiveRunSummary();
     expect(summaryRes.ok).toBe(true);
     if (summaryRes.ok && summaryRes.value) {
-      expect(formatSummaryMapBadge(summaryRes.value)).toBe('随机异形群岛 · voyage-seed-77');
+      expect(formatSummaryMapBadge(summaryRes.value)).toBe('随机群岛 · voyage-seed-77');
     }
 
     // 切到双环星轨群岛

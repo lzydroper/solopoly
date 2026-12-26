@@ -15,6 +15,7 @@ import type { ClientGameCommand } from '../../state/gameStore.ts';
 import type { NodeId, TerrainId } from '../../types/ids.ts';
 import { AtlasButton, IRREVERSIBLE_HOLD_MS } from '../primitives/AtlasButton.tsx';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
+import { CloseButton } from '../primitives/CloseButton.tsx';
 
 export type DebtLiquidationPending = Extract<PendingInteraction, { readonly kind: 'DEBT_LIQUIDATION' }>;
 
@@ -160,7 +161,7 @@ export interface DebtLiquidationModalProps {
 }
 
 /**
- * S14 紧凑恒定结构债务赎身面板（每步操作即时结算并同步左上角现金，零高度跳动）。
+ * S14 紧凑恒定结构清偿债务面板（每步操作即时结算并同步左上角金币，零高度跳动）。
  */
 export function DebtLiquidationModal({
   pending,
@@ -175,18 +176,18 @@ export function DebtLiquidationModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="债务赎身面板"
-      className="safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-30 flex items-center justify-center bg-scrim-ink/55 p-4"
+      aria-label="清偿债务面板"
+      className="atlas-animate-backdrop safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-[45] flex items-center justify-center bg-scrim-ink/45 p-4 backdrop-blur-[3px]"
     >
-      <div className="w-full max-w-md rounded-xl border-2 border-danger bg-surface-parchment p-4 shadow-(--shadow-modal)">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-baseline gap-2.5">
-            <h2 className="text-heading text-danger">债务赎身</h2>
-            <span className="font-numeric-badge text-caption text-ink-secondary">
+      <div className="atlas-glass-panel atlas-animate-modal w-full max-w-md rounded-2xl border border-danger/60 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <h2 className="shrink-0 text-heading text-danger">清偿债务</h2>
+            <span className="font-numeric inline-block min-w-[68px] text-caption text-ink-secondary">
               应付 <strong className="text-ink-primary">{pending.amountDue.toLocaleString('en-US')}</strong>
             </span>
             <span
-              className={`font-numeric-badge text-caption font-semibold ${
+              className={`font-numeric inline-block min-w-[68px] text-caption font-semibold ${
                 debtPreview.shortfall > 0 ? 'text-danger' : 'text-success'
               }`}
             >
@@ -195,24 +196,20 @@ export function DebtLiquidationModal({
                 : '已凑足'}
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
-            {!debtPreview.canDeclareBankrupt && debtPreview.shortfall > 0 && (
-              <button
-                type="button"
-                onClick={onAutoFillDebt}
-                className="atlas-focus-ring h-8 cursor-pointer rounded-lg border border-border-bronze bg-primary px-2.5 text-caption font-semibold text-ink-primary hover:bg-primary-hover"
-              >
-                一键凑齐
-              </button>
-            )}
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              aria-label="收起债务面板"
-              onClick={onCollapse}
-              className="atlas-focus-ring flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-border-hairline bg-surface-cloud text-label text-ink-secondary hover:bg-surface-parchment-alt hover:text-ink-primary"
+              disabled={debtPreview.canDeclareBankrupt || debtPreview.shortfall <= 0}
+              onClick={onAutoFillDebt}
+              className={`atlas-focus-ring h-8 cursor-pointer whitespace-nowrap rounded-lg border border-border-bronze bg-primary px-2.5 text-caption font-semibold text-ink-primary transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-0`}
             >
-              ×
+              一键凑齐
             </button>
+            <CloseButton
+              size="sm"
+              ariaLabel="收起债务面板"
+              onClick={onCollapse}
+            />
           </div>
         </div>
 
@@ -240,7 +237,7 @@ export function DebtLiquidationModal({
                     quantity: 1,
                   })
                 }
-                className="atlas-focus-ring font-numeric-badge h-9 cursor-pointer rounded-lg border border-border-bronze bg-surface-parchment px-2.5 text-caption font-medium text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-40"
+                className="atlas-focus-ring font-numeric-badge h-9 cursor-pointer rounded-lg border border-border-bronze bg-surface-parchment px-2.5 text-caption font-medium text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-45"
               >
                 卖 1 (+{marketPrices.timber})
               </button>
@@ -255,7 +252,7 @@ export function DebtLiquidationModal({
                     quantity: debtPreview.debtor.timber,
                   })
                 }
-                className="atlas-focus-ring h-9 cursor-pointer rounded-lg border border-border-hairline bg-surface-parchment px-2.5 text-caption font-medium text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-40"
+                className="atlas-focus-ring h-9 cursor-pointer rounded-lg border border-border-hairline bg-surface-parchment px-2.5 text-caption font-medium text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-45"
               >
                 全卖
               </button>
@@ -285,7 +282,7 @@ export function DebtLiquidationModal({
                     quantity: 1,
                   })
                 }
-                className="atlas-focus-ring font-numeric-badge h-9 cursor-pointer rounded-lg border border-border-bronze bg-surface-parchment px-2.5 text-caption font-medium text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-40"
+                className="atlas-focus-ring font-numeric-badge h-9 cursor-pointer rounded-lg border border-border-bronze bg-surface-parchment px-2.5 text-caption font-medium text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-45"
               >
                 卖 1 (+{marketPrices.crystal})
               </button>
@@ -300,7 +297,7 @@ export function DebtLiquidationModal({
                     quantity: debtPreview.debtor.crystal,
                   })
                 }
-                className="atlas-focus-ring h-9 cursor-pointer rounded-lg border border-border-hairline bg-surface-parchment px-2.5 text-caption font-medium text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-40"
+                className="atlas-focus-ring h-9 cursor-pointer rounded-lg border border-border-hairline bg-surface-parchment px-2.5 text-caption font-medium text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-45"
               >
                 全卖
               </button>
@@ -324,7 +321,7 @@ export function DebtLiquidationModal({
               type="button"
               disabled={debtPreview.ownedCandidates.length === 0}
               onClick={onEnterDebtMapMode}
-              className="atlas-focus-ring h-9 shrink-0 cursor-pointer rounded-lg border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted"
+              className="atlas-focus-ring h-9 shrink-0 cursor-pointer rounded-lg border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted disabled:opacity-45"
             >
               地图选地
             </button>
@@ -345,11 +342,11 @@ export function DebtLiquidationModal({
                 sellNodeIds: [],
               })
             }
-            className="atlas-focus-ring font-numeric-badge min-h-[42px] flex-1 cursor-pointer rounded-lg border border-border-bronze bg-success text-label text-ink-inverse disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted"
+            className="atlas-focus-ring font-numeric-badge min-h-[42px] flex-1 cursor-pointer rounded-lg border border-border-bronze bg-success text-label text-ink-inverse disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted disabled:opacity-45"
           >
             {debtPreview.shortfall > 0
               ? `仍差 ${debtPreview.shortfall.toLocaleString('en-US')}`
-              : `支付清偿 ${pending.amountDue.toLocaleString('en-US')}`}
+              : `立即清偿 ${pending.amountDue.toLocaleString('en-US')}`}
           </button>
           <AtlasButton
             variant="danger"

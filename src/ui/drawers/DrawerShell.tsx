@@ -2,13 +2,15 @@ import { useState, type ReactNode } from 'react';
 import type { AtlasIconId } from '../../assets/svg/index.ts';
 import { useUiStore, type DrawerId } from '../../state/uiStore.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
+import { CloseButton } from '../primitives/CloseButton.tsx';
+import { SegmentedControl } from '../primitives/SegmentedControl.tsx';
 
 interface DrawerShellProps {
   readonly ariaLabel: string;
   readonly title: string;
   readonly badges?: ReactNode;
-  readonly tall?: boolean;
-  readonly compact?: boolean;
+  /** 固定在抽屉底部的常驻信息/交互条（不随上方列表滚动，绝不顶动网格） */
+  readonly footer?: ReactNode;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }
@@ -25,14 +27,15 @@ const DRAWER_TABS: readonly {
 ];
 
 /**
- * 统一固定高度抽屉外壳（PC & 手机共享统一星象/羊皮纸设计语言）：
- * - 全端统一固定高度（手机 72dvh / PC min(68vh, 580px)），切 Tab 窗口顶边纹丝不动
- * - 手机端因贴底滑出盖住底栏，顶部保留 4 合 1 导航 Tab 栏；PC 端由底栏常驻切换，顶部仅显示标题 + 数值徽章 + 关闭，零重复
+ * 统一固定高度抽屉外壳（全站 4 个底栏抽屉锁死同一高度，切 Tab 顶边 0px 跳变）：
+ * - 移动端 64dvh / 桌面端 min(60vh, 520px)
+ * - 移动端因贴底滑出盖住底栏，顶部保留 4 合 1 分段切换栏；桌面端由底栏常驻切换，零重复
  */
 export function DrawerShell({
   ariaLabel,
   title,
   badges,
+  footer,
   onClose,
   children,
 }: DrawerShellProps) {
@@ -44,7 +47,7 @@ export function DrawerShell({
     <aside
       role="dialog"
       aria-label={ariaLabel}
-      className="safe-pad-bottom safe-pad-left safe-pad-right hud-drawer-landscape-compact fixed inset-x-0 bottom-0 z-30 mx-auto flex h-[72dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border-t-2 border-t-primary/65 border-x border-border-bronze/85 bg-surface-parchment shadow-(--shadow-drawer) md:bottom-[4.5rem] md:h-[min(68vh,580px)] md:w-[calc(100%-1.5rem)] md:rounded-2xl md:border md:border-t-2 md:border-t-primary/70"
+      className="atlas-glass-panel atlas-animate-sheet hud-drawer-landscape-compact fixed inset-x-0 bottom-0 z-40 mx-auto flex h-[64dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border pb-[var(--safe-bottom,0px)] md:bottom-[4.5rem] md:h-[min(calc(100dvh-9rem),520px)] md:w-[calc(100%-1.5rem)] md:rounded-2xl md:pb-0"
     >
       {/* 移动端顶部拖手条 */}
       <div
@@ -69,7 +72,7 @@ export function DrawerShell({
 
       {/* 移动端顶部：4 合 1 快捷 Tab 栏 + 关闭键 */}
       <div
-        className="flex shrink-0 touch-none items-center justify-between gap-2 border-b border-border-hairline/75 bg-surface-parchment px-3 py-2 md:hidden"
+        className="flex shrink-0 touch-none items-center justify-between gap-2 border-b border-border-hairline/70 px-3 py-2 md:hidden"
         onPointerDown={(event) => {
           if (event.pointerType !== 'mouse') {
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -84,41 +87,21 @@ export function DrawerShell({
         }}
         onPointerCancel={() => setDragStartY(null)}
       >
-        <div
-          role="tablist"
-          aria-label="策略面板切换"
-          className="grid flex-1 grid-cols-4 gap-1 rounded-xl bg-surface-cloud/80 p-1"
-        >
-          {DRAWER_TABS.map((tab) => {
-            const active = activeDrawer === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => openDrawer(tab.id)}
-                className={`atlas-focus-ring flex min-h-[38px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-caption font-semibold transition-colors ${
-                  active
-                    ? 'bg-primary text-ink-primary shadow-(--shadow-tile)'
-                    : 'text-ink-secondary hover:text-ink-primary'
-                }`}
-              >
-                <AtlasIcon id={tab.iconId} size={14} className="shrink-0" />
-                <span className="whitespace-nowrap">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedControl
+          ariaLabel="策略面板切换"
+          size="sm"
+          fullWidth
+          value={activeDrawer ?? 'items'}
+          onChange={openDrawer}
+          className="flex-1"
+          options={DRAWER_TABS.map((tab) => ({
+            value: tab.id,
+            label: tab.label,
+            icon: <AtlasIcon id={tab.iconId} size={14} className="shrink-0" />,
+          }))}
+        />
 
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="关闭面板"
-          className="atlas-focus-ring flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border-hairline/80 bg-surface-cloud/85 px-3 text-caption font-medium text-ink-secondary hover:text-ink-primary"
-        >
-          关闭
-        </button>
+        <CloseButton ariaLabel="关闭面板" onClick={onClose} />
       </div>
 
       {/* 移动端紧凑数值徽章条 */}
@@ -128,8 +111,8 @@ export function DrawerShell({
         </div>
       )}
 
-      {/* 桌面端顶部：单行清爽标题 + 数值徽章 + 关闭键（由底栏常驻 Tab 切换，零重复） */}
-      <div className="hidden shrink-0 items-center justify-between gap-3 border-b border-border-hairline/75 bg-surface-parchment px-5 py-3 md:flex">
+      {/* 桌面端顶部：单行清爽标题 + 数值徽章 + 关闭键 */}
+      <div className="hidden shrink-0 items-center justify-between gap-3 border-b border-border-hairline/70 px-5 py-2.5 md:flex">
         <div className="flex min-w-0 items-center gap-3">
           <h2 className="shrink-0 text-heading text-ink-primary">{title}</h2>
           {badges && (
@@ -139,19 +122,18 @@ export function DrawerShell({
             </>
           )}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="关闭面板"
-          className="atlas-focus-ring flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border-hairline/80 bg-surface-cloud/90 px-3.5 text-caption font-medium text-ink-secondary transition-colors hover:border-border-bronze hover:text-ink-primary"
-        >
-          关闭
-        </button>
+        <CloseButton ariaLabel="关闭面板" onClick={onClose} />
       </div>
 
-      <div className="atlas-scrollbar min-h-0 flex-1 overflow-y-auto px-3.5 py-3 md:px-5 md:py-4">
+      <div className="atlas-scrollbar min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 md:px-5 md:py-3">
         {children}
       </div>
+
+      {footer && (
+        <div className="shrink-0 border-t border-border-hairline/70 bg-surface-cloud/75 px-3.5 py-2.5 md:px-5">
+          {footer}
+        </div>
+      )}
     </aside>
   );
 }

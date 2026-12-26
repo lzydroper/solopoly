@@ -14,7 +14,7 @@ import {
 } from '../state/uiStore.ts';
 import type { NodeId, PlayerId } from '../types/ids.ts';
 import { buildJunctionHighlightMap } from './boardVisualModel.ts';
-import { CameraController } from './CameraController.ts';
+import { CameraController, getIdealFollowZoom } from './CameraController.ts';
 import { FogSecretLayer } from './layers/FogSecretLayer.ts';
 import { IslandTerrainLayer } from './layers/IslandTerrainLayer.ts';
 import { NodeTileLayer } from './layers/NodeTileLayer.ts';
@@ -82,14 +82,19 @@ export class BoardRenderer {
   private unsubscribe: (() => void) | null = null;
   private unsubscribeUi: (() => void) | null = null;
   private unsubscribeBusFocus: (() => void) | null = null;
+  private unsubscribeBusResumeFollow: (() => void) | null = null;
   private unsubscribeBusFitAll: (() => void) | null = null;
   private unsubscribeBusBurst: (() => void) | null = null;
   private unsubscribeBusFloatText: (() => void) | null = null;
   private unsubscribeBusReset: (() => void) | null = null;
   private reducedMotionQuery: MediaQueryList | null = null;
   private reducedMotion = false;
-  private autoFollowPaused = true;
+  private autoFollowPaused = false;
   private lastTrackedActivePlayerId: PlayerId | null = null;
+  private autoEventFocusNodeId: NodeId | null = null;
+  private autoEventFocusRemainingSec = 0;
+  private pendingInitialFocus = false;
+  private readonly liveTokenPos = { x: 0, y: 0 };
   private destroyed = false;
   private renderScheduled = false;
   private lastRenderSnapshot: BoardRenderKeySnapshot | null = null;
@@ -104,6 +109,31 @@ export class BoardRenderer {
   private readonly onTickerUpdate = (ticker: Ticker): void => {
     const dtSec = ticker.deltaMS / 1000;
     const effectiveReduced = useUiStore.getState().reducedMotionOverride ?? this.reducedMotion;
+
+    // 先步进棋子插值，再将实时棋子坐标喂给相机执行连续二阶阻尼追随
+    this.tokenLayer.update(dtSec, effectiveReduced);
+
+    if (this.autoEventFocusRemainingSec > 0) {
+      this.autoEventFocusRemainingSec = Math.max(0, this.autoEventFocusRemainingSec - dtSec);
+      if (this.autoEventFocusRemainingSec <= 0) {
+        this.autoEventFocusNodeId = null;
+      }
+    }
+
+    if (!this.autoFollowPaused && this.camera) {
+      if (this.autoEventFocusNodeId !== null) {
+        const eventNode = this.cachedNodeLookup.get(this.autoEventFocusNodeId);
+        if (eventNode) {
+          this.camera.setFollowTarget(eventNode.x, eventNode.y);
+        }
+      } else {
+        const activeId = useGameStore.getState().gameState.activePlayerId;
+        if (this.tokenLayer.readTokenWorldPosition(activeId, this.liveTokenPos)) {
+          this.camera.setFollowTarget(this.liveTokenPos.x, this.liveTokenPos.y);
+        }
+      }
+    }
+
     this.camera?.update(dtSec, effectiveReduced);
     this.skyCloudLayer.update(
       dtSec,
@@ -116,7 +146,6 @@ export class BoardRenderer {
     this.islandTerrainLayer.update(dtSec, effectiveReduced);
     this.topologyOverlayLayer.update(dtSec, effectiveReduced);
     this.nodeTileLayer.update(dtSec, effectiveReduced);
-    this.tokenLayer.update(dtSec, effectiveReduced);
     this.vfxLayer.update(dtSec, effectiveReduced);
   };
 
@@ -218,6 +247,8 @@ export class BoardRenderer {
       app.canvas,
       () => {
         this.autoFollowPaused = true;
+        this.autoEventFocusNodeId = null;
+        this.autoEventFocusRemainingSec = 0;
         this.syncCameraUi();
       },
       () => {
@@ -225,7 +256,6 @@ export class BoardRenderer {
       },
     );
 
-    this.fitAll(false);
     void this.textureCache.preloadBoardEssentials().then(() => {
       if (!this.destroyed) {
         this.textureCacheVersion += 1;
@@ -244,6 +274,7 @@ export class BoardRenderer {
       useUiStore.getState().boardTheme,
       useUiStore.getState().propertyDisposalOverlay,
     );
+    this.snapToActivePlayerForBoot(initialStore.gameState.activePlayerId);
 
     this.unsubscribe = useGameStore.subscribe(
       (s) => ({
@@ -254,13 +285,27 @@ export class BoardRenderer {
         visualTokenOverrides: s.visualTokenOverrides,
         isPlaybackBusy: s.isPlaybackBusy,
       }),
-      (next) => {
+      (next, prev) => {
         if (next.gameState.activePlayerId !== this.lastTrackedActivePlayerId) {
           this.lastTrackedActivePlayerId = next.gameState.activePlayerId;
-          // 显式聚焦模式下，仅当玩家当前处于聚焦追踪态时才随回合切换平滑跟进新行动棋子
-          if (!this.autoFollowPaused) {
-            this.focusPlayer(next.gameState.activePlayerId, true);
+          this.autoEventFocusNodeId = null;
+          this.autoEventFocusRemainingSec = 0;
+          // 轮到本方行动自动恢复追踪，中断残留全图缩出动画并严格保留玩家当前缩放
+          if (next.gameState.activePlayerId === next.localPlayerId) {
+            this.autoFollowPaused = false;
+            this.camera?.clearFocusTarget();
+            this.camera?.cancelFitAllZoom();
+            this.syncCameraUi();
+          } else if (!this.autoFollowPaused) {
+            this.camera?.clearFocusTarget();
           }
+        } else if (
+          next.visualTokenOverrides !== prev.visualTokenOverrides &&
+          Object.keys(next.visualTokenOverrides).length > 0
+        ) {
+          // 棋子开始步进/传送时立即释放残余事件格锁定（如猜拳决斗后继续移动）
+          this.autoEventFocusNodeId = null;
+          this.autoEventFocusRemainingSec = 0;
         }
         this.scheduleRender();
       },
@@ -290,7 +335,10 @@ export class BoardRenderer {
           ) {
             this.fitAll(true);
           } else if (next.targetingState?.itemId === 'bridge_decree') {
-            this.focusPlayer(useGameStore.getState().gameState.activePlayerId);
+            this.focusPlayer(
+              useGameStore.getState().gameState.activePlayerId,
+              !this.autoFollowPaused,
+            );
           }
         }
         if (next.propertyDisposalOverlay !== null && prev.propertyDisposalOverlay === null) {
@@ -314,6 +362,14 @@ export class BoardRenderer {
 
     this.unsubscribeBusFocus = runtimeBus.on('camera:focusNode', ({ nodeId, zoom, source }) => {
       this.focusNode(nodeId, zoom, source ?? 'manual');
+    });
+    this.unsubscribeBusResumeFollow = runtimeBus.on('camera:resumeFollow', () => {
+      this.autoFollowPaused = false;
+      this.autoEventFocusNodeId = null;
+      this.autoEventFocusRemainingSec = 0;
+      this.camera?.clearFocusTarget();
+      this.camera?.cancelFitAllZoom();
+      this.syncCameraUi();
     });
     this.unsubscribeBusFitAll = runtimeBus.on('camera:fitAll', () => {
       this.fitAll(true);
@@ -339,18 +395,43 @@ export class BoardRenderer {
       },
     );
     this.unsubscribeBusReset = runtimeBus.on('board:reset', () => {
-      this.autoFollowPaused = true;
+      this.autoFollowPaused = false;
+      this.autoEventFocusNodeId = null;
+      this.autoEventFocusRemainingSec = 0;
+      this.pendingInitialFocus = true;
       this.lastRenderSnapshot = null;
       this.tokenLayer.reset();
       this.vfxLayer.clearActiveEffects();
-      this.fitAll(false);
       this.scheduleRender();
     });
   }
 
+  private snapToActivePlayerForBoot(activePlayerId: PlayerId): void {
+    this.autoFollowPaused = false;
+    this.autoEventFocusNodeId = null;
+    this.autoEventFocusRemainingSec = 0;
+    const idealZoom = getIdealFollowZoom(this.app?.screen.width ?? 1280);
+    if (this.tokenLayer.readTokenWorldPosition(activePlayerId, this.liveTokenPos)) {
+      this.camera?.focusPoint(this.liveTokenPos.x, this.liveTokenPos.y, idealZoom, true);
+      this.camera?.setFollowTarget(this.liveTokenPos.x, this.liveTokenPos.y);
+      this.syncCameraUi();
+      return;
+    }
+    const store = useGameStore.getState();
+    const posNodeId = store.gameState.players[activePlayerId]?.position;
+    const node = posNodeId ? this.cachedNodeLookup.get(posNodeId) : store.config.map.nodes[0];
+    if (node) {
+      this.camera?.focusPoint(node.x, node.y, idealZoom, true);
+      this.camera?.setFollowTarget(node.x, node.y);
+      this.syncCameraUi();
+    }
+  }
+
   fitAll(userInitiated = false): void {
-    // 无论开局初始化还是用户点击，全图总览态始终退出棋子聚焦追踪
+    // 全图总览态立即退出棋子聚焦追踪
     this.autoFollowPaused = true;
+    this.autoEventFocusNodeId = null;
+    this.autoEventFocusRemainingSec = 0;
     const nodes = useGameStore.getState().config.map.nodes;
     let minX = Infinity;
     let maxX = -Infinity;
@@ -367,15 +448,31 @@ export class BoardRenderer {
   }
 
   focusNode(nodeId: NodeId, zoom?: number, source: 'auto' | 'manual' = 'manual'): void {
-    if (source === 'auto' && this.autoFollowPaused) {
+    if (source === 'auto') {
+      if (this.autoFollowPaused) {
+        return;
+      }
+      // 自动事件定位仅作短时追随引导，不重置缩放
+      this.autoEventFocusNodeId = nodeId;
+      this.autoEventFocusRemainingSec = 0.9;
+      this.camera?.clearFocusTarget();
       return;
     }
-    if (source === 'manual') {
-      this.autoFollowPaused = true;
-    }
-    const node = useGameStore.getState().config.map.nodes.find((n) => n.id === nodeId);
+    this.autoFollowPaused = true;
+    this.autoEventFocusNodeId = null;
+    this.autoEventFocusRemainingSec = 0;
+    this.camera?.clearFollowTarget();
+    const node =
+      this.cachedNodeLookup.get(nodeId) ??
+      useGameStore.getState().config.map.nodes.find((n) => n.id === nodeId);
     if (node) {
-      this.camera?.focusPoint(node.x, node.y, zoom);
+      const resolvedZoom =
+        zoom !== undefined
+          ? zoom
+          : (this.camera?.getEffectiveZoom() ?? 0.9) < 0.72
+            ? 0.9
+            : undefined;
+      this.camera?.focusPoint(node.x, node.y, resolvedZoom);
       this.syncCameraUi();
     }
   }
@@ -383,14 +480,44 @@ export class BoardRenderer {
   focusPlayer(playerId: PlayerId, resumeAutoFollow = false): void {
     const { gameState, visualTokenOverrides } = useGameStore.getState();
     const player = gameState.players[playerId];
-    if (player) {
-      this.autoFollowPaused = !resumeAutoFollow;
-      const targetNodeId = visualTokenOverrides[playerId] ?? player.position;
-      const node = useGameStore.getState().config.map.nodes.find((n) => n.id === targetNodeId);
-      if (node) {
-        this.camera?.focusPoint(node.x, node.y, 1.0);
-        this.syncCameraUi();
+    if (!player) return;
+
+    this.autoEventFocusNodeId = null;
+    this.autoEventFocusRemainingSec = 0;
+    this.autoFollowPaused = !resumeAutoFollow;
+
+    if (resumeAutoFollow) {
+      this.camera?.clearFocusTarget();
+      // 仅当当前缩放过小（如全图总览态）时温和拉回至约 0.90，否则严格保留玩家缩放
+      this.camera?.ensureMinimumZoom(0.72, 0.9);
+      if (this.tokenLayer.readTokenWorldPosition(playerId, this.liveTokenPos)) {
+        this.camera?.setFollowTarget(this.liveTokenPos.x, this.liveTokenPos.y);
+      } else {
+        const targetNodeId = visualTokenOverrides[playerId] ?? player.position;
+        const node = this.cachedNodeLookup.get(targetNodeId);
+        if (node) {
+          this.camera?.setFollowTarget(node.x, node.y);
+        }
       }
+      this.syncCameraUi();
+      return;
+    }
+
+    this.camera?.clearFollowTarget();
+    const currentZoom = this.camera?.getEffectiveZoom() ?? 0.9;
+    const gentleZoom = currentZoom < 0.72 ? 0.9 : undefined;
+    if (this.tokenLayer.readTokenWorldPosition(playerId, this.liveTokenPos)) {
+      this.camera?.focusPoint(this.liveTokenPos.x, this.liveTokenPos.y, gentleZoom);
+      this.syncCameraUi();
+      return;
+    }
+    const targetNodeId = visualTokenOverrides[playerId] ?? player.position;
+    const node =
+      this.cachedNodeLookup.get(targetNodeId) ??
+      useGameStore.getState().config.map.nodes.find((n) => n.id === targetNodeId);
+    if (node) {
+      this.camera?.focusPoint(node.x, node.y, gentleZoom);
+      this.syncCameraUi();
     }
   }
 
@@ -442,6 +569,8 @@ export class BoardRenderer {
     this.unsubscribeUi = null;
     this.unsubscribeBusFocus?.();
     this.unsubscribeBusFocus = null;
+    this.unsubscribeBusResumeFollow?.();
+    this.unsubscribeBusResumeFollow = null;
     this.unsubscribeBusFitAll?.();
     this.unsubscribeBusFitAll = null;
     this.unsubscribeBusBurst?.();
@@ -652,8 +781,9 @@ export class BoardRenderer {
         localPlayerId,
       );
     }
-    if (mapChanged) {
-      this.fitAll(false);
+    if (mapChanged || this.pendingInitialFocus) {
+      this.pendingInitialFocus = false;
+      this.snapToActivePlayerForBoot(state.activePlayerId);
     }
   }
 }

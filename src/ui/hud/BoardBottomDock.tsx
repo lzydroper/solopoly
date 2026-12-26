@@ -67,9 +67,9 @@ export function BoardBottomDock({
               ? 'calc(var(--safe-bottom, 0px) + 8.25rem)'
               : 'calc(var(--safe-bottom, 0px) + 5rem)',
           }}
-          className="safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 z-20 flex justify-center px-3"
+          className="atlas-transition-bottom safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 z-20 flex justify-center px-3"
         >
-          <div className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/80 bg-surface-parchment/96 px-3.5 py-2 shadow-(--shadow-hud)">
+          <div className="atlas-glass-surface atlas-animate-sheet pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <AtlasIcon id="relic_junction_compass" size={18} />
               <div className="min-w-0">
@@ -129,13 +129,13 @@ export function BoardBottomDock({
                 <button
                   type="button"
                   onClick={onExpandPendingModal}
-                  className={`atlas-focus-ring h-11 cursor-pointer whitespace-nowrap rounded-full border-2 px-6 text-label font-semibold shadow-(--shadow-modal) transition-colors ${
+                  className={`atlas-focus-ring h-11 cursor-pointer whitespace-nowrap rounded-full border px-6 text-label font-semibold shadow-(--shadow-modal) transition-colors ${
                     pending?.kind === 'DEBT_LIQUIDATION'
-                      ? 'border-danger bg-danger text-ink-inverse hover:opacity-90'
-                      : 'border-border-bronze bg-primary text-ink-primary hover:bg-primary-hover'
+                      ? 'border-danger bg-danger text-ink-inverse ring-2 ring-danger/35 hover:opacity-90'
+                      : 'border-border-bronze bg-primary text-ink-primary ring-2 ring-primary/30 hover:bg-primary-hover'
                   }`}
                 >
-                  {pending?.kind === 'DEBT_LIQUIDATION' ? '展开抵债' : '展开决策'}
+                  {pending?.kind === 'DEBT_LIQUIDATION' ? '展开清偿' : '展开决策'}
                 </button>
               )}
           </div>
@@ -145,14 +145,14 @@ export function BoardBottomDock({
       {/* 底部纯对称 4 键工具栏 */}
       {!shouldHideBottomDockForPending(showHumanPending ? (pending?.kind ?? null) : null) && (
         <footer className="safe-pad-bottom safe-pad-left safe-pad-right hud-dock-landscape-compact pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-2 pb-2 md:px-3 md:pb-3">
-          <div className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-border-bronze/85 bg-surface-parchment/96 px-2 py-1.5 shadow-(--shadow-hud) sm:gap-1.5 sm:px-2.5">
+          <div className="atlas-glass-surface pointer-events-auto flex items-center gap-1 rounded-2xl border px-2 py-1.5 sm:gap-1.5 sm:px-2.5">
             <button
               type="button"
               disabled={!humanCanUseMarket}
               aria-pressed={activeDrawer === 'items'}
               aria-label="打开道具与遗物"
               onClick={() => onToggleDrawer('items')}
-              className={`atlas-focus-ring relative flex h-11 min-w-[54px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:min-w-[82px] sm:flex-row sm:gap-1.5 sm:px-3.5 sm:text-label ${
+              className={`atlas-focus-ring relative flex h-11 min-w-[54px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:min-w-[82px] sm:flex-row sm:gap-1.5 sm:px-3.5 sm:text-[13px] ${
                 activeDrawer === 'items'
                   ? 'bg-primary text-ink-primary shadow-(--shadow-tile)'
                   : 'text-ink-primary enabled:hover:bg-surface-cloud/85'
@@ -176,7 +176,7 @@ export function BoardBottomDock({
               aria-pressed={activeDrawer === 'market'}
               aria-label="打开浮空黑市"
               onClick={() => onToggleDrawer('market')}
-              className={`atlas-focus-ring flex h-11 min-w-[54px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:min-w-[82px] sm:flex-row sm:gap-1.5 sm:px-3.5 sm:text-label ${
+              className={`atlas-focus-ring flex h-11 min-w-[54px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:min-w-[82px] sm:flex-row sm:gap-1.5 sm:px-3.5 sm:text-[13px] ${
                 activeDrawer === 'market'
                   ? 'bg-primary text-ink-primary shadow-(--shadow-tile)'
                   : 'text-ink-primary enabled:hover:bg-surface-cloud/85'
@@ -192,7 +192,7 @@ export function BoardBottomDock({
               aria-pressed={activeDrawer === 'estates'}
               aria-label="打开领地与抵押"
               onClick={() => onToggleDrawer('estates')}
-              className={`atlas-focus-ring flex h-11 min-w-[54px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:min-w-[82px] sm:flex-row sm:gap-1.5 sm:px-3.5 sm:text-label ${
+              className={`atlas-focus-ring flex h-11 min-w-[54px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:min-w-[82px] sm:flex-row sm:gap-1.5 sm:px-3.5 sm:text-[13px] ${
                 activeDrawer === 'estates'
                   ? 'bg-primary text-ink-primary shadow-(--shadow-tile)'
                   : 'text-ink-primary enabled:hover:bg-surface-cloud/85'
@@ -208,7 +208,7 @@ export function BoardBottomDock({
               aria-pressed={activeDrawer === 'talents'}
               aria-label="打开天赋与悬赏"
               onClick={() => onToggleDrawer('talents')}
-              className={`atlas-focus-ring flex h-11 min-w-[54px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:min-w-[82px] sm:flex-row sm:gap-1.5 sm:px-3.5 sm:text-label ${
+              className={`atlas-focus-ring flex h-11 min-w-[54px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:min-w-[82px] sm:flex-row sm:gap-1.5 sm:px-3.5 sm:text-[13px] ${
                 activeDrawer === 'talents'
                   ? 'bg-primary text-ink-primary shadow-(--shadow-tile)'
                   : 'text-ink-primary enabled:hover:bg-surface-cloud/85'

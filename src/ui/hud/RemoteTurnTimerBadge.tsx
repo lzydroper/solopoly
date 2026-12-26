@@ -95,7 +95,7 @@ export function RemoteTurnTimerBadge() {
       className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border px-2 text-caption font-semibold transition-colors md:h-9 md:px-2.5 ${toneClass}`}
     >
       <AtlasIcon id="badge_cooldown" size={14} />
-      <span className="hidden text-[11px] sm:inline">{ownerName}</span>
+      <span className="hidden max-w-[72px] truncate text-[11px] sm:inline">{ownerName}</span>
       <span className="font-numeric-badge min-w-[26px] text-center text-[12px] tabular-nums">
         {remainingSec}s
       </span>

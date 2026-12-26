@@ -25,6 +25,7 @@ import { getBlackMarketStallItemPrice } from '../../engine/progression.ts';
 import { FULL_INVENTORY_FALLBACK_GOLD } from '../../engine/settlement.ts';
 import type { GameConfig, GameState, PendingInteraction } from '../../engine/state.ts';
 import type { ClientGameCommand } from '../../state/gameStore.ts';
+import { CloseButton } from '../primitives/CloseButton.tsx';
 
 export type CollapsibleDecisionPending = Exclude<
   PendingInteraction,
@@ -51,23 +52,22 @@ export function PendingInteractionModal({
   dispatch,
   onCollapse,
 }: PendingInteractionModalProps) {
+  const collapseBtn = (
+    <CloseButton
+      size="sm"
+      label="收起"
+      ariaLabel="收起决策弹窗"
+      onClick={onCollapse}
+    />
+  );
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      className="safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-30 flex items-center justify-center bg-scrim-ink/55 p-4"
+      className="atlas-animate-backdrop safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-[45] flex items-center justify-center bg-scrim-ink/45 p-4 backdrop-blur-[3px]"
     >
-      <div className="atlas-scrollbar max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-border-bronze bg-surface-parchment p-5 shadow-(--shadow-modal)">
-        <div className="mb-2 flex justify-end">
-          <button
-            type="button"
-            onClick={onCollapse}
-            className="atlas-focus-ring min-h-[44px] min-w-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud px-3.5 text-caption font-medium text-ink-primary hover:bg-surface-parchment-alt"
-          >
-            收起
-          </button>
-        </div>
-
+      <div className="atlas-glass-panel atlas-animate-modal atlas-scrollbar max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border p-5">
         {pending.kind === 'TILE_ACTION' && (() => {
           const actor = gameState.players[pending.playerId];
           const rt = gameState.nodes[pending.nodeId];
@@ -79,7 +79,10 @@ export function PendingInteractionModal({
           const buyoutCost = calculateBuyoutCost(def.basePrice, rt.level, actor, config);
           return (
             <>
-              <h2 className="text-heading">{meta.name}（{def.name}）</h2>
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="text-heading text-ink-primary">{meta.name}（{def.name}）</h2>
+                {collapseBtn}
+              </div>
               <div className="mt-4 flex flex-col gap-2">
                 {pending.actions.includes('BUY') && (
                   <button
@@ -87,7 +90,7 @@ export function PendingInteractionModal({
                     onClick={() =>
                       dispatch({ type: 'BUY_PROPERTY', actorId: pending.playerId, nodeId: pending.nodeId })
                     }
-                    className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-4 text-label text-ink-primary hover:bg-primary-hover"
+                    className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-4 text-label text-ink-primary transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     购买领地（{buyPrice} 金币）
                   </button>
@@ -103,9 +106,9 @@ export function PendingInteractionModal({
                         isRemote: false,
                       })
                     }
-                    className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-4 text-label text-ink-primary hover:bg-primary-hover"
+                    className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-4 text-label text-ink-primary transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    就地升级（{upCost.gold}金 / {upCost.timber}木 / {upCost.crystal}晶）
+                    就地升级（{upCost.gold} 金币 / {upCost.timber} 建材 / {upCost.crystal} 秘晶）
                   </button>
                 )}
                 {pending.actions.includes('HOSTILE_BUYOUT') && (
@@ -114,15 +117,15 @@ export function PendingInteractionModal({
                     onClick={() =>
                       dispatch({ type: 'HOSTILE_BUYOUT', actorId: pending.playerId, nodeId: pending.nodeId })
                     }
-                    className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-danger px-4 text-label text-ink-inverse"
+                    className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-danger/70 bg-danger px-4 text-label text-ink-inverse transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    强买接管（{buyoutCost.gold}金 / {buyoutCost.crystal}晶）
+                    强买接管（{buyoutCost.gold} 金币 / {buyoutCost.crystal} 秘晶）
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => dispatch({ type: 'SKIP_TILE_ACTION', actorId: pending.playerId })}
-                  className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud px-4 text-label text-ink-primary"
+                  className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-hairline bg-surface-cloud px-4 text-label text-ink-primary transition-colors hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   跳过
                 </button>
@@ -133,9 +136,13 @@ export function PendingInteractionModal({
 
         {pending.kind === 'SHIELD_CHOICE' && (
           <>
-            <h2 className="text-heading text-danger">高额过路费：是否启用护盾？</h2>
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="text-heading text-danger">高额过路费：是否启用护盾？</h2>
+              {collapseBtn}
+            </div>
             <p className="mt-2 text-body text-ink-secondary">
-              原价 {pending.rawToll} 金币；消耗 1 层护盾降至 {pending.shieldedToll} 金币。
+              原价 <span className="font-numeric font-semibold text-ink-primary">{pending.rawToll}</span> 金币；消耗 1 层护盾降至{' '}
+              <span className="font-numeric font-semibold text-success">{pending.shieldedToll}</span> 金币。
             </p>
             <div className="mt-4 flex gap-2">
               <button
@@ -143,7 +150,7 @@ export function PendingInteractionModal({
                 onClick={() =>
                   dispatch({ type: 'RESOLVE_SHIELD_CHOICE', actorId: pending.playerId, useShield: true })
                 }
-                className="min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-bronze bg-primary text-label"
+                className="atlas-focus-ring min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-bronze bg-primary text-label text-ink-primary transition-colors hover:bg-primary-hover"
               >
                 使用护盾
               </button>
@@ -152,9 +159,9 @@ export function PendingInteractionModal({
                 onClick={() =>
                   dispatch({ type: 'RESOLVE_SHIELD_CHOICE', actorId: pending.playerId, useShield: false })
                 }
-                className="min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label"
+                className="atlas-focus-ring min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-hairline bg-surface-cloud text-label text-ink-primary transition-colors hover:bg-surface-parchment-alt"
               >
-                保留护盾全额支付
+                全额支付
               </button>
             </div>
           </>
@@ -162,14 +169,17 @@ export function PendingInteractionModal({
 
         {pending.kind === 'PORTAL_CHOICE' && (
           <>
-            <h2 className="text-heading">星界传送门</h2>
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="text-heading text-ink-primary">传送门</h2>
+              {collapseBtn}
+            </div>
             <div className="mt-4 flex gap-2">
               <button
                 type="button"
                 onClick={() =>
                   dispatch({ type: 'RESOLVE_PORTAL_CHOICE', actorId: pending.playerId, warp: true })
                 }
-                className="min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-bronze bg-primary text-label"
+                className="atlas-focus-ring min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-bronze bg-primary text-label text-ink-primary transition-colors hover:bg-primary-hover"
               >
                 跃迁并领 +1 秘晶
               </button>
@@ -178,7 +188,7 @@ export function PendingInteractionModal({
                 onClick={() =>
                   dispatch({ type: 'RESOLVE_PORTAL_CHOICE', actorId: pending.playerId, warp: false })
                 }
-                className="min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label"
+                className="atlas-focus-ring min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-hairline bg-surface-cloud text-label text-ink-primary transition-colors hover:bg-surface-parchment-alt"
               >
                 留在本地
               </button>
@@ -188,14 +198,17 @@ export function PendingInteractionModal({
 
         {pending.kind === 'FIRST_DISCOVERY_CHOICE' && (
           <>
-            <h2 className="text-heading text-relic">首登秘境奖励（3 选 1）</h2>
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="text-heading text-relic">首登秘境奖励（3 选 1）</h2>
+              {collapseBtn}
+            </div>
             <div className="mt-4 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={() =>
                   dispatch({ type: 'RESOLVE_FIRST_DISCOVERY', actorId: pending.playerId, choice: 'GOLD' })
                 }
-                className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary text-label"
+                className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary text-label text-ink-primary transition-colors hover:bg-primary-hover"
               >
                 +120 金币
               </button>
@@ -204,7 +217,7 @@ export function PendingInteractionModal({
                 onClick={() =>
                   dispatch({ type: 'RESOLVE_FIRST_DISCOVERY', actorId: pending.playerId, choice: 'MATERIALS' })
                 }
-                className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label"
+                className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-hairline bg-surface-cloud text-label text-ink-primary transition-colors hover:bg-surface-parchment-alt"
               >
                 +2 建材 +1 秘晶
               </button>
@@ -213,7 +226,7 @@ export function PendingInteractionModal({
                 onClick={() =>
                   dispatch({ type: 'RESOLVE_FIRST_DISCOVERY', actorId: pending.playerId, choice: 'ITEM' })
                 }
-                className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label"
+                className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-hairline bg-surface-cloud text-label text-ink-primary transition-colors hover:bg-surface-parchment-alt"
               >
                 +1 随机道具
               </button>
@@ -228,12 +241,17 @@ export function PendingInteractionModal({
           const canUseBlindBox = actor.cash < pending.blindBoxPrice || !inventoryFull;
           return (
             <>
-              <h2 className="text-heading">浮空黑市走私摊</h2>
-              <p className="mt-1 text-caption text-ink-secondary">
-                {formatTemplate(APP_COPY.marketStallPurchaseLimit, {
-                  limit: config.balance.market.stallPurchaseLimit,
-                })}
-              </p>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-heading text-ink-primary">奎桑提的神秘商店</h2>
+                  <p className="mt-1 text-caption text-ink-secondary">
+                    {formatTemplate(APP_COPY.marketStallPurchaseLimit, {
+                      limit: config.balance.market.stallPurchaseLimit,
+                    })}
+                  </p>
+                </div>
+                {collapseBtn}
+              </div>
               <div className="mt-4 flex flex-col gap-2">
                 {pending.offerItemIds.map((itemId, index) => {
                   const item = ITEM_DEFINITIONS[itemId];
@@ -252,7 +270,7 @@ export function PendingInteractionModal({
                           action: { kind: 'BUY_OFFER', index },
                         })
                       }
-                      className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud p-3 text-left text-label text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-50"
+                      className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border border-border-hairline bg-surface-cloud p-3 text-left text-label text-ink-primary transition-colors enabled:hover:border-border-bronze enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <span className="flex items-center justify-between gap-2">
                         <span className="text-title">{item.name}</span>
@@ -286,17 +304,13 @@ export function PendingInteractionModal({
                       action: { kind: 'BLIND_BOX' },
                     })
                   }
-                  className="atlas-focus-ring font-numeric-badge min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-3 text-label text-ink-primary enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-parchment-deep disabled:text-ink-muted"
+                  className="atlas-focus-ring font-numeric-badge min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary px-3 text-label text-ink-primary transition-colors enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  盲盒（{pending.blindBoxPrice} 金币）
-                  {actor.cash < pending.blindBoxPrice && (
-                    <>
-                      {' · '}
-                      {formatTemplate(APP_COPY.marketBlindBoxFallback, {
+                  {actor.cash < pending.blindBoxPrice
+                    ? formatTemplate(APP_COPY.marketBlindBoxFallback, {
                         timber: config.balance.market.blindBoxFallbackTimber,
-                      })}
-                    </>
-                  )}
+                      })
+                    : `抽盲盒 · ${pending.blindBoxPrice} 金币`}
                 </button>
                 {!canUseBlindBox && (
                   <p className="text-caption text-danger">
@@ -312,7 +326,7 @@ export function PendingInteractionModal({
                       action: { kind: 'SKIP' },
                     })
                   }
-                  className="min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label"
+                  className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-hairline bg-surface-cloud text-label text-ink-primary transition-colors hover:bg-surface-parchment-alt"
                 >
                   离开
                 </button>
@@ -327,7 +341,10 @@ export function PendingInteractionModal({
           if (!rt || !meta) return null;
           return (
             <>
-              <h2 className="text-heading">地貌重塑 · {meta.name}</h2>
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="text-heading text-ink-primary">地貌重塑 · {meta.name}</h2>
+                {collapseBtn}
+              </div>
               <p className="mt-2 text-body text-ink-secondary">{APP_COPY.terraformPrompt}</p>
               <div className="mt-4 grid grid-cols-2 gap-2">
                 {TERRAFORM_TARGET_TERRAINS.map((terrainId) => {
@@ -345,7 +362,7 @@ export function PendingInteractionModal({
                           terrain: terrainId,
                         })
                       }
-                      className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud p-3 text-left text-label text-ink-primary enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-50"
+                      className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border border-border-hairline bg-surface-cloud p-3 text-left text-label text-ink-primary transition-colors enabled:hover:border-border-bronze enabled:hover:bg-surface-parchment-alt disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <span className="block text-title">{def.name}</span>
                       <span className="font-numeric-badge mt-1 block text-caption text-ink-secondary">
@@ -365,20 +382,17 @@ export function PendingInteractionModal({
           const pool = rt?.rpsRobotPool ?? 0;
           return (
             <>
-              <h2 className="text-heading text-danger">
-                自动猜拳机器人 · {meta?.name ?? pending.nodeId}
-              </h2>
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="text-heading text-danger">
+                  自动猜拳机器人 · {meta?.name ?? pending.nodeId}
+                </h2>
+                {collapseBtn}
+              </div>
               <p className="mt-2 text-body text-ink-secondary">
-                {formatTemplate(APP_COPY.robotDuelPrompt, { pool })}
-              </p>
-              <p className="mt-1 text-caption text-ink-secondary">
-                胜：摧毁机器人并独吞{' '}
-                <span className="font-numeric-badge text-primary-deep">{pool}</span> 金币；
-                负（含平局）：强制反向并缴{' '}
-                <span className="font-numeric-badge text-danger">
-                  {config.balance.rpsRobotPenaltyGold}
-                </span>{' '}
-                金币入奖池。
+                {formatTemplate(APP_COPY.robotDuelPrompt, {
+                  pool,
+                  penalty: config.balance.rpsRobotPenaltyGold,
+                })}
               </p>
               <div className="mt-4">
                 <button
@@ -389,9 +403,9 @@ export function PendingInteractionModal({
                       actorId: pending.playerId,
                     })
                   }
-                  className="atlas-focus-ring min-h-[44px] w-full cursor-pointer rounded-md border border-border-bronze bg-primary px-4 text-label text-ink-primary hover:bg-primary-hover"
+                  className="atlas-focus-ring min-h-[44px] w-full cursor-pointer rounded-md border border-border-bronze bg-primary px-4 text-label text-ink-primary transition-colors hover:bg-primary-hover"
                 >
-                  投掷 1d6 决斗
+                  掷骰决斗
                 </button>
               </div>
             </>
@@ -404,7 +418,10 @@ export function PendingInteractionModal({
           if (!actor) return null;
           return (
             <>
-              <h2 className="text-heading">行囊已满 · 选择替换或弃置</h2>
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="text-heading text-ink-primary">行囊已满 · 选择替换或弃置</h2>
+                {collapseBtn}
+              </div>
               <p className="mt-2 text-body text-ink-secondary">
                 {formatTemplate(APP_COPY.itemOverflowPrompt, {
                   limit: MAX_INVENTORY_SIZE,
@@ -424,7 +441,7 @@ export function PendingInteractionModal({
                         replaceIndex: index,
                       })
                     }
-                    className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud px-3 py-2 text-left text-caption text-ink-primary hover:bg-surface-parchment-alt"
+                    className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border border-border-hairline bg-surface-cloud px-3 py-2 text-left text-caption text-ink-primary transition-colors hover:border-border-bronze hover:bg-surface-parchment-alt"
                   >
                     替换 #{index + 1}：{ITEM_DEFINITIONS[itemId].name}
                   </button>
@@ -440,9 +457,9 @@ export function PendingInteractionModal({
                       replaceIndex: null,
                     })
                   }
-                  className="atlas-focus-ring font-numeric-badge min-h-[44px] w-full cursor-pointer rounded-md border border-border-bronze bg-surface-cloud px-4 text-label text-ink-primary hover:bg-surface-parchment-alt"
+                  className="atlas-focus-ring font-numeric-badge min-h-[44px] w-full cursor-pointer rounded-md border border-border-hairline bg-surface-cloud px-4 text-label text-ink-primary transition-colors hover:bg-surface-parchment-alt"
                 >
-                  弃置「{incomingDef.name}」并折现 +{FULL_INVENTORY_FALLBACK_GOLD} 金币
+                  弃置换 +{FULL_INVENTORY_FALLBACK_GOLD} 金币
                 </button>
               </div>
             </>
@@ -463,17 +480,22 @@ export function PendingInteractionModal({
           if (!cost) return null;
           return (
             <>
-              <h2 className="text-heading text-ink-primary">
-                {formatTemplate(APP_COPY.lv4EvolutionTitle, { name: meta.name })}
-              </h2>
-              <p className="font-numeric-badge mt-1 text-caption text-ink-secondary">
-                {formatTemplate(APP_COPY.lv4EvolutionSubtitle, {
-                  gold: cost.gold,
-                  timber: cost.timber,
-                  crystal: cost.crystal,
-                })}
-              </p>
-              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-heading text-ink-primary">
+                    {formatTemplate(APP_COPY.lv4EvolutionTitle, { name: meta.name })}
+                  </h2>
+                  <p className="font-numeric-badge mt-1 text-caption text-ink-secondary">
+                    {formatTemplate(APP_COPY.lv4EvolutionSubtitle, {
+                      gold: cost.gold,
+                      timber: cost.timber,
+                      crystal: cost.crystal,
+                    })}
+                  </p>
+                </div>
+                {collapseBtn}
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={() =>
@@ -483,16 +505,31 @@ export function PendingInteractionModal({
                       branch: 'fortress',
                     })
                   }
-                  className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border border-danger bg-surface-cloud p-3 text-left hover:bg-surface-parchment-alt"
+                  className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border border-danger/60 bg-surface-cloud p-3 text-left transition-colors hover:bg-surface-parchment-alt"
                 >
-                  <span className="block text-title text-danger">虹吸收税要塞</span>
-                  <span className="font-numeric-badge mt-1 block text-caption text-ink-secondary">
-                    过路费修正 +{Math.round(config.balance.fortressTollBonus * 100)}% · 产出{' '}
-                    {FORTRESS_YIELD_MULTIPLIER.toFixed(2)}× · 敌踩存活掠夺{' '}
-                    {config.balance.fortressSiphonCrystal} 秘晶（或{' '}
-                    {config.balance.fortressSiphonTimberFallback} 建材）· 相邻己方地过路费 +
-                    {Math.round(config.balance.adjacentFortressTollBonus * 100)}%
-                  </span>
+                  <span className="block text-title text-danger">战争要塞</span>
+                  <div className="mt-2 space-y-1 text-caption text-ink-secondary">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="shrink-0 text-ink-muted">产出</span>
+                      <span className="font-numeric-badge text-right text-ink-primary">
+                        基准 ×{FORTRESS_YIELD_MULTIPLIER.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="shrink-0 text-ink-muted">过路费</span>
+                      <span className="font-numeric-badge text-right text-ink-primary">
+                        +{Math.round(config.balance.fortressTollBonus * 100)}%（邻格 +
+                        {Math.round(config.balance.adjacentFortressTollBonus * 100)}%）
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="shrink-0 text-ink-muted">特性</span>
+                      <span className="text-right text-ink-primary">
+                        踩中虹吸 {config.balance.fortressSiphonCrystal} 秘晶（或{' '}
+                        {config.balance.fortressSiphonTimberFallback} 建材）
+                      </span>
+                    </div>
+                  </div>
                 </button>
                 <button
                   type="button"
@@ -503,15 +540,30 @@ export function PendingInteractionModal({
                       branch: 'wonder',
                     })
                   }
-                  className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border border-border-bronze bg-surface-cloud p-3 text-left hover:bg-surface-parchment-alt"
+                  className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-lg border border-border-bronze/75 bg-surface-cloud p-3 text-left transition-colors hover:bg-surface-parchment-alt"
                 >
-                  <span className="block text-title text-primary-deep">永动囤积奇观</span>
-                  <span className="font-numeric-badge mt-1 block text-caption text-ink-secondary">
-                    产出 {WONDER_YIELD_MULTIPLIER.toFixed(2)}× · 过路费 +
-                    {Math.round(config.balance.wonderTollBonus * 100)}% · 建材 +1（限{' '}
-                    {MAX_TIMBER_OUTPUT_BASE}）· 秘晶 +1（限 {MAX_CRYSTAL_OUTPUT_BASE}）· 每{' '}
-                    {config.balance.periodicRewardIntervalTurns} 回合赠 1 随机道具
-                  </span>
+                  <span className="block text-title text-primary-deep">聚宝奇观</span>
+                  <div className="mt-2 space-y-1 text-caption text-ink-secondary">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="shrink-0 text-ink-muted">产出</span>
+                      <span className="font-numeric-badge text-right text-ink-primary">
+                        ×{WONDER_YIELD_MULTIPLIER.toFixed(2)} · +1 建材（限 {MAX_TIMBER_OUTPUT_BASE}）· +1 秘晶（限{' '}
+                        {MAX_CRYSTAL_OUTPUT_BASE}）
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="shrink-0 text-ink-muted">过路费</span>
+                      <span className="font-numeric-badge text-right text-ink-primary">
+                        +{Math.round(config.balance.wonderTollBonus * 100)}%
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="shrink-0 text-ink-muted">特性</span>
+                      <span className="text-right text-ink-primary">
+                        每 {config.balance.periodicRewardIntervalTurns} 回合赠 1 随机道具
+                      </span>
+                    </div>
+                  </div>
                 </button>
               </div>
               <div className="mt-3">
@@ -524,7 +576,7 @@ export function PendingInteractionModal({
                       cancel: true,
                     })
                   }
-                  className="atlas-focus-ring min-h-[44px] w-full cursor-pointer rounded-md border border-border-hairline bg-surface-cloud px-4 text-label text-ink-secondary hover:text-ink-primary"
+                  className="atlas-focus-ring min-h-[44px] w-full cursor-pointer rounded-md border border-border-hairline bg-surface-cloud px-4 text-label text-ink-secondary transition-colors hover:text-ink-primary"
                 >
                   {pending.isRemote ? '暂不进化（退还远程敕建卷）' : '暂不进化（不消耗资源）'}
                 </button>
@@ -536,11 +588,19 @@ export function PendingInteractionModal({
         {pending.kind === 'MYSTERY_CHOICE' && (() => {
           const event = MYSTERY_EVENTS[pending.eventId];
           if (!event) {
-            return <p className="text-body text-danger">奇遇事件数据缺失。</p>;
+            return (
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-body text-danger">奇遇事件数据缺失。</p>
+                {collapseBtn}
+              </div>
+            );
           }
           return (
             <>
-              <h2 className="text-heading text-relic">{event.title}</h2>
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="text-heading text-relic">{event.title}</h2>
+                {collapseBtn}
+              </div>
               <p className="mt-2 text-body text-ink-secondary">{event.description}</p>
               <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                 {(['SAFE', 'RISKY'] as const).map((choice) => (
@@ -554,7 +614,7 @@ export function PendingInteractionModal({
                         choice,
                       })
                     }
-                    className="atlas-focus-ring min-h-[44px] flex-1 cursor-pointer rounded-md border border-border-bronze bg-surface-cloud p-3 text-left text-label text-ink-primary hover:bg-surface-parchment-alt"
+                    className="atlas-focus-ring min-h-[44px] flex-1 cursor-pointer rounded-lg border border-border-hairline bg-surface-cloud p-3 text-left text-label text-ink-primary transition-colors hover:border-border-bronze hover:bg-surface-parchment-alt"
                   >
                     <span className="block text-title">
                       {event.choices[choice].label}

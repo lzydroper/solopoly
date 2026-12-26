@@ -40,10 +40,10 @@ export interface CameraUiState {
 }
 
 const DEFAULT_CAMERA_UI: CameraUiState = {
-  zoom: 0.72,
+  zoom: 0.92,
   canZoomIn: true,
   canZoomOut: true,
-  autoFollow: false,
+  autoFollow: true,
 };
 
 interface UiStoreState {

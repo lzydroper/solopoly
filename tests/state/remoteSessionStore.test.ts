@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
 import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
 import { createInitialGameState } from '../../src/engine/state.ts';
@@ -261,6 +261,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
     const toasts: Array<{ message: string; tone?: string }> = [];
     const unsubToast = runtimeBus.on('ui:showToast', (payload) => toasts.push(payload));
 
+    vi.useFakeTimers();
     try {
       useGameStore.getState().connectRemoteRoom(joinResult, {
         createWebSocket: () => fakeSocket,
@@ -337,7 +338,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
       });
       expect(useGameStore.getState().nextClientSeq.seat_1).toBe(2);
 
-      // 3. game:endlessEntered by seat_2 triggers battleLog & ui:showToast for seat_1
+      // 3. game:endlessEntered by seat_2 queues behind talent:unlocked (500ms) in FIFO order and triggers toast/log on arrival
       fakeSocket.emitServer({
         type: 'GAME_EVENTS',
         roomCode: 'M9K4P2',
@@ -353,13 +354,15 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
           pendingInteraction: null,
         },
       });
+      vi.advanceTimersByTime(550);
       expect(toasts.some((t) => t.message.includes('联机乙') && t.message.includes('无尽'))).toBe(true);
       expect(
-        useGameStore.getState().battleLogs.some((l) => l.message.includes('无尽囤积模式')),
+        useGameStore.getState().battleLogs.some((l) => l.message.includes('无尽模式')),
       ).toBe(true);
     } finally {
       unsubToast();
       useGameStore.getState().disconnectRemoteRoom();
+      vi.useRealTimers();
     }
   });
 
@@ -756,6 +759,156 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
     } finally {
       useGameStore.getState().disconnectRemoteRoom();
       useUiStore.getState().returnToLobby();
+    }
+  });
+
+  it('stages remote timerMeta handover and queues back-to-back timed GAME_EVENTS cleanly (M4 + Phase 4.3)', () => {
+    vi.useFakeTimers();
+    const baseState = createInitialGameState(
+      {
+        seed: 'remote-staged-timer',
+        humanName: '领主甲',
+        seats: [
+          { id: 'seat_1', name: '领主甲', isHuman: true },
+          { id: 'seat_2', name: '领主乙', isHuman: true },
+        ],
+        ruleProfile: 'multiplayer-symmetric',
+        pressureMode: 'standard',
+        victoryMode: 'dual',
+        cashGoal: 15000,
+        bountiesEnabled: true,
+      },
+      { map: ARCHIPELAGO_V2_MAP, balance: DEFAULT_BALANCE_CONFIG },
+    );
+
+    const fakeSocket = new FakeSocket();
+    const joinResult: RoomJoinResult = {
+      roomCode: 'TMR429',
+      seatId: 'seat_1',
+      playerId: 'seat_1',
+      sessionToken: 'tok_tmr429',
+      wsPath: '/ws/rooms/TMR429?token=tok_tmr429',
+      invitePath: '/?room=TMR429',
+      snapshot: {
+        roomCode: 'TMR429',
+        phase: 'PLAYING',
+        hostSeatId: 'seat_1',
+        maxSeats: 6,
+        seats: [
+          {
+            seatId: 'seat_1',
+            playerId: 'seat_1',
+            displayName: '领主甲',
+            isAi: false,
+            aiProfileId: null,
+            connected: true,
+            autopilot: false,
+            ready: true,
+          },
+          {
+            seatId: 'seat_2',
+            playerId: 'seat_2',
+            displayName: '领主乙',
+            isAi: false,
+            aiProfileId: null,
+            connected: true,
+            autopilot: false,
+            ready: true,
+          },
+        ],
+        config: { ...DEFAULT_ROOM_CONFIG, turnDurationSec: 30, aiFillProfiles: [] },
+        stateVersion: 1,
+        serverTimeMs: 10_000,
+        turnDeadlineMs: 40_000,
+        timerOwnerId: 'seat_1',
+        turnDurationSec: 30,
+        gameState: baseState as never,
+      },
+    };
+
+    try {
+      useGameStore.getState().connectRemoteRoom(joinResult, {
+        createWebSocket: () => fakeSocket,
+      });
+      fakeSocket.open();
+
+      const stateAfterBatch1 = {
+        ...baseState,
+        players: {
+          ...baseState.players,
+          seat_1: {
+            ...baseState.players.seat_1!,
+            talents: ['expedition_dividend' as const],
+          },
+        },
+      };
+      const stateAfterBatch2 = {
+        ...stateAfterBatch1,
+        activePlayerId: 'seat_2',
+        activePlayerIndex: 1,
+        nodes: {
+          ...stateAfterBatch1.nodes,
+          harbor_02: {
+            ...stateAfterBatch1.nodes.harbor_02!,
+            ownerId: 'seat_1',
+            level: 1,
+          },
+        },
+      };
+
+      // Batch 1 (500ms talent:unlocked) carries next timer owner seat_2
+      fakeSocket.emitServer({
+        type: 'GAME_EVENTS',
+        roomCode: 'TMR429',
+        stateVersion: 2,
+        serverTimeMs: 11_000,
+        turnDeadlineMs: 41_000,
+        timerOwnerId: 'seat_2',
+        turnDurationSec: 30,
+        actorId: 'seat_1',
+        clientSeq: 1,
+        events: [{ type: 'talent:unlocked', playerId: 'seat_1', talentId: 'expedition_dividend', crystalPaid: 1 }],
+        nextState: stateAfterBatch1,
+      });
+
+      // Immediately after Batch 1 arrives: stateVersion updated, but timerOwnerId MUST NOT spoil seat_2 yet!
+      expect(useGameStore.getState().remoteRoom?.stateVersion).toBe(2);
+      expect(useGameStore.getState().remoteRoom?.timerOwnerId).toBe('seat_1');
+      expect(useGameStore.getState().isPlaybackBusy).toBe(true);
+
+      // Batch 2 (500ms property:bought) arrives mid-flight while Batch 1 is still playing
+      fakeSocket.emitServer({
+        type: 'GAME_EVENTS',
+        roomCode: 'TMR429',
+        stateVersion: 3,
+        serverTimeMs: 11_200,
+        turnDeadlineMs: 45_000,
+        timerOwnerId: 'seat_2',
+        turnDurationSec: 30,
+        actorId: 'seat_1',
+        clientSeq: 2,
+        events: [{ type: 'property:bought', playerId: 'seat_1', nodeId: 'harbor_02', pricePaid: 200 }],
+        nextState: stateAfterBatch2,
+      });
+      expect(useGameStore.getState().remoteRoom?.stateVersion).toBe(3);
+      // Batch 2's harbor_02 purchase has not started yet
+      expect(useGameStore.getState().gameState.nodes.harbor_02?.ownerId).toBeNull();
+
+      // Advance 500ms -> Batch 1 finishes, Batch 2 starts and projects harbor_02 ownership
+      vi.advanceTimersByTime(500);
+      expect(useGameStore.getState().isPlaybackBusy).toBe(true);
+      expect(useGameStore.getState().gameState.nodes.harbor_02?.ownerId).toBe('seat_1');
+
+      // Advance another 500ms -> Batch 2 finishes, playback idle, final timerMeta & activePlayerId aligned
+      vi.advanceTimersByTime(500);
+      expect(useGameStore.getState().isPlaybackBusy).toBe(false);
+      expect(useGameStore.getState().gameState.activePlayerId).toBe('seat_2');
+      expect(useGameStore.getState().remoteRoom?.timerOwnerId).toBe('seat_2');
+      expect(useGameStore.getState().remoteRoom?.turnDeadlineMs).toBe(45_000);
+    } finally {
+      useGameStore.getState().disconnectRemoteRoom();
+      useUiStore.getState().returnToLobby();
+      vi.useRealTimers();
     }
   });
 });

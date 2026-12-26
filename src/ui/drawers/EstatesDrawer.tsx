@@ -19,6 +19,7 @@ import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { IslandId, NodeId } from '../../types/ids.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
+import { SegmentedControl } from '../primitives/SegmentedControl.tsx';
 import { DrawerShell } from './DrawerShell.tsx';
 
 interface EstatesDrawerProps {
@@ -109,69 +110,49 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
       title={APP_COPY.estatesDrawerTitle}
       onClose={closeDrawer}
     >
-      {/* 宝库阶位 & 回港清算预估紧凑横幅卡 */}
-      <section className="mb-3 rounded-xl border border-border-bronze/80 bg-surface-cloud/95 px-3.5 py-2.5 shadow-(--shadow-tile)">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-parchment">
-              <AtlasIcon id="badge_vault" size={18} />
+      {/* 顶部单行宝库概览数值条 */}
+      <section className="mb-2.5 rounded-xl border border-border-hairline/90 bg-surface-cloud/95 px-3 py-2 shadow-(--shadow-tile)">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <AtlasIcon id="badge_vault" size={16} className="shrink-0" />
+            <span className="text-label font-bold text-primary-deep">
+              宝库 Lv.{vaultSummary.currentTier.level} ·{' '}
+              {VAULT_LEVEL_NAMES[vaultSummary.currentTier.level] ?? '行囊'}
             </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-label font-bold text-primary-deep">
-                  宝库 Lv.{vaultSummary.currentTier.level} ·{' '}
-                  {VAULT_LEVEL_NAMES[vaultSummary.currentTier.level] ?? '行囊'}
-                </span>
-                <span className="font-numeric-badge rounded-md bg-surface-parchment px-1.5 py-0.5 text-[11px] text-ink-primary">
-                  产值 ×{vaultSummary.currentTier.baseYieldMultiplier.toFixed(1)}
-                </span>
-                <span className="font-numeric-badge rounded-md bg-warning-soft/80 px-1.5 py-0.5 text-[11px] text-warning">
-                  回港分红 +{Math.round(vaultSummary.currentTier.settlementBonusRatio * 100)}%
-                </span>
-              </div>
-              <div className="font-numeric-badge mt-0.5 text-[11px] text-ink-secondary">
-                {vaultSummary.nextTier ? (
-                  <>
-                    累计清算 {human.cumulativeSettledGold.toLocaleString('en-US')} /{' '}
-                    {vaultSummary.nextTier.cumulativeCashThreshold.toLocaleString('en-US')}（距
-                    Lv.{vaultSummary.nextTier.level}{' '}
-                    {VAULT_LEVEL_NAMES[vaultSummary.nextTier.level] ?? ''} 差{' '}
-                    {Math.max(
-                      0,
-                      vaultSummary.nextTier.cumulativeCashThreshold - human.cumulativeSettledGold,
-                    ).toLocaleString('en-US')}
-                    ）
-                  </>
-                ) : (
-                  <>
-                    累计清算 {human.cumulativeSettledGold.toLocaleString('en-US')} · 已达最高阶宝库
-                  </>
-                )}
-              </div>
-            </div>
+            <span className="font-numeric-badge rounded bg-surface-parchment px-1.5 py-0.5 text-[11px] text-ink-primary">
+              产值 ×{vaultSummary.currentTier.baseYieldMultiplier.toFixed(1)}
+            </span>
+            <span className="font-numeric-badge rounded bg-warning-soft/80 px-1.5 py-0.5 text-[11px] text-warning">
+              分红 +{Math.round(vaultSummary.currentTier.settlementBonusRatio * 100)}%
+            </span>
+            <span className="font-numeric text-[11px] text-ink-muted">
+              {vaultSummary.nextTier
+                ? `清算 ${human.cumulativeSettledGold.toLocaleString('en-US')}/${vaultSummary.nextTier.cumulativeCashThreshold.toLocaleString('en-US')}`
+                : '已满阶'}
+            </span>
           </div>
 
           <div className="font-numeric-badge flex flex-wrap items-center gap-1.5 text-[11px] text-ink-primary">
-            <span className="rounded-md bg-surface-parchment px-2 py-0.5 text-ink-secondary">
-              有效领地 {vaultSummary.settlement.ownedUnmortgagedCount}
+            <span className="rounded bg-surface-parchment px-1.5 py-0.5 text-ink-secondary">
+              有效 {vaultSummary.settlement.ownedUnmortgagedCount}
             </span>
-            <span className="inline-flex items-center gap-1 rounded-md bg-surface-parchment px-2 py-0.5 text-primary-deep">
+            <span className="inline-flex items-center gap-1 rounded bg-surface-parchment px-1.5 py-0.5 text-primary-deep">
               <AtlasIcon id="tile_checkpoint" size={12} />
               <span>
-                {human.stamps.length}/{MAX_STAMPS} 回港预计 +
-                {vaultSummary.settlement.goldEarned.toLocaleString('en-US')}金
+                {human.stamps.length}/{MAX_STAMPS} 回港 +
+                {vaultSummary.settlement.goldEarned.toLocaleString('en-US')} 金币
                 {vaultSummary.settlement.timberEarned > 0
-                  ? ` +${vaultSummary.settlement.timberEarned}木`
+                  ? ` +${vaultSummary.settlement.timberEarned} 建材`
                   : ''}
                 {vaultSummary.settlement.crystalEarned > 0
-                  ? ` +${vaultSummary.settlement.crystalEarned}晶`
+                  ? ` +${vaultSummary.settlement.crystalEarned} 秘晶`
                   : ''}
               </span>
             </span>
           </div>
         </div>
 
-        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-parchment-deep/85">
+        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-parchment-deep/85">
           <div
             className="h-full rounded-full bg-primary transition-all"
             style={{ width: `${vaultSummary.progressPct}%` }}
@@ -179,45 +160,32 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
         </div>
       </section>
 
-      {/* 岛屿筛选条 + 右侧「出售」入口（直入地图高亮抵押/抛售/赎回界面） */}
+      {/* 岛屿筛选条 + 右侧「地图处置」入口 */}
       <div className="flex items-center justify-between gap-2">
-        <div className="atlas-scrollbar flex min-w-0 flex-1 flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-          <button
-            type="button"
-            onClick={() => setIslandFilter('all')}
-            aria-pressed={islandFilter === 'all'}
-            className={`atlas-focus-ring shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3 py-1.5 text-caption font-medium transition-colors ${
-              islandFilter === 'all'
-                ? 'border-border-bronze bg-primary text-ink-primary'
-                : 'border-border-hairline bg-surface-cloud text-ink-secondary hover:bg-surface-parchment-alt'
-            }`}
-          >
-            全部
-          </button>
-          {(Object.keys(ISLAND_DEFINITIONS) as IslandId[]).map((islandId) => (
-            <button
-              key={islandId}
-              type="button"
-              onClick={() => setIslandFilter(islandId)}
-              aria-pressed={islandFilter === islandId}
-              className={`atlas-focus-ring shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3 py-1.5 text-caption font-medium transition-colors ${
-                islandFilter === islandId
-                  ? 'border-border-bronze bg-primary text-ink-primary'
-                  : 'border-border-hairline bg-surface-cloud text-ink-secondary hover:bg-surface-parchment-alt'
-              }`}
-            >
-              {ISLAND_DEFINITIONS[islandId].name.slice(0, 4)}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          ariaLabel="按岛屿筛选领地"
+          role="radiogroup"
+          size="sm"
+          scrollable
+          value={islandFilter}
+          onChange={setIslandFilter}
+          className="min-w-0 flex-1"
+          options={[
+            { value: 'all', label: '全部' },
+            ...(Object.keys(ISLAND_DEFINITIONS) as IslandId[]).map((islandId) => ({
+              value: islandId,
+              label: ISLAND_DEFINITIONS[islandId].shortName,
+            })),
+          ]}
+        />
 
         <button
           type="button"
           disabled={!canAct || disposableCount === 0}
           onClick={onEnterSellMode}
-          className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-lg border border-danger/65 bg-danger-soft px-3.5 text-caption font-semibold text-danger transition-colors enabled:hover:bg-danger enabled:hover:text-ink-inverse disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/60 disabled:text-ink-muted"
+          className="atlas-focus-ring min-h-[42px] shrink-0 cursor-pointer rounded-xl border border-danger/60 bg-danger-soft px-3.5 text-caption font-semibold text-danger transition-colors enabled:hover:bg-danger enabled:hover:text-ink-inverse disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep/60 disabled:text-ink-muted disabled:opacity-45"
         >
-          出售
+          地图处置
         </button>
       </div>
 
@@ -242,9 +210,9 @@ export function EstatesDrawer({ onFocusNode, onEnterSellMode }: EstatesDrawerPro
           {ownedNodes.map((item) => {
             const { meta, rt, yieldInfo, tollInfo, synergy } = item;
             const yieldParts = [
-              yieldInfo.gold > 0 ? `${yieldInfo.gold}金` : '',
-              yieldInfo.timber > 0 ? `${yieldInfo.timber}木` : '',
-              yieldInfo.crystal > 0 ? `${yieldInfo.crystal}晶` : '',
+              yieldInfo.gold > 0 ? `${yieldInfo.gold}金币` : '',
+              yieldInfo.timber > 0 ? `${yieldInfo.timber}建材` : '',
+              yieldInfo.crystal > 0 ? `${yieldInfo.crystal}秘晶` : '',
             ].filter(Boolean);
             const evolutionShort =
               rt.evolution === 'fortress' ? '要塞' : rt.evolution === 'wonder' ? '奇观' : '';

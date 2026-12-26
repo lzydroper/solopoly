@@ -37,7 +37,7 @@ describe('Story 4.4 onboarding hints (R1-R3)', () => {
     const emojiPattern = /\p{Extended_Pictographic}/u;
     expect(ONBOARDING_HINTS).toHaveLength(3);
     expect(ONBOARDING_HINTS.map((h) => h.turn)).toEqual([1, 2, 3]);
-    expect(ONBOARDING_HINTS[0]?.message).toContain('火漆印章');
+    expect(ONBOARDING_HINTS[0]?.message).toContain('区域印章');
     expect(ONBOARDING_HINTS[1]?.message).toContain('野外远征税');
     expect(ONBOARDING_HINTS[2]?.message).toContain('岔路预判卡');
     for (const hint of ONBOARDING_HINTS) {

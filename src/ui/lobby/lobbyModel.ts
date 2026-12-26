@@ -44,18 +44,18 @@ export interface VictoryModeOption {
 export const VICTORY_MODE_OPTIONS: readonly VictoryModeOption[] = Object.freeze([
   {
     id: 'dual',
-    label: '标准双轨',
-    shortDesc: '净现金达标或淘汰全部对手即可宣告胜利，胜后可转无尽囤积',
+    label: '胜利',
+    shortDesc: '金币达标或淘汰全部对手即可获胜，胜后可继续无尽模式',
   },
   {
     id: 'elimination',
-    label: '仅淘汰清场',
-    shortDesc: '关闭现金达标，唯有让所有对手资金链断裂方可登顶',
+    label: '淘汰胜利',
+    shortDesc: '关闭金币达标，淘汰所有对手即可获胜',
   },
   {
     id: 'sandbox',
-    label: '纯无尽沙盒',
-    shortDesc: '无胜负终局限制，自由囤积、进化奇观并探索全岛秘境',
+    label: '无尽模式',
+    shortDesc: '无胜负终局限制，自由扩张并探索全岛',
   },
 ] as const);
 
@@ -227,9 +227,9 @@ export function formatVictoryModeBadge(summary: ActiveRunSummary): string {
     return '无尽模式';
   }
   if (summary.victoryMode === 'elimination') {
-    return '淘汰清场';
+    return '淘汰胜利';
   }
-  return `标准双轨 · ${summary.cashGoal.toLocaleString('en-US')} 金`;
+  return `胜利 · ${summary.cashGoal.toLocaleString('en-US')} 金币`;
 }
 
 export function parseRoomCodeFromSearch(search: string): string | null {

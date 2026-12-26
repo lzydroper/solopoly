@@ -14,7 +14,7 @@ export const ONBOARDING_HINTS: readonly OnboardingHintDefinition[] = Object.free
     id: 'onboarding_r1_stamps',
     turn: 1,
     title: '远征点拨 · 1/3',
-    message: '前往 5 座外岛踩检查点盖火漆印章，回起锚港爆发清算。',
+    message: '前往 5 座外岛踩检查点盖区域印章，回起锚港爆发清算。',
   },
   {
     id: 'onboarding_r2_tax',

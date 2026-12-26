@@ -74,7 +74,7 @@ function resolveBridgeFocusNode(config: GameConfig, bridgeId: string): NodeId | 
 
 /**
  * 纯过滤提取高优战况摘要（仅保留断桥/开桥、强买、Lv.4 进化、掠夺/要塞虹吸、
- * 机器人大奖爆破、破产淘汰与 AI 逼近 80% 净现金急报），绝不刷屏琐碎移动日志。
+ * 机器人大奖爆破、破产淘汰与 AI 逼近 80% 金币急报），绝不刷屏琐碎移动日志。
  */
 export function extractBattleTickerEntries(
   _prevState: GameState,
@@ -137,7 +137,7 @@ export function extractBattleTickerEntries(
       case 'property:evolved': {
         const actor = resolvePlayerName(nextState, ev.playerId);
         const node = resolveNodeName(config, ev.nodeId);
-        const branchName = ev.branch === 'fortress' ? '虹吸收税要塞' : '永动囤积奇观';
+        const branchName = ev.branch === 'fortress' ? '战争要塞' : '聚宝奇观';
         entries.push({
           id: makeId(`ev${i}_evolution`),
           turn,
@@ -246,7 +246,7 @@ export function extractBattleTickerEntries(
     }
   }
 
-  // AI 净现金逼近胜利目标 >= 80%（config.balance.aiWarningGoalRatio）朱红急报（带去重与跌破重触发）
+  // AI 金币逼近胜利目标 >= 80%（config.balance.aiWarningGoalRatio）朱红急报（带去重与跌破重触发）
   const warnedSet = new Set<PlayerId>(warnedAiIds);
   const nextWarnedSet = new Set<PlayerId>();
   const warningEnabled =
@@ -363,7 +363,7 @@ export function extractBattleLogEntries(
           turn: ev.turn,
           tone: 'neutral',
           major: false,
-          message: `${actor} 缴纳野外远征税 -${ev.amount} 金`,
+          message: `${actor} 缴纳野外远征税 -${ev.amount} 金币`,
           actorId: ev.playerId,
           focusNodeId: nextState.players[ev.playerId]?.position,
         });
@@ -387,9 +387,9 @@ export function extractBattleLogEntries(
 
       case 'harbor:settled': {
         const actor = resolvePlayerName(nextState, ev.playerId);
-        const parts = [`+${ev.goldEarned} 金`];
-        if (ev.timberEarned > 0) parts.push(`+${ev.timberEarned} 木`);
-        if (ev.crystalEarned > 0) parts.push(`+${ev.crystalEarned} 晶`);
+        const parts = [`+${ev.goldEarned} 金币`];
+        if (ev.timberEarned > 0) parts.push(`+${ev.timberEarned} 建材`);
+        if (ev.crystalEarned > 0) parts.push(`+${ev.crystalEarned} 秘晶`);
         logs.push({
           id: makeId(`ev${i}_harbor`),
           turn,
@@ -410,7 +410,7 @@ export function extractBattleLogEntries(
           turn,
           tone: 'info',
           major: false,
-          message: `${actor} 斥资 ${ev.pricePaid} 金购入「${node}」`,
+          message: `${actor} 斥资 ${ev.pricePaid} 金币购入「${node}」`,
           actorId: ev.playerId,
           focusNodeId: ev.nodeId,
         });
@@ -456,7 +456,7 @@ export function extractBattleLogEntries(
       case 'property:evolved': {
         const actor = resolvePlayerName(nextState, ev.playerId);
         const node = resolveNodeName(config, ev.nodeId);
-        const branchName = ev.branch === 'fortress' ? '虹吸收税要塞' : '永动囤积奇观';
+        const branchName = ev.branch === 'fortress' ? '战争要塞' : '聚宝奇观';
         logs.push({
           id: makeId(`ev${i}_evolve`),
           turn,
@@ -481,7 +481,7 @@ export function extractBattleLogEntries(
           turn,
           tone: 'neutral',
           major: false,
-          message: `${actor} 抵押「${node}」筹得 +${ev.goldReceived} 金`,
+          message: `${actor} 抵押「${node}」筹得 +${ev.goldReceived} 金币`,
           actorId: ev.playerId,
           focusNodeId: ev.nodeId,
         });
@@ -496,7 +496,7 @@ export function extractBattleLogEntries(
           turn,
           tone: 'warning',
           major: false,
-          message: `${actor} 永久抛售「${node}」变现 +${ev.goldReceived} 金`,
+          message: `${actor} 永久抛售「${node}」变现 +${ev.goldReceived} 金币`,
           actorId: ev.playerId,
           focusNodeId: ev.nodeId,
         });
@@ -511,7 +511,7 @@ export function extractBattleLogEntries(
           turn,
           tone: 'info',
           major: false,
-          message: `${actor} 支付 ${ev.goldPaid} 金赎回「${node}」`,
+          message: `${actor} 支付 ${ev.goldPaid} 金币赎回「${node}」`,
           actorId: ev.playerId,
           focusNodeId: ev.nodeId,
         });
@@ -527,7 +527,7 @@ export function extractBattleLogEntries(
           turn,
           tone: ev.payerId === viewerPlayerId ? 'danger' : 'neutral',
           major: false,
-          message: `${payer} 经过「${node}」向 ${owner} 支付过路费 ${ev.amount} 金${ev.shieldUsed ? '（护盾减伤）' : ''}`,
+          message: `${payer} 经过「${node}」向 ${owner} 支付过路费 ${ev.amount} 金币${ev.shieldUsed ? '（护盾减伤）' : ''}`,
           actorId: ev.payerId,
           focusNodeId: ev.nodeId,
         });
@@ -542,7 +542,7 @@ export function extractBattleLogEntries(
           turn,
           tone: 'success',
           major: false,
-          message: `${actor} 巡视己方「${node}」获得补贴 +${ev.goldEarned} 金`,
+          message: `${actor} 巡视己方「${node}」获得补贴 +${ev.goldEarned} 金币`,
           actorId: ev.playerId,
           focusNodeId: ev.nodeId,
         });
@@ -558,7 +558,7 @@ export function extractBattleLogEntries(
           turn,
           tone: 'neutral',
           major: false,
-          message: `${actor} 在浮空黑市${verb} ${ev.quantity} ${resName}（${ev.total} 金）`,
+          message: `${actor} 在浮空黑市${verb} ${ev.quantity} ${resName}（${ev.total} 金币）`,
           actorId: ev.playerId,
         });
         break;
@@ -647,7 +647,7 @@ export function extractBattleLogEntries(
           major: false,
           message: ev.won
             ? `${actor} 在「${node}」猜拳比骰胜出（${ev.challengerRoll} vs ${ev.robotRoll}）`
-            : `${actor} 在「${node}」猜拳落败（${ev.challengerRoll} vs ${ev.robotRoll}），缴 ${ev.penaltyGold} 金入奖池并折返`,
+            : `${actor} 在「${node}」猜拳落败（${ev.challengerRoll} vs ${ev.robotRoll}），缴 ${ev.penaltyGold} 金币入奖池并折返`,
           actorId: ev.playerId,
           focusNodeId: ev.nodeId,
         });
@@ -679,7 +679,7 @@ export function extractBattleLogEntries(
           turn,
           tone: 'warning',
           major: false,
-          message: `${victim} 在「${node}」触发绝对路障停步并罚金 ${ev.amount} 金`,
+          message: `${victim} 在「${node}」触发绝对路障停步并罚金 ${ev.amount} 金币`,
           actorId: ev.victimId,
           focusNodeId: ev.nodeId,
         });
@@ -743,7 +743,7 @@ export function extractBattleLogEntries(
           turn,
           tone: 'info',
           major: false,
-          message: `${actor} 经星门跃迁至「${toNode}」${ev.crystalEarned > 0 ? `（+${ev.crystalEarned} 晶）` : ''}`,
+          message: `${actor} 经传送门跃迁至「${toNode}」${ev.crystalEarned > 0 ? `（+${ev.crystalEarned} 秘晶）` : ''}`,
           actorId: ev.playerId,
           focusNodeId: ev.toNodeId,
         });
@@ -758,7 +758,7 @@ export function extractBattleLogEntries(
           turn,
           tone: 'warning',
           major: false,
-          message: `${actor} 踏入「${node}」险地：-${ev.goldLost} 金${ev.crystalFound > 0 ? ` / +${ev.crystalFound} 晶` : ''}`,
+          message: `${actor} 踏入「${node}」险地：-${ev.goldLost} 金币${ev.crystalFound > 0 ? ` / +${ev.crystalFound} 秘晶` : ''}`,
           actorId: ev.playerId,
           focusNodeId: ev.nodeId,
         });
@@ -827,7 +827,7 @@ export function extractBattleLogEntries(
           turn: ev.turn,
           tone: 'info',
           major: true,
-          message: `${actor} 选择转入无尽囤积模式，取消净现金封顶上限`,
+          message: `${actor} 选择转入无尽模式，取消金币封顶上限`,
           actorId: ev.playerId,
         });
         break;

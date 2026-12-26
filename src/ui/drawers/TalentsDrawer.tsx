@@ -1,9 +1,5 @@
 import { Fragment, useState } from 'react';
-import {
-  APP_COPY,
-  ERROR_MESSAGE_TEMPLATES,
-  formatTemplate,
-} from '../../config/copyTemplates.ts';
+import { APP_COPY } from '../../config/copyTemplates.ts';
 import { TOTAL_RELIC_COUNT } from '../../config/constants.ts';
 import {
   BOUNTY_DEFINITIONS,
@@ -18,6 +14,7 @@ import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { TalentId } from '../../types/ids.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
+import { SegmentedControl } from '../primitives/SegmentedControl.tsx';
 import { DrawerShell } from './DrawerShell.tsx';
 
 type TalentsSubTab = 'tree' | 'bounties';
@@ -52,14 +49,19 @@ export function TalentsDrawer() {
   const renderTalentCard = (talent: TalentDefinition) => {
     const unlocked = human.talents.includes(talent.id);
     const check = evaluateTalentUnlock(gameState, localPlayerId, talent.id);
-    const disabledReason =
-      !unlocked && !check.canUnlock && check.reasonCode
-        ? formatTemplate(ERROR_MESSAGE_TEMPLATES[check.reasonCode], check.reasonParams)
-        : '';
+    const disabledReason = (() => {
+      if (unlocked || check.canUnlock) return '';
+      if (check.reasonCode === 'TALENT_PREREQUISITE_MISSING') return '需前置天赋';
+      if (check.reasonCode === 'INSUFFICIENT_RELICS') {
+        return `需 ${check.reasonParams?.required ?? talent.requiredRelics} 件遗物`;
+      }
+      if (check.reasonCode === 'INSUFFICIENT_CRYSTAL') return '秘晶不足';
+      return '暂不可解锁';
+    })();
 
     return (
       <div
-        className={`flex h-full flex-col justify-between gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${
+        className={`flex h-full flex-col justify-between gap-1 rounded-xl border px-2.5 py-1.5 transition-colors ${
           unlocked
             ? 'border-primary/80 bg-surface-parchment shadow-(--shadow-tile)'
             : check.canUnlock
@@ -68,23 +70,23 @@ export function TalentsDrawer() {
         }`}
       >
         <div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-label text-ink-primary">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="truncate text-caption font-semibold text-ink-primary">
               T{talent.tier} · {talent.name}
             </span>
-            <span className="font-numeric-badge shrink-0 rounded bg-surface-parchment/85 px-1.5 py-0.5 text-[11px] text-crystal">
-              {talent.crystalCost}晶
-              {talent.requiredRelics > 0 ? ` · ${talent.requiredRelics}遗物` : ''}
+            <span className="font-numeric-badge shrink-0 rounded bg-surface-parchment/85 px-1.5 py-0.5 text-[10px] text-crystal">
+              {talent.crystalCost} 秘晶
+              {talent.requiredRelics > 0 ? ` · ${talent.requiredRelics} 遗物` : ''}
             </span>
           </div>
-          <p className="mt-1.5 text-[12px] leading-snug text-ink-secondary">
+          <p className="mt-0.5 text-[11px] leading-snug text-ink-secondary">
             {talent.description}
           </p>
         </div>
 
         {unlocked ? (
-          <span className="inline-flex w-fit items-center gap-1 rounded-full bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success">
-            已解锁生效
+          <span className="inline-flex w-fit items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-semibold text-success">
+            已解锁
           </span>
         ) : (
           <button
@@ -97,7 +99,7 @@ export function TalentsDrawer() {
                 talentId: talent.id,
               })
             }
-            className="atlas-focus-ring min-h-[38px] w-full cursor-pointer rounded-lg border border-border-bronze bg-primary px-2.5 text-caption font-semibold text-ink-primary transition-colors enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted"
+            className="atlas-focus-ring min-h-[28px] w-full cursor-pointer rounded-lg border border-border-bronze bg-primary px-2 text-[11px] font-semibold text-ink-primary transition-colors enabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted disabled:opacity-45"
           >
             {check.canUnlock
               ? `消耗 ${talent.crystalCost} 秘晶解锁`
@@ -109,10 +111,10 @@ export function TalentsDrawer() {
   };
 
   const renderConnectorArrow = (unlocked: boolean) => (
-    <div aria-hidden="true" className="flex flex-col items-center justify-center py-1">
-      <span className={`h-2.5 w-0.5 ${unlocked ? 'bg-primary-deep' : 'bg-border-bronze/60'}`} />
+    <div aria-hidden="true" className="flex flex-col items-center justify-center py-0.5">
+      <span className={`h-1.5 w-0.5 ${unlocked ? 'bg-primary-deep' : 'bg-border-bronze/60'}`} />
       <span
-        className={`h-0 w-0 border-x-[4px] border-t-[5px] border-x-transparent ${
+        className={`h-0 w-0 border-x-[3.5px] border-t-[4px] border-x-transparent ${
           unlocked ? 'border-t-primary-deep' : 'border-t-border-bronze/60'
         }`}
       />
@@ -146,33 +148,24 @@ export function TalentsDrawer() {
       onClose={closeDrawer}
     >
       {/* 顶部子视图切换：领主天赋 vs 5 环悬赏 */}
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="inline-flex rounded-xl bg-surface-cloud/85 p-1">
-          <button
-            type="button"
-            onClick={() => setSubTab('tree')}
-            className={`atlas-focus-ring min-h-[36px] cursor-pointer rounded-lg px-3.5 text-caption font-semibold transition-colors ${
-              subTab === 'tree'
-                ? 'bg-primary text-ink-primary shadow-(--shadow-tile)'
-                : 'text-ink-secondary hover:text-ink-primary'
-            }`}
-          >
-            领主天赋 ({human.talents.length}/9)
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('bounties')}
-            className={`atlas-focus-ring min-h-[36px] cursor-pointer rounded-lg px-3.5 text-caption font-semibold transition-colors ${
-              subTab === 'bounties'
-                ? 'bg-primary text-ink-primary shadow-(--shadow-tile)'
-                : 'text-ink-secondary hover:text-ink-primary'
-            }`}
-          >
-            {gameState.options.bountiesEnabled === false
-              ? '5 环悬赏 (已关闭)'
-              : `5 环悬赏 (${human.completedBounties.length}/${BOUNTY_ORDER.length})`}
-          </button>
-        </div>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <SegmentedControl
+          ariaLabel="天赋与悬赏切换"
+          size="sm"
+          value={subTab}
+          onChange={setSubTab}
+          options={[
+            { value: 'tree', label: '领主天赋', countText: `${human.talents.length}/9` },
+            {
+              value: 'bounties',
+              label: '5 环悬赏',
+              countText:
+                gameState.options.bountiesEnabled === false
+                  ? '已关闭'
+                  : `${human.completedBounties.length}/${BOUNTY_ORDER.length}`,
+            },
+          ]}
+        />
         {gameState.options.bountiesEnabled !== false && allBountiesDone && (
           <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-[11px] font-semibold text-success">
             悬赏全达成
@@ -183,24 +176,21 @@ export function TalentsDrawer() {
       {subTab === 'tree' ? (
         <section>
           {/* 移动端：3 大流派横向分段切换 */}
-          <div className="mb-2.5 grid grid-cols-3 gap-1.5 md:hidden">
-            {TALENT_BRANCH_ORDER.map((branchId, idx) => {
-              const active = mobileBranchIdx === idx;
-              return (
-                <button
-                  key={branchId}
-                  type="button"
-                  onClick={() => setMobileBranchIdx(idx)}
-                  className={`atlas-focus-ring min-h-[38px] cursor-pointer rounded-xl border px-2 text-caption font-semibold transition-colors ${
-                    active
-                      ? 'border-primary bg-surface-cloud text-primary-deep shadow-(--shadow-tile)'
-                      : 'border-border-hairline bg-surface-cloud/50 text-ink-secondary'
-                  }`}
-                >
-                  {TALENT_BRANCH_NAMES[branchId]}
-                </button>
-              );
-            })}
+          <div className="mb-2.5 md:hidden">
+            <SegmentedControl
+              ariaLabel="天赋流派切换"
+              size="sm"
+              fullWidth
+              value={mobileBranchId}
+              onChange={(branchId) => {
+                const idx = TALENT_BRANCH_ORDER.indexOf(branchId);
+                if (idx >= 0) setMobileBranchIdx(idx);
+              }}
+              options={TALENT_BRANCH_ORDER.map((branchId) => ({
+                value: branchId,
+                label: TALENT_BRANCH_NAMES[branchId],
+              }))}
+            />
           </div>
           <div className="flex flex-col md:hidden">
             {TALENT_TIERS.map((tier, idx) => {
@@ -215,13 +205,13 @@ export function TalentsDrawer() {
             })}
           </div>
 
-          {/* 桌面端：单一 CSS Grid 按「阶位行」矩阵排布，天然保证 T1 / 箭头 / T2 / 箭头 / T3 永远严格水平对齐 */}
-          <div className="hidden grid-cols-3 gap-x-3 md:grid">
+          {/* 桌面端：单一 CSS Grid 按「阶位行」矩阵排布，在 520px 抽屉内一屏看全 3 阶零滚动 */}
+          <div className="hidden grid-cols-3 gap-x-2.5 md:grid">
             {/* Row 1: 3 个流派标题 */}
             {TALENT_BRANCH_ORDER.map((branchId) => (
               <div
                 key={`header-${branchId}`}
-                className="mb-2 rounded-lg bg-surface-cloud/75 py-1.5 text-center text-label font-bold text-primary-deep"
+                className="mb-1.5 rounded-lg bg-surface-cloud/75 py-1 text-center text-caption font-bold text-primary-deep"
               >
                 {TALENT_BRANCH_NAMES[branchId]}
               </div>
@@ -253,9 +243,9 @@ export function TalentsDrawer() {
         </section>
       ) : gameState.options.bountiesEnabled === false ? (
         <section className="rounded-xl border border-border-hairline bg-surface-cloud/85 p-5 text-center">
-          <p className="text-label font-semibold text-ink-primary">本房已关闭对称悬赏</p>
+          <p className="text-label font-semibold text-ink-primary">本房已关闭 5 环悬赏</p>
           <p className="mt-1.5 text-caption text-ink-secondary">
-            当前联机房间采用关闭悬赏的对称规则，全员不触发 5 环阶段悬赏奖励，可专注于领主天赋与领地扩张。
+            本局不触发阶段悬赏奖励，可专注于领主天赋与领地扩张。
           </p>
         </section>
       ) : (

@@ -44,32 +44,36 @@ export function RunConclusionModal({
   const title = isVictoryPrompt
     ? pending.winnerId === humanId
       ? pending.reason === 'CASH_GOAL'
-        ? '净现金达标胜利'
-        : '群岛清场胜利'
-      : '对手达成霸权'
+        ? '金币达标胜利'
+        : '淘汰胜利'
+      : '对手获胜'
     : resolvedEnd?.kind === 'SURRENDER'
-      ? '航程主动中止'
+      ? '主动认输'
       : resolvedEnd?.kind === 'CASH_GOAL_WIN'
-        ? '净现金达标 · 航程凯旋'
+        ? '金币达标 · 获胜'
         : resolvedEnd?.kind === 'ELIMINATION_WIN'
-          ? '群岛清场 · 航程凯旋'
+          ? '淘汰胜利'
           : resolvedEnd?.kind === 'AI_VICTORY'
-            ? '对手达成霸权'
-            : '资金链断裂 · 战败';
+            ? '对手获胜'
+            : '破产离场';
 
   const subtitle = isVictoryPrompt
     ? `胜者：${gameState.players[pending.winnerId]?.name ?? pending.winnerId}`
     : resolvedEnd?.kind === 'SURRENDER'
       ? resolvedEnd.runOrigin === 'remote'
-        ? `于第 ${resolvedEnd.turn} 回合主动认输并离开好友房间，本局图鉴进度已同步。`
-        : `于第 ${resolvedEnd.turn} 回合主动认输，本局图鉴与生涯纪录已保存。`
-      : resolvedEnd?.kind === 'CASH_GOAL_WIN' || resolvedEnd?.kind === 'ELIMINATION_WIN'
+        ? `第 ${resolvedEnd.turn} 回合主动认输并离开房间`
+        : `第 ${resolvedEnd.turn} 回合主动认输`
+      : resolvedEnd?.kind === 'CASH_GOAL_WIN'
         ? resolvedEnd.winnerForfeitedDuringPrompt
-          ? `原胜出方在结算阶段主动退出房间，你作为最后存活领主于第 ${resolvedEnd.turn} 回合获胜！`
-          : `胜者：${resolvedEnd.winnerName ?? human?.name ?? '领主'} · 于第 ${resolvedEnd.turn} 回合圆满完赛，生涯战绩已铭刻。`
-        : resolvedEnd?.kind === 'AI_VICTORY'
-          ? `胜者：${resolvedEnd.winnerName ?? '对手'} · 于第 ${resolvedEnd.turn} 回合结束本局远征，本局图鉴与纪录已保存。`
-          : `于第 ${resolvedEnd?.turn ?? gameState.turn} 回合破产离场，本局图鉴与纪录已保存。`;
+          ? `对手提前退房，你在第 ${resolvedEnd.turn} 回合获胜`
+          : `第 ${resolvedEnd.turn} 回合金币达标，赢得本局`
+        : resolvedEnd?.kind === 'ELIMINATION_WIN'
+          ? resolvedEnd.winnerForfeitedDuringPrompt
+            ? `对手提前退房，你在第 ${resolvedEnd.turn} 回合获胜`
+            : `第 ${resolvedEnd.turn} 回合淘汰全部对手，赢得本局`
+          : resolvedEnd?.kind === 'AI_VICTORY'
+            ? `${resolvedEnd.winnerName ?? '对手'} 在第 ${resolvedEnd.turn} 回合赢得本局`
+            : `第 ${resolvedEnd?.turn ?? gameState.turn} 回合破产离场`;
 
   const reportTurn = isVictoryPrompt
     ? gameState.turn
@@ -86,9 +90,9 @@ export function RunConclusionModal({
       role="dialog"
       aria-modal="true"
       aria-label="胜负结算"
-      className="safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-50 flex items-center justify-center bg-scrim-ink/55 p-4"
+      className="atlas-animate-backdrop safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-50 flex items-center justify-center bg-scrim-ink/45 p-4 backdrop-blur-[3px]"
     >
-      <div className="atlas-scrollbar max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-primary bg-surface-parchment p-6 text-center shadow-(--shadow-modal)">
+      <div className="atlas-glass-panel atlas-animate-modal atlas-scrollbar max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-primary/70 p-6 text-center">
         <h2 className="text-display text-primary-deep">{title}</h2>
         <p className="mt-2 text-body text-ink-secondary">{subtitle}</p>
 
@@ -98,7 +102,7 @@ export function RunConclusionModal({
             <div className="font-numeric-hud mt-0.5 text-ink-primary">R{reportTurn}</div>
           </div>
           <div className="rounded-xl border border-border-hairline bg-surface-cloud p-2.5">
-            <div className="text-[11px] text-ink-secondary">当前净现金</div>
+            <div className="text-[11px] text-ink-secondary">当前金币</div>
             <div className="font-numeric-hud mt-0.5 text-primary-deep">
               {reportCash.toLocaleString('en-US')}
             </div>
@@ -125,7 +129,7 @@ export function RunConclusionModal({
                 }
                 className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-primary text-label text-ink-primary hover:bg-primary-hover"
               >
-                宣告结算并结案
+                结束本局
               </button>
               {pending.winnerId === humanId && pending.reason === 'CASH_GOAL' && (
                 <button
@@ -139,7 +143,7 @@ export function RunConclusionModal({
                   }
                   className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-cloud text-label text-ink-primary hover:bg-surface-parchment-alt"
                 >
-                  无缝转入无尽囤积模式
+                  继续无尽模式
                 </button>
               )}
             </>

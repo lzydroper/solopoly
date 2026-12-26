@@ -880,6 +880,8 @@ describe('Story 4.1 — 三键隔离持久化引擎、Zod 校验迁移与中断�
     });
     useGameStore.getState().resumeActiveTurn();
     vi.advanceTimersByTime(200);
+    expect(useGameStore.getState().lastEvents.length).toBe(0);
+    vi.advanceTimersByTime(350);
     expect(useGameStore.getState().lastEvents.length).toBeGreaterThan(0);
   });
 

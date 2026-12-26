@@ -1,6 +1,7 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { getPlayerCrestIconId } from '../../assets/svg/index.ts';
 import { getPlayerColorHex } from '../../config/aiProfiles.ts';
+import { FIXED_PLAYBACK_MS } from '../../config/constants.ts';
 import type { MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { GameState } from '../../engine/state.ts';
 import type { NodeId, PlayerId } from '../../types/ids.ts';
@@ -9,6 +10,8 @@ import type { TextureAtlasCache } from '../TextureAtlasCache.ts';
 const INK_PRIMARY = 0x3a2b1f;
 const GOLD_PRIMARY = 0xd4942a;
 const SURFACE_CLOUD = 0xfffdf7;
+const TOKEN_STEP_DURATION_SEC = FIXED_PLAYBACK_MS.STEP_MS / 1000;
+const TOKEN_SLIDE_DURATION_SEC = 0.18;
 
 interface TokenAnimState {
   readonly nodeContainer: Container;
@@ -17,6 +20,8 @@ interface TokenAnimState {
   isActive: boolean;
   lastRenderedActive: boolean;
   lastRenderedHasCrest: boolean;
+  lastNodeId: NodeId;
+  isNodeHop: boolean;
   x: number;
   y: number;
   startX: number;
@@ -99,6 +104,8 @@ export class TokenLayer {
             isActive,
             lastRenderedActive: !isActive,
             lastRenderedHasCrest: !hasCrest,
+            lastNodeId: nodeId,
+            isNodeHop: false,
             x: tx,
             y: ty,
             startX: tx,
@@ -108,13 +115,26 @@ export class TokenLayer {
             hopProgress: 1,
           };
           this.animMap.set(playerId, anim);
-        } else if (Math.hypot(tx - anim.targetX, ty - anim.targetY) > 1.5) {
-          // 触发平滑弧线跳跃过渡
-          anim.startX = anim.x;
-          anim.startY = anim.y;
-          anim.targetX = tx;
-          anim.targetY = ty;
-          anim.hopProgress = 0;
+        } else {
+          const nodeChanged = anim.lastNodeId !== nodeId;
+          anim.lastNodeId = nodeId;
+          if (nodeChanged) {
+            // 跨节点移动：触发与 250ms/步严格同步的抛物线跳跃过渡
+            anim.startX = anim.x;
+            anim.startY = anim.y;
+            anim.targetX = tx;
+            anim.targetY = ty;
+            anim.hopProgress = 0;
+            anim.isNodeHop = true;
+          } else if (Math.hypot(tx - anim.targetX, ty - anim.targetY) > 1.5) {
+            // 同格旁观棋子让位（0 ↔ 15px）：纯水平微移，绝不触发 18px 抛物线误跳
+            anim.startX = anim.x;
+            anim.startY = anim.y;
+            anim.targetX = tx;
+            anim.targetY = ty;
+            anim.hopProgress = 0;
+            anim.isNodeHop = false;
+          }
         }
         anim.isActive = isActive;
 
@@ -186,22 +206,57 @@ export class TokenLayer {
     }
   }
 
+  /**
+   * 读取棋子当前帧的实时平滑插值世界坐标（热路径零分配，供 CameraController 连续追随）。
+   */
+  readTokenWorldPosition(playerId: PlayerId, out: { x: number; y: number }): boolean {
+    const anim = this.animMap.get(playerId);
+    if (!anim) {
+      return false;
+    }
+    out.x = anim.x;
+    out.y = anim.y;
+    return true;
+  }
+
+  getTokenMotionDebugState(playerId: PlayerId): {
+    readonly x: number;
+    readonly y: number;
+    readonly bodyOffsetY: number;
+    readonly bodyScale: number;
+    readonly isNodeHop: boolean;
+    readonly hopProgress: number;
+  } | null {
+    const anim = this.animMap.get(playerId);
+    if (!anim) {
+      return null;
+    }
+    return {
+      x: anim.x,
+      y: anim.y,
+      bodyOffsetY: anim.bodyContainer.position.y,
+      bodyScale: anim.bodyContainer.scale.x,
+      isNodeHop: anim.isNodeHop,
+      hopProgress: anim.hopProgress,
+    };
+  }
+
   update(deltaSeconds: number, reducedMotion: boolean): void {
     if (deltaSeconds <= 0) return;
     const dt = deltaSeconds > 0.08 ? 0.08 : deltaSeconds;
     this.elapsed += dt;
-    const hopSpeed = 4.6;
 
     for (const anim of this.animMap.values()) {
       if (anim.hopProgress < 1) {
-        anim.hopProgress = Math.min(1, anim.hopProgress + dt * hopSpeed);
+        const duration = anim.isNodeHop ? TOKEN_STEP_DURATION_SEC : TOKEN_SLIDE_DURATION_SEC;
+        anim.hopProgress = Math.min(1, anim.hopProgress + dt / duration);
         const t = anim.hopProgress;
         // 减少动态模式下关闭抛物线弹跳与缩放，保持与桌面一致的平滑平移节奏（不瞬移）
         const ease = reducedMotion ? t : 1 - (1 - t) * (1 - t);
         anim.x = anim.startX + (anim.targetX - anim.startX) * ease;
         anim.y = anim.startY + (anim.targetY - anim.startY) * ease;
-        const arcLift = reducedMotion ? 0 : Math.sin(t * Math.PI) * 18;
-        const bounceScale = reducedMotion ? 1 : 1 + Math.sin(t * Math.PI) * 0.16;
+        const arcLift = !anim.isNodeHop || reducedMotion ? 0 : Math.sin(t * Math.PI) * 18;
+        const bounceScale = !anim.isNodeHop || reducedMotion ? 1 : 1 + Math.sin(t * Math.PI) * 0.16;
 
         anim.nodeContainer.position.set(anim.x, anim.y);
         anim.bodyContainer.position.set(0, -arcLift);

@@ -178,7 +178,7 @@ describe('Story 4.2 — S01 开局航海日志大厅数据模型与续玩卡决�
     expect(resume.summary?.stampsCount).toBe(3);
     expect(resume.summary?.aliveAiCount).toBe(3);
     expect(resume.summary?.totalAiCount).toBe(4);
-    expect(formatVictoryModeBadge(resume.summary!)).toBe('标准双轨 · 15,000 金');
+    expect(formatVictoryModeBadge(resume.summary!)).toBe('胜利 · 15,000 金币');
 
     // 3. 存档损坏：清理主键并隐藏续玩卡回退新局表单
     storage.map.set(STORAGE_KEYS.ACTIVE_RUN, '{broken_json');
@@ -206,10 +206,10 @@ describe('Story 4.2 — S01 开局航海日志大厅数据模型与续玩卡决�
       endlessMode: false,
       hasPendingInteraction: false,
     };
-    expect(formatVictoryModeBadge(baseSummary)).toBe('标准双轨 · 10,000 金');
+    expect(formatVictoryModeBadge(baseSummary)).toBe('胜利 · 10,000 金币');
     expect(
       formatVictoryModeBadge({ ...baseSummary, victoryMode: 'elimination', endlessMode: false }),
-    ).toBe('淘汰清场');
+    ).toBe('淘汰胜利');
     expect(
       formatVictoryModeBadge({ ...baseSummary, victoryMode: 'sandbox', endlessMode: true }),
     ).toBe('无尽模式');

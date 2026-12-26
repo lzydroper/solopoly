@@ -105,9 +105,12 @@ export function AtlasButton({
     holdRafRef.current = requestAnimationFrame(step);
   };
 
+  const hasCustomHorizontalPadding = /(?:^|\s)(?:px|p)-/.test(className);
+  const paddingClass = hasCustomHorizontalPadding ? '' : 'px-4';
+
   const variantClasses =
     variant === 'danger'
-      ? 'border-ink-primary bg-danger text-ink-inverse enabled:hover:bg-ink-primary'
+      ? 'border-danger bg-danger text-ink-inverse enabled:hover:brightness-90'
       : variant === 'secondary'
         ? 'border-border-bronze bg-surface-cloud text-ink-primary enabled:hover:bg-surface-parchment-alt'
         : 'border-border-bronze bg-primary text-ink-primary enabled:hover:bg-primary-hover';
@@ -197,17 +200,25 @@ export function AtlasButton({
             }
           : style
       }
-      className={`atlas-focus-ring relative inline-flex min-h-[44px] min-w-[44px] cursor-pointer select-none items-center justify-center overflow-hidden rounded-md border px-4 text-label transition-transform active:translate-y-px disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted ${isHoldMode ? 'touch-none [-webkit-touch-callout:none] [-webkit-user-select:none]' : ''} ${variantClasses} ${className}`}
+      className={`atlas-focus-ring relative inline-flex min-h-[44px] min-w-[44px] cursor-pointer select-none items-center justify-center overflow-hidden rounded-md border ${paddingClass} text-label transition-transform active:translate-y-px disabled:cursor-not-allowed disabled:border-border-hairline disabled:bg-surface-parchment-deep disabled:text-ink-muted disabled:opacity-45 ${isHoldMode ? 'touch-none [-webkit-touch-callout:none] [-webkit-user-select:none]' : ''} ${variantClasses} ${className}`}
     >
       {isHoldMode && holdProgress > 0 && (
         <span
           aria-hidden="true"
           style={{ width: `${Math.round(holdProgress * 100)}%` }}
-          className="pointer-events-none absolute inset-y-0 left-0 bg-ink-primary/65"
+          className="pointer-events-none absolute inset-y-0 left-0 bg-scrim-ink/55"
         />
       )}
-      <span className="pointer-events-none relative z-10 inline-flex select-none items-center justify-center gap-1.5">
+      <span className="pointer-events-none relative z-10 inline-flex select-none items-center justify-center gap-1 whitespace-nowrap">
         {children}
+        {isHoldMode && !disabled && (
+          <span
+            aria-hidden="true"
+            className="shrink-0 whitespace-nowrap rounded border border-current/25 bg-black/15 px-1 py-0.5 text-[10px] font-medium leading-none opacity-85"
+          >
+            长按
+          </span>
+        )}
       </span>
     </button>
   );

@@ -9,7 +9,8 @@ export interface PlaybackScheduler {
 
 export interface PlaybackBatchOptions {
   readonly isHumanActor: (playerId: PlayerId) => boolean;
-  readonly onEvent?: (event: DomainEvent, durationMs: number) => void;
+  readonly onStart?: () => void;
+  readonly onEvent?: (event: DomainEvent, durationMs: number, eventIndex: number) => void;
   readonly onComplete?: () => void;
 }
 
@@ -38,7 +39,8 @@ function defaultReducedMotion(): boolean {
 /**
  * 计算单条领域事件的固定播演时长（ms）。
  * 严格遵循架构决策 D3/N2：无任何倍速或快进因子；
- * 无论设备是否开启 reduced-motion，全端（PC / 手机）均保持统一舒缓步进节奏（减少动态仅关闭粒子/弹跳/红闪，绝不加速棋子）。
+ * 人类与 AI 步进统一 250ms/步，核心结算事件统一 500ms 可读停顿；
+ * 无论设备是否开启 reduced-motion，全端均保持统一舒缓步进节奏（减少动态仅关闭粒子/弹跳/惯性/红闪，绝不加速棋子）。
  */
 export function resolveEventPlaybackDurationMs(
   event: DomainEvent,
@@ -51,10 +53,6 @@ export function resolveEventPlaybackDurationMs(
       baseMs = FIXED_PLAYBACK_MS.DICE_ROLL;
       break;
     case 'token:stepped':
-      baseMs = isHumanActor(event.playerId)
-        ? FIXED_PLAYBACK_MS.HUMAN_STEP
-        : FIXED_PLAYBACK_MS.AI_STEP;
-      break;
     case 'teleport:warped':
     case 'portal:warped':
       baseMs = isHumanActor(event.playerId)
@@ -63,6 +61,17 @@ export function resolveEventPlaybackDurationMs(
       break;
     case 'bridge:toggled':
       baseMs = FIXED_PLAYBACK_MS.BRIDGE_TOGGLE;
+      break;
+    case 'property:bought':
+    case 'property:upgraded':
+    case 'property:boughtOut':
+    case 'property:evolved':
+    case 'toll:paid':
+    case 'harbor:settled':
+    case 'plunder:executed':
+    case 'talent:unlocked':
+    case 'player:bankrupt':
+      baseMs = FIXED_PLAYBACK_MS.SETTLEMENT_PAUSE;
       break;
     case 'stamp:collected':
       baseMs = FIXED_PLAYBACK_MS.STAMP_BOUNCE;
@@ -90,10 +99,22 @@ export function resolveEventPlaybackDurationMs(
   return baseMs > 0 ? baseMs : 0;
 }
 
+export function hasTimedPlaybackEvents(
+  events: readonly DomainEvent[],
+  isHumanActor: (playerId: PlayerId) => boolean,
+): boolean {
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i];
+    if (ev && resolveEventPlaybackDurationMs(ev, isHumanActor, false) > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * 固定节奏有序领域事件播演队列（D3 / N2）。
- * - 严格 FIFO 顺序消费，人类 260ms/步、AI 220ms/步、掷骰 480ms、浮桥 560ms、盖章 340ms；
- * - prefers-reduced-motion 下统一 120ms；
+ * - 严格 FIFO 顺序消费，人类与 AI 统一 250ms/步，核心结算/掷骰/浮桥事件统一 500ms；
  * - 严禁任何倍速切换或一键快进 API；
  * - cancel() / dispose() 彻底取消挂起定时器并清空队列，防重开新局旧回调泄露。
  */
@@ -147,10 +168,15 @@ export class EventPlaybackController {
       this.playing = false;
       return;
     }
+    const gen = this.generation;
     this.activeBatch = next;
     this.activeIndex = 0;
     this.playing = true;
-    this.pumpCurrentBatch(this.generation);
+    next.options.onStart?.();
+    if (gen !== this.generation) {
+      return;
+    }
+    this.pumpCurrentBatch(gen);
   }
 
   private pumpCurrentBatch(gen: number): void {
@@ -173,7 +199,8 @@ export class EventPlaybackController {
         return;
       }
 
-      const event = batch.events[this.activeIndex];
+      const eventIndex = this.activeIndex;
+      const event = batch.events[eventIndex];
       this.activeIndex += 1;
       if (!event) {
         continue;
@@ -185,7 +212,7 @@ export class EventPlaybackController {
         this.isReducedMotionFn(),
       );
 
-      batch.options.onEvent?.(event, durationMs);
+      batch.options.onEvent?.(event, durationMs, eventIndex);
       if (gen !== this.generation) {
         return;
       }

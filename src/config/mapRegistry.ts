@@ -36,7 +36,7 @@ export const PRESET_MAPS: Readonly<Record<PresetMapId, MapDefinition>> = Object.
 export const MAP_CATALOG: readonly MapCatalogEntry[] = Object.freeze([
   {
     id: 'archipelago_v2',
-    name: '浮空群岛 v2.0',
+    name: '浮空群岛',
     subtitle: '经典辐射六岛',
     geometrySummary: '中央险峰枢纽 + 五岛外环 8 桥，均衡开荒与断桥卡点',
     nodeCountLabel: '68 格',
@@ -47,7 +47,7 @@ export const MAP_CATALOG: readonly MapCatalogEntry[] = Object.freeze([
     id: 'twin_rings_v1',
     name: '双环星轨群岛',
     subtitle: '东西双环交错',
-    geometrySummary: '双星轨对峙 + 跨环星门与双弦桥，偏重外环偷渡与跨环反制',
+    geometrySummary: '双星轨对峙 + 跨环传送门与双弦桥，偏重外环偷渡与跨环反制',
     nodeCountLabel: '66 格',
     bridgeCountLabel: '8 座浮桥',
     isProcedural: false,
@@ -63,9 +63,9 @@ export const MAP_CATALOG: readonly MapCatalogEntry[] = Object.freeze([
   },
   {
     id: 'procedural',
-    name: '随机异形群岛',
-    subtitle: '种子过程化生成',
-    geometrySummary: '基于 Mulberry32 种子确定性生成 64–72 格异形群岛，全端同种同图',
+    name: '随机群岛',
+    subtitle: '按种子随机生成',
+    geometrySummary: '按种子随机生成 64–72 格群岛',
     nodeCountLabel: '64–72 格',
     bridgeCountLabel: '7–8 座浮桥',
     isProcedural: true,

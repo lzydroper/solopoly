@@ -5,6 +5,7 @@ import { APP_COPY } from '../../config/copyTemplates.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { PlayerId } from '../../types/ids.ts';
+import { CloseButton } from '../primitives/CloseButton.tsx';
 import { PlayerCrestIcon } from './PlayerCrestIcon.tsx';
 
 interface RivalGlancePopoverProps {
@@ -13,7 +14,7 @@ interface RivalGlancePopoverProps {
 
 /**
  * S04 全员局势一览浮层（位于 z-40 顶层，压在右侧镜头条之上绝不被遮挡）：
- * - 包含玩家自己与全部 AI 对手，按存活净现金降序排名（#1..#N），便于横向比对
+ * - 包含玩家自己与全部 AI 对手，按存活金币降序排名（#1..#N），便于横向比对
  * - 紧凑无冗余布局，常规视口一屏尽览免滚动；采用高不透明实底 + contain 隔离合成，避免叠在 60FPS 画布上触发全屏高斯模糊掉帧
  */
 export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
@@ -92,23 +93,17 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
     <section
       role="dialog"
       data-popover-root="true"
-      aria-label="全员局势一览"
-      className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] top-[calc(var(--safe-top,0px)+3.85rem)] z-40 flex max-h-[calc(100dvh-5.5rem)] w-[min(410px,calc(100vw-var(--safe-right,0px)-1.5rem))] flex-col overflow-hidden rounded-2xl border border-border-bronze bg-surface-cloud shadow-(--shadow-modal) [contain:layout_paint]"
+      aria-label="全员局势"
+      className="atlas-glass-panel atlas-animate-popover pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] top-[calc(var(--safe-top,0px)+3.85rem)] z-40 flex max-h-[calc(100dvh-5.5rem)] w-[min(410px,calc(100vw-var(--safe-right,0px)-1.5rem))] flex-col overflow-hidden rounded-xl border [contain:layout_paint]"
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-parchment px-3.5 py-2.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline/75 px-3.5 py-2.5">
         <div>
-          <h2 className="text-title text-ink-primary">全员局势一览</h2>
+          <h2 className="text-title text-ink-primary">全员局势</h2>
           <p className="text-caption text-ink-secondary">
-            实时净现金排名 · 点击任意领主聚焦棋子
+            实时金币排名 · 点击任意领主聚焦棋子
           </p>
         </div>
-        <button
-          type="button"
-          onClick={closePopover}
-          className="atlas-focus-ring min-h-[44px] min-w-[44px] shrink-0 cursor-pointer rounded-lg border border-border-hairline bg-surface-cloud px-3 text-caption text-ink-primary hover:bg-surface-parchment-alt"
-        >
-          关闭
-        </button>
+        <CloseButton ariaLabel="关闭全员局势" onClick={closePopover} />
       </div>
 
       <div className="atlas-scrollbar min-h-0 flex-1 overflow-y-auto p-2.5">
@@ -238,7 +233,7 @@ export function RivalGlancePopover({ onFocusPlayer }: RivalGlancePopoverProps) {
                       {landsLv4 > 0 ? `（Lv.4 ×${landsLv4}）` : ''}
                     </span>
                     <span>
-                      木 {player.timber} · 晶 {player.crystal}
+                      建材 {player.timber} · 秘晶 {player.crystal}
                     </span>
                   </div>
                 </button>

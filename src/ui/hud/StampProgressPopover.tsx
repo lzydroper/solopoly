@@ -7,15 +7,16 @@ import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { NodeId } from '../../types/ids.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
+import { CloseButton } from '../primitives/CloseButton.tsx';
 
 interface StampProgressPopoverProps {
   readonly onFocusNode: (nodeId: NodeId) => void;
 }
 
 /**
- * 区域巡境印章快览浮层（挂于左上角资源浮岛正下方，z-40）：
- * - 一览 5 座外岛检查点的已盖章 / 未盖章状态，点击任意岛屿平滑飞镜定位该界碑
- * - 实时预估当前携印章回起锚港清算的收益，支持一键定位起锚港湾
+ * 区域印章快览浮层（挂于左上角资源浮岛正下方，z-40）：
+ * - 一览 5 座外岛检查点的已盖章 / 未盖章状态，点击任意检查点平滑移镜定位
+ * - 实时预估当前携印章回起锚港清算的收益，支持一键定位起锚港
  */
 export function StampProgressPopover({ onFocusNode }: StampProgressPopoverProps) {
   const config = useGameStore((s) => s.config);
@@ -39,7 +40,7 @@ export function StampProgressPopover({ onFocusNode }: StampProgressPopoverProps)
         islandId,
         islandName: ISLAND_DEFINITIONS[islandId].name,
         checkpointNodeId: cp?.nodeId ?? null,
-        checkpointName: cp?.name ?? '区域界碑',
+        checkpointName: cp?.name ?? '检查点',
         stamped,
       };
     });
@@ -63,28 +64,22 @@ export function StampProgressPopover({ onFocusNode }: StampProgressPopoverProps)
     <section
       role="dialog"
       data-popover-root="true"
-      aria-label="区域巡境印章进度"
-      className="pointer-events-auto fixed left-[calc(var(--safe-left,0px)+0.75rem)] top-[calc(var(--safe-top,0px)+3.85rem)] z-40 flex max-h-[calc(100dvh-5.5rem)] w-[min(340px,calc(100vw-var(--safe-left,0px)-1.5rem))] flex-col overflow-hidden rounded-2xl border border-border-bronze bg-surface-cloud shadow-(--shadow-modal) [contain:layout_paint]"
+      aria-label="区域印章"
+      className="atlas-glass-panel atlas-animate-popover pointer-events-auto fixed left-[calc(var(--safe-left,0px)+0.75rem)] top-[calc(var(--safe-top,0px)+3.85rem)] z-40 flex max-h-[calc(100dvh-5.5rem)] w-[min(340px,calc(100vw-var(--safe-left,0px)-1.5rem))] flex-col overflow-hidden rounded-xl border [contain:layout_paint]"
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-parchment px-3.5 py-2.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline/75 px-3.5 py-2.5">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <AtlasIcon id="tile_checkpoint" size={16} />
             <h2 className="text-title text-ink-primary">
-              巡境印章 · <span className="font-numeric-badge">{stampCount}/{MAX_STAMPS}</span>
+              区域印章 · <span className="font-numeric-badge">{stampCount}/{MAX_STAMPS}</span>
             </h2>
           </div>
           <p className="text-caption text-ink-secondary">
-            点击任意界碑平滑移镜定位
+            点击检查点可定位查看
           </p>
         </div>
-        <button
-          type="button"
-          onClick={closePopover}
-          className="atlas-focus-ring min-h-[38px] min-w-[44px] shrink-0 cursor-pointer rounded-lg border border-border-hairline bg-surface-cloud px-2.5 text-caption text-ink-primary hover:bg-surface-parchment-alt"
-        >
-          关闭
-        </button>
+        <CloseButton ariaLabel="关闭区域印章" onClick={closePopover} />
       </div>
 
       <div className="atlas-scrollbar min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
@@ -99,7 +94,7 @@ export function StampProgressPopover({ onFocusNode }: StampProgressPopoverProps)
               }
               closePopover();
             }}
-            className={`atlas-focus-ring flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
+            className={`atlas-focus-ring flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
               row.stamped
                 ? 'border-success/45 bg-success-soft/55 hover:bg-success-soft/80'
                 : 'border-border-hairline bg-surface-parchment/60 hover:border-border-bronze hover:bg-surface-parchment'

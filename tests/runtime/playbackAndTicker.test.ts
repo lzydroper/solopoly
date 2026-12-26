@@ -96,7 +96,7 @@ function makeState(): GameState {
 }
 
 describe('Story 2.5 EventPlaybackController (D3 fixed cadence, no speed/fast-forward)', () => {
-  it('plays events in strict FIFO order using FIXED_PLAYBACK_MS for human vs AI and compresses to 120ms under reduced motion', () => {
+  it('plays events in strict FIFO order using unified 250ms/step and 500ms settlement durations (preserving cadence under reduced motion)', () => {
     const fake = createFakeScheduler();
     let reduced = false;
     const controller = new EventPlaybackController({
@@ -147,6 +147,31 @@ describe('Story 2.5 EventPlaybackController (D3 fixed cadence, no speed/fast-for
       `bridge:toggled:${FIXED_PLAYBACK_MS.BRIDGE_TOGGLE}`,
       'turn:ended:0',
     ]);
+
+    // Verify unified 250ms/step & 500ms core settlement durations (Phase 4.2)
+    expect(FIXED_PLAYBACK_MS.STEP_MS).toBe(250);
+    expect(FIXED_PLAYBACK_MS.HUMAN_STEP).toBe(250);
+    expect(FIXED_PLAYBACK_MS.AI_STEP).toBe(250);
+    expect(FIXED_PLAYBACK_MS.SETTLEMENT_PAUSE).toBe(500);
+    expect(FIXED_PLAYBACK_MS.DICE_ROLL).toBe(500);
+    expect(FIXED_PLAYBACK_MS.BRIDGE_TOGGLE).toBe(500);
+
+    const settlementEvents: DomainEvent[] = [
+      { type: 'property:bought', playerId: 'human', nodeId: 'harbor_02', pricePaid: 200 },
+      { type: 'property:upgraded', playerId: 'human', nodeId: 'harbor_02', fromLevel: 1, toLevel: 2, isRemote: false, goldPaid: 100, timberPaid: 1, crystalPaid: 0 },
+      { type: 'property:boughtOut', buyerId: 'crimson', previousOwnerId: 'human', nodeId: 'harbor_02', goldPaid: 600, crystalPaid: 1, usedCoupon: false },
+      { type: 'property:evolved', playerId: 'crimson', nodeId: 'harbor_02', branch: 'fortress', isRemote: false, goldPaid: 800, timberPaid: 4, crystalPaid: 3 },
+      { type: 'toll:paid', payerId: 'human', ownerId: 'crimson', nodeId: 'harbor_02', amount: 240, shieldUsed: false },
+      { type: 'harbor:settled', playerId: 'human', stamps: 2, goldEarned: 700, timberEarned: 1, crystalEarned: 0 },
+      { type: 'plunder:executed', attackerId: 'abyss', targetId: 'human', goldStolen: 200, timberStolen: 1, crystalStolen: 0 },
+      { type: 'talent:unlocked', playerId: 'human', talentId: 'expedition_dividend', crystalPaid: 2 },
+      { type: 'player:bankrupt', playerId: 'abyss', creditorId: 'crimson', bountyPaid: 500 },
+      { type: 'dice:rolled', playerId: 'human', values: [4], total: 4 },
+      { type: 'bridge:toggled', playerId: 'abyss', bridgeId: 'bridge_01', isOpen: false },
+    ];
+    for (const ev of settlementEvents) {
+      expect(resolveEventPlaybackDurationMs(ev, (p) => p === 'human', false)).toBe(500);
+    }
 
     // Reduced motion preserves unified cadence across PC & mobile (no artificial speedup) while zero-duration events stay 0
     reduced = true;

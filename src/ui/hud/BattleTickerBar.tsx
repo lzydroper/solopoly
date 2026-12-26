@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { NodeId } from '../../types/ids.ts';
+import { CloseButton } from '../primitives/CloseButton.tsx';
+import { SegmentedControl } from '../primitives/SegmentedControl.tsx';
 
 interface BattleAnnouncementBannerProps {
   readonly onFocusNode?: (nodeId: NodeId) => void;
@@ -81,14 +83,11 @@ export function BattleAnnouncementBanner({ onFocusNode }: BattleAnnouncementBann
             定位
           </button>
         )}
-        <button
-          type="button"
-          aria-label="关闭公告"
+        <CloseButton
+          size="sm"
+          ariaLabel="关闭公告"
           onClick={() => setDismissedId(latest.id)}
-          className="atlas-focus-ring flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-label font-bold opacity-80 hover:bg-black/5 hover:opacity-100"
-        >
-          ×
-        </button>
+        />
       </div>
     </div>
   );
@@ -124,50 +123,30 @@ export function BattleLogPopover({ onFocusNode }: BattleLogPopoverProps) {
     <section
       role="dialog"
       data-popover-root="true"
-      aria-label="实时战况日志"
-      className="pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] top-[calc(var(--safe-top,0px)+3.85rem)] z-40 flex max-h-[calc(100dvh-5.5rem)] w-[min(440px,calc(100vw-var(--safe-right,0px)-1.5rem))] flex-col overflow-hidden rounded-2xl border border-border-bronze bg-surface-cloud shadow-(--shadow-modal) [contain:layout_paint]"
+      aria-label="战况日志"
+      className="atlas-glass-panel atlas-animate-popover pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] top-[calc(var(--safe-top,0px)+3.85rem)] z-40 flex max-h-[calc(100dvh-5.5rem)] w-[min(440px,calc(100vw-var(--safe-right,0px)-1.5rem))] flex-col overflow-hidden rounded-xl border [contain:layout_paint]"
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-parchment/90 px-4 py-3">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline/75 px-4 py-3">
         <div>
-          <h2 className="text-title text-ink-primary">实时战况日志</h2>
+          <h2 className="text-title text-ink-primary">战况日志</h2>
           <p className="text-caption text-ink-secondary">
-            按时间倒序记录各回合动态 · 点击带定位条可平滑移镜
+            点击带定位图标的记录可跳转查看
           </p>
         </div>
-        <button
-          type="button"
-          onClick={closePopover}
-          className="atlas-focus-ring min-h-[44px] min-w-[44px] shrink-0 cursor-pointer rounded-lg border border-border-hairline bg-surface-cloud px-3 text-caption text-ink-primary hover:bg-surface-parchment-alt"
-        >
-          关闭
-        </button>
+        <CloseButton ariaLabel="关闭战况日志" onClick={closePopover} />
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 border-b border-border-hairline/70 bg-surface-parchment/45 px-4 py-2">
-        <button
-          type="button"
-          onClick={() => setFilterMode('all')}
-          aria-pressed={filterMode === 'all'}
-          className={`atlas-focus-ring min-h-[36px] cursor-pointer rounded-lg border px-3 text-caption font-semibold transition-colors ${
-            filterMode === 'all'
-              ? 'border-border-bronze bg-primary text-ink-primary'
-              : 'border-border-hairline bg-surface-cloud text-ink-secondary hover:bg-surface-parchment'
-          }`}
-        >
-          全部动态（{battleLogs.length}）
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilterMode('major')}
-          aria-pressed={filterMode === 'major'}
-          className={`atlas-focus-ring min-h-[36px] cursor-pointer rounded-lg border px-3 text-caption font-semibold transition-colors ${
-            filterMode === 'major'
-              ? 'border-border-bronze bg-primary text-ink-primary'
-              : 'border-border-hairline bg-surface-cloud text-ink-secondary hover:bg-surface-parchment'
-          }`}
-        >
-          重大转折（{tickerEntries.length}）
-        </button>
+      <div className="flex shrink-0 items-center border-b border-border-hairline/65 px-4 py-2">
+        <SegmentedControl
+          ariaLabel="战况筛选"
+          size="sm"
+          value={filterMode}
+          onChange={setFilterMode}
+          options={[
+            { value: 'all', label: '全部动态', countText: String(battleLogs.length) },
+            { value: 'major', label: '重大转折', countText: String(tickerEntries.length) },
+          ]}
+        />
       </div>
 
       <div className="atlas-scrollbar min-h-0 flex-1 overflow-y-auto p-3">

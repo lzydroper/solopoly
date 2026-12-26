@@ -325,7 +325,7 @@ export class IslandTerrainLayer {
     this.container.addChild(title);
 
     const subtitle = new Text({
-      text: 'ARCHIPELAGO II · 云端航海图',
+      text: 'SOLOPOLY · 浮空群岛',
       style: new TextStyle({
         fontFamily: '"SF Mono", "Cascadia Mono", Consolas, ui-monospace, monospace',
         fontSize: 10.5,

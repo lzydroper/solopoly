@@ -13,6 +13,7 @@ import type {
 export interface IslandDefinition {
   readonly id: IslandId;
   readonly name: string;
+  readonly shortName: string;
   readonly colorToken: string;
   readonly roleSummary: string;
   readonly isOuterIsland: boolean;
@@ -34,6 +35,7 @@ export const ISLAND_DEFINITIONS: Readonly<Record<IslandId, IslandDefinition>> = 
   harbor: {
     id: 'harbor',
     name: '破碎港湾',
+    shortName: '起锚港',
     colorToken: 'island-harbor',
     roleSummary: '起锚清算中枢与稳健起步廊道',
     isOuterIsland: false,
@@ -41,6 +43,7 @@ export const ISLAND_DEFINITIONS: Readonly<Record<IslandId, IslandDefinition>> = 
   glacier: {
     id: 'glacier',
     name: '北境冰渊峡谷',
+    shortName: '冰渊',
     colorToken: 'island-glacier',
     roleSummary: '秘晶与补给富集的高寒北境',
     isOuterIsland: true,
@@ -48,6 +51,7 @@ export const ISLAND_DEFINITIONS: Readonly<Record<IslandId, IslandDefinition>> = 
   peninsula: {
     id: 'peninsula',
     name: '东海黄金半岛',
+    shortName: '半岛',
     colorToken: 'island-peninsula',
     roleSummary: '复合双产矿脉与高回报远征半岛',
     isOuterIsland: true,
@@ -55,6 +59,7 @@ export const ISLAND_DEFINITIONS: Readonly<Record<IslandId, IslandDefinition>> = 
   lava: {
     id: 'lava',
     name: '南疆熔岩迷宫',
+    shortName: '熔岩',
     colorToken: 'island-lava',
     roleSummary: '高危险地与咽喉伏击走廊',
     isOuterIsland: true,
@@ -62,15 +67,17 @@ export const ISLAND_DEFINITIONS: Readonly<Record<IslandId, IslandDefinition>> = 
   reef: {
     id: 'reef',
     name: '西域沉船暗礁',
+    shortName: '暗礁',
     colorToken: 'island-reef',
-    roleSummary: '林海建材产区与黑市走私支线',
+    roleSummary: '林海建材产区与神秘商店支线',
     isOuterIsland: true,
   },
   peak: {
     id: 'peak',
     name: '中央浮空险峰',
+    shortName: '险峰',
     colorToken: 'island-peak',
-    roleSummary: '群岛交通枢纽与星界跃迁高地',
+    roleSummary: '群岛交通枢纽与传送高地',
     isOuterIsland: true,
   },
 } as const;
@@ -82,7 +89,7 @@ export const ISLAND_DEFINITIONS: Readonly<Record<IslandId, IslandDefinition>> = 
 export const TERRAIN_DEFINITIONS: Readonly<Record<TerrainId, TerrainDefinition>> = {
   start: {
     id: 'start',
-    name: '起锚港湾',
+    name: '起锚港',
     buyable: false,
     basePrice: 0,
     baseToll: 0,
@@ -93,7 +100,7 @@ export const TERRAIN_DEFINITIONS: Readonly<Record<TerrainId, TerrainDefinition>>
   },
   checkpoint: {
     id: 'checkpoint',
-    name: '区域检查点',
+    name: '检查点',
     buyable: false,
     basePrice: 0,
     baseToll: 0,
@@ -181,7 +188,7 @@ export const TERRAIN_DEFINITIONS: Readonly<Record<TerrainId, TerrainDefinition>>
   },
   market: {
     id: 'market',
-    name: '浮空黑市',
+    name: '奎桑提的神秘商店',
     buyable: false,
     basePrice: 0,
     baseToll: 0,
@@ -203,7 +210,7 @@ export const TERRAIN_DEFINITIONS: Readonly<Record<TerrainId, TerrainDefinition>>
   },
   portal: {
     id: 'portal',
-    name: '星界传送门',
+    name: '传送门',
     buyable: false,
     basePrice: 0,
     baseToll: 0,
@@ -251,7 +258,7 @@ export const ITEM_DEFINITIONS: Readonly<Record<ItemId, ItemDefinition>> = {
     id: 'double_dice',
     name: '双倍充能骰',
     marketPrice: 240,
-    description: '投 2d6，每经过 1 格获得 35 金币。',
+    description: '投 2 颗骰子，每经过 1 格获得 35 金币。',
   },
   quantum_teleport: {
     id: 'quantum_teleport',
@@ -277,13 +284,13 @@ export const ITEM_DEFINITIONS: Readonly<Record<ItemId, ItemDefinition>> = {
     name: '地貌重塑卷',
     marketPrice: 340,
     description:
-      '仅可对当前脚下施放；可改为金矿、林海、秘晶或沼泽，不可改起锚港、星门或检查点。',
+      '仅可对当前脚下施放；可改为金矿、林海、秘晶或沼泽，不可改起锚港、传送门或检查点。',
   },
   plunder_drone: {
     id: 'plunder_drone',
     name: '黑市掠夺蜂',
     marketPrice: 300,
-    description: '锁定净现金最高对手，夺取其 18% 金币、2 建材与 1 秘晶；护盾可挡。',
+    description: '锁定金币最高对手，夺取其 18% 金币、2 建材与 1 秘晶；护盾可挡。',
   },
   damage_shield: {
     id: 'damage_shield',
@@ -606,7 +613,7 @@ export const RELIC_DEFINITIONS: Readonly<Record<RelicId, RelicDefinition>> = {
   lord_tax_seal: {
     id: 'lord_tax_seal',
     name: '领主征税印',
-    description: '己方所有领地过路费加法修正池额外 +20%。',
+    description: '所有领地过路费额外 +20%。',
   },
   dimension_satchel: {
     id: 'dimension_satchel',
@@ -621,7 +628,7 @@ export const RELIC_DEFINITIONS: Readonly<Record<RelicId, RelicDefinition>> = {
   fate_twin_dice: {
     id: 'fate_twin_dice',
     name: '命运双骰',
-    description: '常规掷骰有 15% 概率触发 2d6 双骰且本次移动每踏入 1 格 +35 金币。',
+    description: '常规掷骰有 15% 概率触发 2 颗骰子且本次移动每踏入 1 格 +35 金币。',
   },
 } as const;
 
@@ -693,13 +700,13 @@ export const TALENT_DEFINITIONS: Readonly<Record<TalentId, TalentDefinition>> = 
   },
   black_market_vip: {
     id: 'black_market_vip',
-    name: '黑市 VIP',
+    name: '商店贵宾',
     branch: 'geomancer',
     tier: 2,
     crystalCost: 5,
     requiredRelics: 1,
     prerequisite: 'wild_exploration',
-    description: '浮空黑市走私摊购道具享 7 折，解锁瞬间立赠 1 张建桥/断桥令。',
+    description: '奎桑提的神秘商店购道具享 7 折，解锁瞬间立赠 1 张建桥/断桥令。',
   },
   island_sovereignty: {
     id: 'island_sovereignty',
@@ -800,7 +807,7 @@ export const BOUNTY_DEFINITIONS: Readonly<Record<BountyId, BountyDefinition>> = 
   bounty_lv4_evolution: {
     id: 'bounty_lv4_evolution',
     order: 4,
-    name: '要塞进化',
+    name: '终极进化',
     requirementText: '将任意 1 块己方领地进化至 Lv.4（要塞或奇观）',
     rewardText: '+1 件永久遗物',
     rewardGold: 0,

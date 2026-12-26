@@ -57,25 +57,25 @@ export function BoardTopBar({
   onToggleSettings,
 }: BoardTopBarProps) {
   return (
-    <header className="hud-top-landscape-compact pointer-events-auto flex h-9 w-full max-w-[1440px] flex-nowrap items-center justify-between gap-1 rounded-2xl border border-border-bronze/80 bg-surface-parchment/95 px-1.5 shadow-(--shadow-hud) sm:pointer-events-none sm:h-auto sm:gap-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none xl:grid xl:grid-cols-[1fr_auto_1fr]">
+    <header className="hud-top-landscape-compact max-sm:atlas-glass-surface pointer-events-auto flex h-9 w-full max-w-[1440px] flex-nowrap items-center justify-between gap-1 rounded-2xl border px-1.5 sm:pointer-events-none sm:h-auto sm:gap-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
       {/* 左区/左浮岛：金币目标 + 建材/秘晶 + 可点击区域印章胶囊（图标 x/5） */}
-      <div className="hud-top-landscape-compact pointer-events-auto flex min-w-0 shrink items-center gap-1 sm:h-11 sm:shrink-0 sm:gap-2 sm:rounded-2xl sm:border sm:border-border-bronze/80 sm:bg-surface-parchment/95 sm:px-2.5 sm:shadow-(--shadow-hud) md:h-12 md:gap-2.5 md:px-3.5 xl:justify-self-start">
-        {/* 金币 + 桌面目标进度条 */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5" aria-label="当前净现金">
+      <div className="hud-top-landscape-compact pointer-events-auto flex min-w-0 shrink items-center gap-1 sm:atlas-glass-surface sm:h-11 sm:shrink-0 sm:gap-2 sm:rounded-2xl sm:border sm:px-2.5 md:h-12 md:gap-2.5 md:px-3 lg:justify-self-start">
+        {/* 金币 + 宽屏目标进度条（xl 起展示完整进度条，确保 lg 1024px 下三列不溢出） */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5" aria-label="当前金币">
           <AtlasIcon id="badge_gold" size={14} className="shrink-0 sm:h-4 sm:w-4" />
-          <span className="font-numeric-hud text-[13px] text-primary-deep sm:text-[15px] md:text-base">
+          <span className="font-numeric-hud min-w-[46px] text-[13px] text-primary-deep sm:min-w-[60px] sm:text-[15px] md:text-base">
             {human?.cash.toLocaleString('en-US') ?? 0}
           </span>
           {gameState.options.endlessMode ? (
-            <span className="hidden rounded-full bg-relic-soft px-2 py-0.5 text-[11px] font-semibold text-relic lg:inline">
+            <span className="hidden rounded-full bg-relic-soft px-2 py-0.5 text-[11px] font-semibold text-relic xl:inline">
               无尽
             </span>
           ) : gameState.options.victoryMode === 'elimination' ? (
-            <span className="hidden rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning lg:inline">
-              清场
+            <span className="hidden rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning xl:inline">
+              淘汰
             </span>
           ) : (
-            <div className="hidden items-center gap-1.5 lg:flex">
+            <div className="hidden items-center gap-1.5 xl:flex">
               <div className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-parchment-deep/90">
                 <div
                   className="h-full rounded-full bg-success transition-all"
@@ -91,13 +91,13 @@ export function BoardTopBar({
 
         <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border-hairline/75 sm:h-3.5" />
 
-        {/* 木材 & 秘晶 */}
+        {/* 建材 & 秘晶 */}
         <div className="font-numeric-badge flex shrink-0 items-center gap-1.5 text-[11px] text-ink-primary sm:gap-2 sm:text-[12px]">
-          <span className="inline-flex items-center gap-0.5" aria-label="浮空建材">
+          <span className="inline-flex min-w-[26px] items-center gap-0.5" aria-label="建材">
             <AtlasIcon id="badge_timber" size={12} className="shrink-0 sm:h-[13px] sm:w-[13px]" />
             <span>{human?.timber ?? 0}</span>
           </span>
-          <span className="inline-flex items-center gap-0.5" aria-label="以太秘晶">
+          <span className="inline-flex min-w-[26px] items-center gap-0.5" aria-label="秘晶">
             <AtlasIcon id="badge_crystal" size={12} className="shrink-0 sm:h-[13px] sm:w-[13px]" />
             <span>{human?.crystal ?? 0}</span>
           </span>
@@ -127,22 +127,22 @@ export function BoardTopBar({
         </button>
       </div>
 
-      {/* 宽屏中央开放天窗：三列等权网格严格锁定视口 50% 正中心，不受左右浮岛宽度变化影响 */}
-      <div className="pointer-events-none hidden items-center justify-center justify-self-center px-2 xl:flex">
+      {/* 中央开放天窗（lg 1024px 起直接回归顶栏正中央，限制最大宽避免挤压左右浮岛） */}
+      <div className="pointer-events-none hidden max-w-[260px] items-center justify-center justify-self-center px-1.5 lg:flex xl:max-w-[380px]">
         {primaryCenterSlot}
       </div>
 
       {/* 右区/右浮岛：变长项（局势）置最左，定宽项（R回合/天气/战况图标/设置）右锚定不抖动 */}
-      <div className="hud-top-landscape-compact pointer-events-auto flex shrink-0 items-center gap-0.5 sm:h-11 sm:gap-1 sm:rounded-2xl sm:border sm:border-border-bronze/80 sm:bg-surface-parchment/95 sm:px-2 sm:shadow-(--shadow-hud) md:h-12 md:gap-1.5 md:px-3 xl:justify-self-end">
+      <div className="hud-top-landscape-compact pointer-events-auto flex shrink-0 items-center gap-0.5 sm:atlas-glass-surface sm:h-11 sm:gap-1 sm:rounded-2xl sm:border sm:px-2 md:h-12 md:gap-1.5 md:px-2.5 lg:justify-self-end">
         {leaderSummary && (
           <>
             <button
               type="button"
               data-popover-root="true"
               aria-expanded={activePopover === 'rivals'}
-              aria-label="查看含己方在内的全员局势排名"
+              aria-label="查看全员局势"
               onClick={onToggleRivals}
-              className={`atlas-focus-ring inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-1 text-caption transition-colors sm:gap-1.5 sm:px-2 md:h-9 md:px-2.5 ${
+              className={`atlas-focus-ring inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-1 text-caption transition-colors sm:gap-1.5 sm:px-2 md:h-9 md:px-2 ${
                 leaderSummary.anyWarning
                   ? 'bg-warning-soft text-warning motion-safe:animate-pulse'
                   : activePopover === 'rivals'
@@ -155,12 +155,12 @@ export function BoardTopBar({
                 playerOrder={gameState.playerOrder}
                 size={15}
               />
-              <span className="hidden font-semibold md:inline">
+              <span className="hidden max-w-[84px] truncate font-semibold xl:inline">
                 {leaderSummary.aliveCount === 0
                   ? APP_COPY.leaderAllBankrupt
                   : leaderSummary.leader.name}
               </span>
-              <span className="font-numeric-badge hidden text-[11px] text-primary-deep sm:inline">
+              <span className="font-numeric-badge hidden min-w-[42px] text-right text-[11px] text-primary-deep sm:inline">
                 {leaderSummary.aliveCount === 0
                   ? `${leaderSummary.aliveCount}/${leaderSummary.totalCount}`
                   : leaderSummary.leader.cash.toLocaleString('en-US')}
@@ -187,7 +187,7 @@ export function BoardTopBar({
           }`}
         >
           <AtlasIcon id={getWeatherIconId(gameState.weather)} size={14} />
-          <span className="hidden sm:inline">{WEATHER_NAMES[gameState.weather]}</span>
+          <span className="hidden xl:inline">{WEATHER_NAMES[gameState.weather]}</span>
         </button>
 
         <span aria-hidden="true" className="h-3 w-px bg-border-hairline/75 sm:h-3.5" />
@@ -197,7 +197,7 @@ export function BoardTopBar({
           type="button"
           data-popover-root="true"
           aria-expanded={activePopover === 'ticker'}
-          aria-label={hasUnreadMajorTicker ? '查看实时战况简史（有新的重大战况）' : '查看实时战况简史'}
+          aria-label={hasUnreadMajorTicker ? '战况日志（有新的重大战况）' : '战况日志'}
           onClick={onToggleTicker}
           className={`atlas-focus-ring relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl transition-colors md:h-9 md:w-9 ${
             activePopover === 'ticker'
@@ -215,7 +215,7 @@ export function BoardTopBar({
           )}
         </button>
 
-        {/* 系统设置（含画布主题、BGM/SFX 与全局静音；静音时附极小提示红点） */}
+        {/* 系统设置（含画布主题、音乐/音效音量与静音；静音时附极小提示红点） */}
         <button
           type="button"
           data-audio-ignore-unlock="true"
@@ -230,7 +230,7 @@ export function BoardTopBar({
             <span
               aria-hidden="true"
               title="当前已静音"
-              className="pointer-events-none absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-danger sm:static"
+              className="pointer-events-none absolute top-1 right-1 h-2 w-2 rounded-full bg-danger ring-1 ring-surface-parchment"
             />
           )}
         </button>

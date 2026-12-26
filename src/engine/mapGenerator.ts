@@ -161,17 +161,17 @@ const ISLAND_NODE_PREFIXES: Readonly<Record<IslandId, readonly string[]>> = {
 
 const TERRAIN_SUFFIX: Readonly<Record<TerrainId, string>> = {
   start: '起锚港',
-  checkpoint: '界碑',
+  checkpoint: '检查点',
   gold: '金矿',
   timber: '林海',
   crystal: '秘晶',
   compound: '复合矿',
   swamp: '泥潭',
-  supply: '补给站',
+  supply: '补给',
   relic: '圣坛',
-  market: '黑市',
+  market: '神秘商店',
   mystery: '裂隙',
-  portal: '星门',
+  portal: '传送门',
   hazard: '险渊',
 };
 
@@ -195,6 +195,12 @@ interface IslandBuildResult {
 }
 
 function makeNodeName(islandId: IslandId, index: number, terrain: TerrainId): string {
+  if (terrain === 'start') {
+    return '起锚港';
+  }
+  if (terrain === 'market') {
+    return '奎桑提的神秘商店';
+  }
   const prefixes = ISLAND_NODE_PREFIXES[islandId];
   const prefix = prefixes[index % prefixes.length] ?? ISLAND_DEFINITIONS[islandId].name.slice(0, 2);
   return `${prefix}${TERRAIN_SUFFIX[terrain]}`;
@@ -719,7 +725,7 @@ export function generateArchipelagoMap(seed: string | number): MapDefinition {
   return {
     ...fallback,
     id: `procedural:${normalizedSeed}`,
-    name: `随机浮空群岛（${normalizedSeed}）`,
+    name: `随机群岛（${normalizedSeed}）`,
   };
 }
 
@@ -745,7 +751,7 @@ export function formatMapDisplayName(
   mapSeed?: string | number | null,
 ): string {
   if (mapId === 'procedural') {
-    return `随机异形群岛 · ${resolveEffectiveProceduralSeed(mapSeed)}`;
+    return `随机群岛 · ${resolveEffectiveProceduralSeed(mapSeed)}`;
   }
   if (isPresetMapId(mapId)) {
     return getMapCatalogEntry(mapId).name;

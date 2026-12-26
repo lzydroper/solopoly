@@ -31,7 +31,11 @@ import {
   type BattleTickerEntry,
 } from '../runtime/battleTicker.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
-import { EventPlaybackController } from '../runtime/playbackController.ts';
+import {
+  EventPlaybackController,
+  hasTimedPlaybackEvents,
+} from '../runtime/playbackController.ts';
+import { projectPlaybackEventOntoVisualState } from '../runtime/playbackProjection.ts';
 import { clearRemoteSession, saveRemoteSession } from '../runtime/remoteSessionStorage.ts';
 import {
   LocalSessionTransport,
@@ -92,7 +96,7 @@ const DEFAULT_OPTIONS: GameOptions = {
   cashGoal: DEFAULT_BALANCE_CONFIG.defaultCashGoal,
 };
 
-const AI_COMMAND_BREATHER_MS = 120;
+const AI_COMMAND_BREATHER_MS = 500;
 const MAX_AI_STEPS_PER_TURN = 32;
 
 export type ClientGameCommand = GameCommand extends infer C
@@ -463,6 +467,39 @@ const playbackController = new EventPlaybackController({
     return globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
   },
 });
+function extractEventIndexFromEntryId(id: string): number | null {
+  const match = /_ev(\d+)_/.exec(id);
+  if (!match) return null;
+  const idx = Number(match[1]);
+  return Number.isInteger(idx) ? idx : null;
+}
+
+function partitionEntriesByEventIndex<T extends { readonly id: string }>(
+  entries: readonly T[],
+): {
+  readonly byEventIndex: Map<number, T[]>;
+  readonly trailing: T[];
+} {
+  const byEventIndex = new Map<number, T[]>();
+  const trailing: T[] = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (!entry) continue;
+    const evIdx = extractEventIndexFromEntryId(entry.id);
+    if (evIdx === null) {
+      trailing.push(entry);
+    } else {
+      const bucket = byEventIndex.get(evIdx);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        byEventIndex.set(evIdx, [entry]);
+      }
+    }
+  }
+  return { byEventIndex, trailing };
+}
+
 let lastDispatchError: GameError | null = null;
 let sessionGeneration = 0;
 let aiStepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -470,6 +507,9 @@ let aiTurnKey = '';
 let aiStepsThisTurn = 0;
 let runConclusionRecorded = false;
 let cachedCompendium: MetaCompendiumRecord | null = null;
+let committedGameState: GameState | null = null;
+let committedWarnedAiIds: readonly PlayerId[] | null = null;
+const pendingStagedFlushers: Array<() => void> = [];
 const pendingRemoteSeqs = new Set<number>();
 
 function readCurrentCompendium(forceRefresh = false): MetaCompendiumRecord {
@@ -614,15 +654,15 @@ export const useGameStore = create<GameStoreState>()(
     ): void => {
       const current = get();
       const localId = current.localPlayerId;
+      const baseWarnedAiIds = committedWarnedAiIds ?? current.warnedAiIds;
       const { entries, nextWarnedAiIds } = extractBattleTickerEntries(
         prevState,
         nextState,
         events,
         current.config,
-        current.warnedAiIds,
+        baseWarnedAiIds,
         localId,
       );
-      const nextTicker = appendTickerEntries(current.tickerEntries, entries);
       const logIncoming = extractBattleLogEntries(
         prevState,
         nextState,
@@ -630,7 +670,6 @@ export const useGameStore = create<GameStoreState>()(
         current.config,
         localId,
       );
-      const nextLogs = appendBattleLogEntries(current.battleLogs, logIncoming);
       const initialOverrides = computeInitialVisualOverrides(events);
       const gen = sessionGeneration;
 
@@ -668,6 +707,72 @@ export const useGameStore = create<GameStoreState>()(
           ? { ...resolvedTransitionEnd, runOrigin: 'remote' as const }
           : resolvedTransitionEnd;
 
+      const isHumanActor = (pid: PlayerId): boolean =>
+        nextState.players[pid]?.isHuman ?? prevState.players[pid]?.isHuman ?? false;
+      const batchHasTimedEvents = hasTimedPlaybackEvents(events, isHumanActor);
+      const shouldStageVisual = playbackController.isPlaying || batchHasTimedEvents;
+
+      const stagedTicker = shouldStageVisual ? partitionEntriesByEventIndex(entries) : null;
+      const stagedLogs = shouldStageVisual ? partitionEntriesByEventIndex(logIncoming) : null;
+      const emittedEventIndices = new Set<number>();
+      let batchFlushed = false;
+
+      const flushBatchRemaining = (): void => {
+        if (batchFlushed) return;
+        batchFlushed = true;
+        const remainingTickers: BattleTickerEntry[] = [];
+        const remainingLogs: BattleLogEntry[] = [];
+        if (stagedTicker) {
+          for (const [evIdx, list] of stagedTicker.byEventIndex) {
+            if (!emittedEventIndices.has(evIdx)) {
+              remainingTickers.push(...list);
+            }
+          }
+          remainingTickers.push(...stagedTicker.trailing);
+        }
+        if (stagedLogs) {
+          for (const [evIdx, list] of stagedLogs.byEventIndex) {
+            if (!emittedEventIndices.has(evIdx)) {
+              remainingLogs.push(...list);
+            }
+          }
+          remainingLogs.push(...stagedLogs.trailing);
+        }
+        set((s) => ({
+          ...(remainingTickers.length > 0
+            ? { tickerEntries: appendTickerEntries(s.tickerEntries, remainingTickers) }
+            : {}),
+          ...(remainingLogs.length > 0
+            ? { battleLogs: appendBattleLogEntries(s.battleLogs, remainingLogs) }
+            : {}),
+          warnedAiIds: nextWarnedAiIds,
+          compendiumUnseenCount: compUpdate.nextRecord.unseenIds.length,
+          ...(opts.timerMeta !== undefined && s.remoteRoom !== null
+            ? {
+                remoteRoom: {
+                  ...s.remoteRoom,
+                  ...(opts.timerMeta.turnDeadlineMs !== undefined
+                    ? { turnDeadlineMs: opts.timerMeta.turnDeadlineMs }
+                    : {}),
+                  ...(opts.timerMeta.timerOwnerId !== undefined
+                    ? { timerOwnerId: opts.timerMeta.timerOwnerId }
+                    : {}),
+                  ...(opts.timerMeta.turnDurationSec !== undefined
+                    ? { turnDurationSec: opts.timerMeta.turnDurationSec }
+                    : {}),
+                },
+              }
+            : {}),
+        }));
+      };
+
+      // 权威终态先落锁：持久化、联机版本号与防剧透中断兜底严格基于 nextState
+      committedGameState = shouldStageVisual ? nextState : null;
+      committedWarnedAiIds = shouldStageVisual ? nextWarnedAiIds : null;
+      if (shouldStageVisual) {
+        pendingStagedFlushers.push(flushBatchRemaining);
+      }
+
       set((s) => {
         const syncedSeqs = buildSeqsFromGameState(nextState);
         const mergedSeqs: Record<PlayerId, number> = opts.persistLocal
@@ -685,18 +790,26 @@ export const useGameStore = create<GameStoreState>()(
           );
         }
         return {
-          gameState: nextState,
+          // 存在定时播演时保持当前视觉态（新批次从 prevState 起步，队列中已有批次时等待前批收尾后再切换），
+          // 战况播报、日志、图鉴未读数与联机倒计时归属随播演同步呈现，杜绝 t=0 提前剧透
+          gameState: shouldStageVisual ? (s.isPlaybackBusy ? s.gameState : prevState) : nextState,
           lastEvents: events,
           lastError: null,
           nextClientSeq: mergedSeqs,
-          isPlaybackBusy: true,
-          visualTokenOverrides: s.isPlaybackBusy
-            ? { ...initialOverrides, ...s.visualTokenOverrides }
-            : initialOverrides,
-          tickerEntries: nextTicker,
-          battleLogs: nextLogs,
-          warnedAiIds: nextWarnedAiIds,
-          compendiumUnseenCount: compUpdate.nextRecord.unseenIds.length,
+          isPlaybackBusy: shouldStageVisual,
+          visualTokenOverrides: shouldStageVisual
+            ? s.isPlaybackBusy
+              ? s.visualTokenOverrides
+              : initialOverrides
+            : {},
+          ...(shouldStageVisual
+            ? {}
+            : {
+                tickerEntries: appendTickerEntries(s.tickerEntries, entries),
+                battleLogs: appendBattleLogEntries(s.battleLogs, logIncoming),
+                warnedAiIds: nextWarnedAiIds,
+                compendiumUnseenCount: compUpdate.nextRecord.unseenIds.length,
+              }),
           sessionNewUnlockCount: nextSessionNewUnlocks,
           runEndSummary: nextRunEndSummary,
           ...(opts.stateVersion !== undefined && s.remoteRoom !== null
@@ -708,13 +821,13 @@ export const useGameStore = create<GameStoreState>()(
                   ...(opts.serverTimeMs !== undefined
                     ? { serverOffsetMs: opts.serverTimeMs - Date.now() }
                     : {}),
-                  ...(opts.timerMeta?.turnDeadlineMs !== undefined
+                  ...(!shouldStageVisual && opts.timerMeta?.turnDeadlineMs !== undefined
                     ? { turnDeadlineMs: opts.timerMeta.turnDeadlineMs }
                     : {}),
-                  ...(opts.timerMeta?.timerOwnerId !== undefined
+                  ...(!shouldStageVisual && opts.timerMeta?.timerOwnerId !== undefined
                     ? { timerOwnerId: opts.timerMeta.timerOwnerId }
                     : {}),
-                  ...(opts.timerMeta?.turnDurationSec !== undefined
+                  ...(!shouldStageVisual && opts.timerMeta?.turnDurationSec !== undefined
                     ? { turnDurationSec: opts.timerMeta.turnDurationSec }
                     : {}),
                 },
@@ -734,36 +847,85 @@ export const useGameStore = create<GameStoreState>()(
       }
 
       playbackController.enqueue(events, {
-        isHumanActor: (pid) =>
-          nextState.players[pid]?.isHuman ?? prevState.players[pid]?.isHuman ?? false,
-        onEvent: (ev) => {
+        isHumanActor,
+        onStart: () => {
+          if (gen !== sessionGeneration || !shouldStageVisual) {
+            return;
+          }
+          set({
+            gameState: prevState,
+            visualTokenOverrides: initialOverrides,
+          });
+        },
+        onEvent: (ev, _dur, eventIndex) => {
           if (gen !== sessionGeneration) {
             return;
           }
-          if (
+          const visualBefore = get().gameState;
+          const isMoveEvent =
             ev.type === 'token:stepped' ||
             ev.type === 'teleport:warped' ||
-            ev.type === 'portal:warped'
+            ev.type === 'portal:warped';
+          const projected = shouldStageVisual
+            ? projectPlaybackEventOntoVisualState(visualBefore, ev, nextState)
+            : visualBefore;
+
+          let evTickers: BattleTickerEntry[] | undefined;
+          let evLogs: BattleLogEntry[] | undefined;
+          if (shouldStageVisual) {
+            emittedEventIndices.add(eventIndex);
+            evTickers = stagedTicker?.byEventIndex.get(eventIndex);
+            evLogs = stagedLogs?.byEventIndex.get(eventIndex);
+          }
+
+          if (
+            projected !== visualBefore ||
+            isMoveEvent ||
+            (evTickers && evTickers.length > 0) ||
+            (evLogs && evLogs.length > 0)
           ) {
             set((s) => ({
-              visualTokenOverrides: {
-                ...s.visualTokenOverrides,
-                [ev.playerId]: ev.toNodeId,
-              },
+              ...(projected !== visualBefore ? { gameState: projected } : {}),
+              ...(isMoveEvent
+                ? {
+                    visualTokenOverrides: {
+                      ...s.visualTokenOverrides,
+                      [ev.playerId]: ev.toNodeId,
+                    },
+                  }
+                : {}),
+              ...(evTickers && evTickers.length > 0
+                ? { tickerEntries: appendTickerEntries(s.tickerEntries, evTickers) }
+                : {}),
+              ...(evLogs && evLogs.length > 0
+                ? { battleLogs: appendBattleLogEntries(s.battleLogs, evLogs) }
+                : {}),
             }));
-            runtimeBus.emit('camera:focusNode', { nodeId: ev.toNodeId, source: 'auto' });
+          }
+
+          if (isMoveEvent) {
+            // 棋子步进由 BoardRenderer 每帧读取 TokenLayer 实时插值坐标连续追随，不再做逐格硬跳转
             runtimeBus.emit('audio:playSfx', { sfxId: 'token_step' });
           } else if (ev.type === 'dice:rolled') {
+            if (ev.playerId === get().localPlayerId) {
+              runtimeBus.emit('camera:resumeFollow', {});
+            }
             runtimeBus.emit('audio:playSfx', { sfxId: 'dice_roll' });
           } else if (ev.type === 'stamp:collected') {
             runtimeBus.emit('audio:playSfx', { sfxId: 'wax_stamp' });
-            const pos = get().visualTokenOverrides[ev.playerId] ?? nextState.players[ev.playerId]?.position;
+            const pos =
+              get().visualTokenOverrides[ev.playerId] ??
+              get().gameState.players[ev.playerId]?.position ??
+              nextState.players[ev.playerId]?.position;
             if (pos) {
               runtimeBus.emit('vfx:floatingText', { nodeId: pos, text: '盖章!', tone: 'gold' });
             }
           } else if (ev.type === 'harbor:settled') {
             runtimeBus.emit('audio:playSfx', { sfxId: 'coin_cascade' });
-            const pos = get().visualTokenOverrides[ev.playerId] ?? nextState.players[ev.playerId]?.position;
+            const pos =
+              get().visualTokenOverrides[ev.playerId] ??
+              get().gameState.players[ev.playerId]?.position ??
+              nextState.players[ev.playerId]?.position;
             if (pos) {
               runtimeBus.emit('vfx:burst', { nodeId: pos, colorHex: 0xd4942a, count: ev.stamps >= 3 ? 28 : 16 });
               runtimeBus.emit('vfx:floatingText', {
@@ -789,6 +951,7 @@ export const useGameStore = create<GameStoreState>()(
               ev.targetNodeId ??
               bridge?.from ??
               get().visualTokenOverrides[ev.playerId] ??
+              get().gameState.players[ev.playerId]?.position ??
               nextState.players[ev.playerId]?.position;
             if (pos) {
               runtimeBus.emit('camera:focusNode', { nodeId: pos, source: 'auto' });
@@ -818,7 +981,9 @@ export const useGameStore = create<GameStoreState>()(
             }
           } else if (ev.type === 'plunder:executed') {
             const targetPos =
-              get().visualTokenOverrides[ev.targetId] ?? nextState.players[ev.targetId]?.position;
+              get().visualTokenOverrides[ev.targetId] ??
+              get().gameState.players[ev.targetId]?.position ??
+              nextState.players[ev.targetId]?.position;
             if (targetPos) {
               runtimeBus.emit('camera:focusNode', { nodeId: targetPos, source: 'auto' });
               runtimeBus.emit('vfx:burst', { nodeId: targetPos, colorHex: 0x9d74eb, count: 22 });
@@ -830,7 +995,9 @@ export const useGameStore = create<GameStoreState>()(
             }
           } else if (ev.type === 'plunder:blockedByShield') {
             const targetPos =
-              get().visualTokenOverrides[ev.targetId] ?? nextState.players[ev.targetId]?.position;
+              get().visualTokenOverrides[ev.targetId] ??
+              get().gameState.players[ev.targetId]?.position ??
+              nextState.players[ev.targetId]?.position;
             if (targetPos) {
               runtimeBus.emit('camera:focusNode', { nodeId: targetPos, source: 'auto' });
               runtimeBus.emit('vfx:burst', { nodeId: targetPos, colorHex: 0x4db5f0, count: 18 });
@@ -879,7 +1046,10 @@ export const useGameStore = create<GameStoreState>()(
               tone: ev.poolWon > 0 ? 'gold' : 'success',
             });
           } else if (ev.type === 'toll:paid') {
-            const payerCash = Math.max(1, prevState.players[ev.payerId]?.cash ?? 1);
+            const payerCash = Math.max(
+              1,
+              visualBefore.players[ev.payerId]?.cash ?? prevState.players[ev.payerId]?.cash ?? 1,
+            );
             const payerIsLocal = ev.payerId === get().localPlayerId;
             if (ev.amount >= payerCash * current.config.balance.dangerTollCashRatio) {
               runtimeBus.emit('audio:playSfx', { sfxId: 'danger_gong' });
@@ -903,7 +1073,9 @@ export const useGameStore = create<GameStoreState>()(
             runtimeBus.emit('vfx:burst', { nodeId: ev.nodeId, colorHex: 0x6b3fa0, count: 20 });
           } else if (ev.type === 'reward:granted') {
             const pos =
-              get().visualTokenOverrides[ev.playerId] ?? nextState.players[ev.playerId]?.position;
+              get().visualTokenOverrides[ev.playerId] ??
+              get().gameState.players[ev.playerId]?.position ??
+              nextState.players[ev.playerId]?.position;
             const isLocal = ev.playerId === get().localPlayerId;
             const parts: string[] = [];
             if (ev.itemId) {
@@ -952,17 +1124,35 @@ export const useGameStore = create<GameStoreState>()(
             runtimeBus.emit('audio:playSfx', { sfxId: 'fortress_horn' });
             runtimeBus.emit('ui:showToast', {
               message: isLocal
-                ? '已转入无尽囤积模式，航程继续！'
-                : `${actorName} 选择转入无尽囤积模式，对局继续！`,
+                ? '已转入无尽模式，航程继续！'
+                : `${actorName} 选择转入无尽模式，对局继续！`,
               tone: 'info',
             });
           }
         },
         onComplete: () => {
-          if (gen !== sessionGeneration || playbackController.isPlaying) {
+          if (gen !== sessionGeneration) {
             return;
           }
+          if (shouldStageVisual) {
+            const idx = pendingStagedFlushers.indexOf(flushBatchRemaining);
+            if (idx >= 0) {
+              pendingStagedFlushers.splice(idx, 1);
+            }
+            flushBatchRemaining();
+          }
+          if (playbackController.isPlaying) {
+            // 队列中仍有后续批次：先将展示态精确收敛到本批终态，作为下一批的起点
+            set({
+              gameState: nextState,
+              visualTokenOverrides: {},
+            });
+            return;
+          }
+          committedGameState = null;
+          committedWarnedAiIds = null;
           set({
+            gameState: nextState,
             visualTokenOverrides: {},
             isPlaybackBusy: false,
           });
@@ -973,14 +1163,15 @@ export const useGameStore = create<GameStoreState>()(
 
     localTransport.setHandler((envelope) => {
       const current = get();
+      const authState = committedGameState ?? current.gameState;
       const fullCommand = envelope as unknown as GameCommand;
-      const res = executeCommand(current.gameState, fullCommand, current.config);
+      const res = executeCommand(authState, fullCommand, current.config);
       if (!res.ok) {
         lastDispatchError = res.error;
         return err(res.error);
       }
       lastDispatchError = null;
-      applyStateTransition(current.gameState, res.value.nextState, res.value.events, {
+      applyStateTransition(authState, res.value.nextState, res.value.events, {
         persistLocal: true,
         actorCommand: { actorId: fullCommand.actorId, clientSeq: fullCommand.clientSeq },
       });
@@ -1084,6 +1275,9 @@ export const useGameStore = create<GameStoreState>()(
       selectNode: (nodeId) => set({ selectedNodeId: nodeId }),
 
       startNewGame: (override) => {
+        committedGameState = null;
+        committedWarnedAiIds = null;
+        pendingStagedFlushers.length = 0;
         cancelAllRuntimeWork();
         leaveAndDisposeRemoteTransport();
         runConclusionRecorded = false;
@@ -1127,6 +1321,9 @@ export const useGameStore = create<GameStoreState>()(
       },
 
       hydrateSavedRun: (savedState) => {
+        committedGameState = null;
+        committedWarnedAiIds = null;
+        pendingStagedFlushers.length = 0;
         cancelAllRuntimeWork();
         leaveAndDisposeRemoteTransport();
         const savedHuman = resolveLocalPlayer(savedState, 'human');
@@ -1167,6 +1364,9 @@ export const useGameStore = create<GameStoreState>()(
       },
 
       connectRemoteRoom: (joinResult, options) => {
+        committedGameState = null;
+        committedWarnedAiIds = null;
+        pendingStagedFlushers.length = 0;
         cancelAllRuntimeWork();
         leaveAndDisposeRemoteTransport();
         runConclusionRecorded = false;
@@ -1330,6 +1530,9 @@ export const useGameStore = create<GameStoreState>()(
                 : null,
             }));
             if (shouldApplySnapGame) {
+              committedGameState = null;
+              committedWarnedAiIds = null;
+              pendingStagedFlushers.length = 0;
               cancelAllRuntimeWork();
               pendingRemoteSeqs.clear();
               runConclusionRecorded =
@@ -1383,6 +1586,9 @@ export const useGameStore = create<GameStoreState>()(
             ) {
               return;
             }
+            committedGameState = null;
+            committedWarnedAiIds = null;
+            pendingStagedFlushers.length = 0;
             cancelAllRuntimeWork();
             pendingRemoteSeqs.clear();
             runConclusionRecorded =
@@ -1451,7 +1657,8 @@ export const useGameStore = create<GameStoreState>()(
                 }
               }
             }
-            applyStateTransition(cur.gameState, nextState, events, {
+            const prevAuthState = committedGameState ?? cur.gameState;
+            applyStateTransition(prevAuthState, nextState, events, {
               persistLocal: false,
               stateVersion,
               serverTimeMs,
@@ -1485,7 +1692,7 @@ export const useGameStore = create<GameStoreState>()(
             } else {
               pendingRemoteSeqs.clear();
             }
-            const serverSeqs = buildSeqsFromGameState(cur.gameState);
+            const serverSeqs = buildSeqsFromGameState(committedGameState ?? cur.gameState);
             if (pendingRemoteSeqs.size > 0) {
               const maxPendingSeq = Math.max(...pendingRemoteSeqs);
               set((s) => ({
@@ -1588,6 +1795,9 @@ export const useGameStore = create<GameStoreState>()(
       },
 
       disconnectRemoteRoom: () => {
+        committedGameState = null;
+        committedWarnedAiIds = null;
+        pendingStagedFlushers.length = 0;
         cancelAllRuntimeWork();
         leaveAndDisposeRemoteTransport();
         clearRemoteSession();
@@ -1615,6 +1825,9 @@ export const useGameStore = create<GameStoreState>()(
             },
 
             applyDevGameState: (nextState: GameState) => {
+              committedGameState = null;
+              committedWarnedAiIds = null;
+              pendingStagedFlushers.length = 0;
               cancelAllRuntimeWork();
               const devHuman =
                 nextState.players.human ??
@@ -1656,8 +1869,16 @@ export const useGameStore = create<GameStoreState>()(
       },
 
       cancelRuntime: () => {
+        const snapState = committedGameState;
+        const flushers = pendingStagedFlushers.splice(0);
+        committedGameState = null;
+        committedWarnedAiIds = null;
         cancelAllRuntimeWork();
+        for (let i = 0; i < flushers.length; i += 1) {
+          flushers[i]?.();
+        }
         set({
+          ...(snapState !== null ? { gameState: snapState } : {}),
           isPlaybackBusy: false,
           visualTokenOverrides: {},
         });
@@ -1669,7 +1890,7 @@ export const useGameStore = create<GameStoreState>()(
 
       recordSurrenderConclusion: () => {
         const currentStore = get();
-        const current = currentStore.gameState;
+        const current = committedGameState ?? currentStore.gameState;
         const human = resolveLocalPlayer(current, currentStore.localPlayerId);
         if (
           currentStore.runEndSummary !== null ||
@@ -1679,6 +1900,9 @@ export const useGameStore = create<GameStoreState>()(
         ) {
           return false;
         }
+        committedGameState = null;
+        committedWarnedAiIds = null;
+        pendingStagedFlushers.length = 0;
         cancelAllRuntimeWork();
         const isRemote = currentStore.transportMode === 'remote';
         if (isRemote) {
@@ -1712,6 +1936,7 @@ export const useGameStore = create<GameStoreState>()(
           runOrigin: isRemote ? 'remote' : 'local',
         };
         set({
+          gameState: current,
           remoteRoom: isRemote ? null : currentStore.remoteRoom,
           isPlaybackBusy: false,
           visualTokenOverrides: {},

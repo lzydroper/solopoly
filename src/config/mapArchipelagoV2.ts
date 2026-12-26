@@ -36,18 +36,18 @@ export interface MapDefinition {
 
 const NODES: readonly MapNode[] = [
   // ── 1. 破碎港湾 harbor（9 格，可购 5 格，连携廊道 02-03-04-05-06） ──
-  { id: 'harbor_01', name: '起锚港湾', islandId: 'harbor', terrain: 'start', x: 0, y: 420, isChokepoint: false, isSecret: false },
+  { id: 'harbor_01', name: '起锚港', islandId: 'harbor', terrain: 'start', x: 0, y: 420, isChokepoint: false, isSecret: false },
   { id: 'harbor_02', name: '西栈金矿', islandId: 'harbor', terrain: 'gold', x: -130, y: 410, isChokepoint: true, isSecret: false },
   { id: 'harbor_03', name: '青帆林坪', islandId: 'harbor', terrain: 'timber', x: -95, y: 315, isChokepoint: false, isSecret: false },
   { id: 'harbor_04', name: '灯塔金岬', islandId: 'harbor', terrain: 'gold', x: 0, y: 290, isChokepoint: false, isSecret: false },
   { id: 'harbor_05', name: '船坞翠林', islandId: 'harbor', terrain: 'timber', x: 95, y: 315, isChokepoint: false, isSecret: false },
   { id: 'harbor_06', name: '东栈金矿', islandId: 'harbor', terrain: 'gold', x: 130, y: 410, isChokepoint: true, isSecret: false },
-  { id: 'harbor_07', name: '锚链补给所', islandId: 'harbor', terrain: 'supply', x: 0, y: 520, isChokepoint: false, isSecret: false },
-  { id: 'harbor_08', name: '港湾黑市', islandId: 'harbor', terrain: 'market', x: -115, y: 525, isChokepoint: false, isSecret: false },
+  { id: 'harbor_07', name: '锚链补给', islandId: 'harbor', terrain: 'supply', x: 0, y: 520, isChokepoint: false, isSecret: false },
+  { id: 'harbor_08', name: '奎桑提的神秘商店', islandId: 'harbor', terrain: 'market', x: -115, y: 525, isChokepoint: false, isSecret: false },
   { id: 'harbor_09', name: '潮汐裂隙', islandId: 'harbor', terrain: 'mystery', x: 115, y: 525, isChokepoint: false, isSecret: false },
 
   // ── 2. 中央浮空险峰 peak（12 格，可购 7 格，廊道 02-03-04 & 06-07-08-09） ──
-  { id: 'peak_01', name: '险峰界碑', islandId: 'peak', terrain: 'checkpoint', x: 0, y: 0, isChokepoint: false, isSecret: false },
+  { id: 'peak_01', name: '险峰检查点', islandId: 'peak', terrain: 'checkpoint', x: 0, y: 0, isChokepoint: false, isSecret: false },
   { id: 'peak_02', name: '南坡秘晶', islandId: 'peak', terrain: 'crystal', x: 0, y: 120, isChokepoint: true, isSecret: false },
   { id: 'peak_03', name: '云阶金脉', islandId: 'peak', terrain: 'gold', x: -95, y: 80, isChokepoint: false, isSecret: false },
   { id: 'peak_04', name: '星脊复合矿', islandId: 'peak', terrain: 'compound', x: -110, y: -20, isChokepoint: false, isSecret: false },
@@ -57,16 +57,16 @@ const NODES: readonly MapNode[] = [
   { id: 'peak_08', name: '苍穹秘晶', islandId: 'peak', terrain: 'crystal', x: 135, y: -10, isChokepoint: false, isSecret: false },
   { id: 'peak_09', name: '东崖金台', islandId: 'peak', terrain: 'gold', x: 110, y: 85, isChokepoint: false, isSecret: false },
   { id: 'peak_10', name: '云巅圣坛', islandId: 'peak', terrain: 'relic', x: 100, y: -195, isChokepoint: false, isSecret: true },
-  { id: 'peak_11', name: '险峰星门', islandId: 'peak', terrain: 'portal', x: 205, y: -75, isChokepoint: false, isSecret: false, portalPairId: 'pair_sky' },
+  { id: 'peak_11', name: '险峰传送门', islandId: 'peak', terrain: 'portal', x: 205, y: -75, isChokepoint: false, isSecret: false, portalPairId: 'pair_sky' },
   { id: 'peak_12', name: '风眼裂隙', islandId: 'peak', terrain: 'mystery', x: -95, y: -145, isChokepoint: false, isSecret: false },
 
   // ── 3. 北境冰渊峡谷 glacier（12 格，可购 7 格，廊道 02-03-04-05 & 07-08-09） ──
-  { id: 'glacier_01', name: '冰渊界碑', islandId: 'glacier', terrain: 'checkpoint', x: 0, y: -440, isChokepoint: false, isSecret: false },
+  { id: 'glacier_01', name: '冰渊检查点', islandId: 'glacier', terrain: 'checkpoint', x: 0, y: -440, isChokepoint: false, isSecret: false },
   { id: 'glacier_02', name: '南冰晶崖', islandId: 'glacier', terrain: 'crystal', x: 0, y: -330, isChokepoint: true, isSecret: false },
   { id: 'glacier_03', name: '霜松林谷', islandId: 'glacier', terrain: 'timber', x: -105, y: -355, isChokepoint: false, isSecret: false },
   { id: 'glacier_04', name: '寒星晶脉', islandId: 'glacier', terrain: 'crystal', x: -195, y: -415, isChokepoint: false, isSecret: false },
   { id: 'glacier_05', name: '西冰金矿', islandId: 'glacier', terrain: 'gold', x: -245, y: -325, isChokepoint: false, isSecret: false },
-  { id: 'glacier_06', name: '冻原补给站', islandId: 'glacier', terrain: 'supply', x: -130, y: -515, isChokepoint: false, isSecret: true },
+  { id: 'glacier_06', name: '冻原补给', islandId: 'glacier', terrain: 'supply', x: -130, y: -515, isChokepoint: false, isSecret: true },
   { id: 'glacier_07', name: '凛风林海', islandId: 'glacier', terrain: 'timber', x: 110, y: -365, isChokepoint: false, isSecret: false },
   { id: 'glacier_08', name: '极光晶峰', islandId: 'glacier', terrain: 'crystal', x: 205, y: -410, isChokepoint: false, isSecret: false },
   { id: 'glacier_09', name: '冰东复合矿', islandId: 'glacier', terrain: 'compound', x: 280, y: -335, isChokepoint: true, isSecret: false },
@@ -75,7 +75,7 @@ const NODES: readonly MapNode[] = [
   { id: 'glacier_12', name: '雪境裂隙', islandId: 'glacier', terrain: 'mystery', x: -285, y: -465, isChokepoint: false, isSecret: false },
 
   // ── 4. 东海黄金半岛 peninsula（13 格，可购 9 格，廊道 02-03-04-05-06 & 08-09-10-11） ──
-  { id: 'peninsula_01', name: '半岛界碑', islandId: 'peninsula', terrain: 'checkpoint', x: 560, y: -15, isChokepoint: false, isSecret: false },
+  { id: 'peninsula_01', name: '半岛检查点', islandId: 'peninsula', terrain: 'checkpoint', x: 560, y: -15, isChokepoint: false, isSecret: false },
   { id: 'peninsula_02', name: '西岬金矿', islandId: 'peninsula', terrain: 'gold', x: 410, y: 15, isChokepoint: true, isSecret: false },
   { id: 'peninsula_03', name: '日轮复合矿', islandId: 'peninsula', terrain: 'compound', x: 465, y: 105, isChokepoint: false, isSecret: false },
   { id: 'peninsula_04', name: '赤金长坡', islandId: 'peninsula', terrain: 'gold', x: 575, y: 120, isChokepoint: false, isSecret: false },
@@ -86,11 +86,11 @@ const NODES: readonly MapNode[] = [
   { id: 'peninsula_09', name: '朝晖金脉', islandId: 'peninsula', terrain: 'gold', x: 560, y: -165, isChokepoint: false, isSecret: false },
   { id: 'peninsula_10', name: '金汐复合矿', islandId: 'peninsula', terrain: 'compound', x: 660, y: -140, isChokepoint: false, isSecret: false },
   { id: 'peninsula_11', name: '南礁金矿', islandId: 'peninsula', terrain: 'gold', x: 815, y: -60, isChokepoint: false, isSecret: false },
-  { id: 'peninsula_12', name: '东海走私市', islandId: 'peninsula', terrain: 'market', x: 745, y: -165, isChokepoint: false, isSecret: true },
-  { id: 'peninsula_13', name: '东海星门', islandId: 'peninsula', terrain: 'portal', x: 365, y: -70, isChokepoint: false, isSecret: false, portalPairId: 'pair_sky' },
+  { id: 'peninsula_12', name: '奎桑提的神秘商店', islandId: 'peninsula', terrain: 'market', x: 745, y: -165, isChokepoint: false, isSecret: true },
+  { id: 'peninsula_13', name: '东海传送门', islandId: 'peninsula', terrain: 'portal', x: 365, y: -70, isChokepoint: false, isSecret: false, portalPairId: 'pair_sky' },
 
   // ── 5. 南疆熔岩迷宫 lava（11 格，可购 7 格，廊道 02-03-04-05 & 07-08-09） ──
-  { id: 'lava_01', name: '熔岩界碑', islandId: 'lava', terrain: 'checkpoint', x: 415, y: 445, isChokepoint: false, isSecret: false },
+  { id: 'lava_01', name: '熔岩检查点', islandId: 'lava', terrain: 'checkpoint', x: 415, y: 445, isChokepoint: false, isSecret: false },
   { id: 'lava_02', name: '西口金矿', islandId: 'lava', terrain: 'gold', x: 295, y: 410, isChokepoint: true, isSecret: false },
   { id: 'lava_03', name: '火脉秘晶', islandId: 'lava', terrain: 'crystal', x: 350, y: 315, isChokepoint: false, isSecret: false },
   { id: 'lava_04', name: '炎心复合矿', islandId: 'lava', terrain: 'compound', x: 455, y: 300, isChokepoint: false, isSecret: false },
@@ -100,10 +100,10 @@ const NODES: readonly MapNode[] = [
   { id: 'lava_08', name: '熔晶金矿', islandId: 'lava', terrain: 'gold', x: 430, y: 560, isChokepoint: false, isSecret: false },
   { id: 'lava_09', name: '南火林坪', islandId: 'lava', terrain: 'timber', x: 530, y: 550, isChokepoint: false, isSecret: false },
   { id: 'lava_10', name: '炎缝裂隙', islandId: 'lava', terrain: 'mystery', x: 255, y: 540, isChokepoint: false, isSecret: true },
-  { id: 'lava_11', name: '焦土补给箱', islandId: 'lava', terrain: 'supply', x: 635, y: 395, isChokepoint: false, isSecret: false },
+  { id: 'lava_11', name: '焦土补给', islandId: 'lava', terrain: 'supply', x: 635, y: 395, isChokepoint: false, isSecret: false },
 
   // ── 6. 西域沉船暗礁 reef（11 格，可购 7 格，廊道 02-03-04-05 & 07-08-09） ──
-  { id: 'reef_01', name: '暗礁界碑', islandId: 'reef', terrain: 'checkpoint', x: -495, y: 20, isChokepoint: false, isSecret: false },
+  { id: 'reef_01', name: '暗礁检查点', islandId: 'reef', terrain: 'checkpoint', x: -495, y: 20, isChokepoint: false, isSecret: false },
   { id: 'reef_02', name: '东滩林海', islandId: 'reef', terrain: 'timber', x: -375, y: 120, isChokepoint: true, isSecret: false },
   { id: 'reef_03', name: '沉船金仓', islandId: 'reef', terrain: 'gold', x: -455, y: 165, isChokepoint: false, isSecret: false },
   { id: 'reef_04', name: '海雾林坪', islandId: 'reef', terrain: 'timber', x: -565, y: 135, isChokepoint: false, isSecret: false },
@@ -113,7 +113,7 @@ const NODES: readonly MapNode[] = [
   { id: 'reef_08', name: '珊瑚林海', islandId: 'reef', terrain: 'timber', x: -455, y: -145, isChokepoint: false, isSecret: false },
   { id: 'reef_09', name: '北礁金台', islandId: 'reef', terrain: 'gold', x: -365, y: -185, isChokepoint: false, isSecret: false },
   { id: 'reef_10', name: '海神圣坛', islandId: 'reef', terrain: 'relic', x: -670, y: -70, isChokepoint: false, isSecret: true },
-  { id: 'reef_11', name: '暗礁黑市', islandId: 'reef', terrain: 'market', x: -380, y: 10, isChokepoint: false, isSecret: false },
+  { id: 'reef_11', name: '奎桑提的神秘商店', islandId: 'reef', terrain: 'market', x: -380, y: 10, isChokepoint: false, isSecret: false },
 ] as const;
 
 const EDGES: readonly MapEdge[] = [
@@ -216,7 +216,7 @@ const BRIDGES: readonly BridgeDefinition[] = [
 
 export const ARCHIPELAGO_V2_MAP: MapDefinition = {
   id: 'archipelago_v2',
-  name: '浮空群岛 v2.0',
+  name: '浮空群岛',
   version: '2.0.0',
   nodes: NODES,
   edges: EDGES,

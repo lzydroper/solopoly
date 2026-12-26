@@ -83,19 +83,19 @@ export interface CompendiumCatalog {
 }
 
 const ITEM_SOURCE_HINTS: Readonly<Record<ItemId, string>> = {
-  remote_dice: '获取途径：遗迹补给、黑市走私摊、首登秘境，或解锁「命运执掌」天赋周期获赠。',
-  double_dice: '获取途径：遗迹补给、浮空黑市走私摊、首登秘境或高印章回港清算。',
-  quantum_teleport: '获取途径：遗迹补给、浮空黑市走私摊、首登秘境或悬赏奖励。',
-  absolute_barricade: '获取途径：遗迹补给、浮空黑市走私摊或首登秘境道具奖励。',
-  bridge_decree: '获取途径：遗迹补给、浮空黑市、奇遇「浮空地貌师的密卷」，或解锁「黑市 VIP」立赠。',
-  terraform_scroll: '获取途径：遗迹补给、浮空黑市或奇遇「浮空地貌师的密卷」。',
-  plunder_drone: '获取途径：遗迹补给、浮空黑市走私摊、首登秘境或悬赏奖励。',
-  damage_shield: '获取途径：遗迹补给、浮空黑市走私摊或高印章回港清算。',
-  market_manipulator: '获取途径：遗迹补给、浮空黑市走私摊或首登秘境。',
-  harvest_surge: '获取途径：遗迹补给、浮空黑市走私摊或悬赏奖励。',
-  buyout_coupon: '获取途径：遗迹补给、浮空黑市或奇遇「浮空秘宝暗拍会」。',
-  rps_robot: '获取途径：遗迹补给、浮空黑市走私摊、首登秘境或高印章回港清算。',
-  evolution_blueprint: '获取途径：遗迹补给、浮空黑市走私摊、首登秘境或悬赏奖励。',
+  remote_dice: '获取途径：遗迹补给、奎桑提的神秘商店、首登秘境，或解锁「命运执掌」天赋周期获赠。',
+  double_dice: '获取途径：遗迹补给、奎桑提的神秘商店、首登秘境或高印章回港清算。',
+  quantum_teleport: '获取途径：遗迹补给、奎桑提的神秘商店、首登秘境或悬赏奖励。',
+  absolute_barricade: '获取途径：遗迹补给、奎桑提的神秘商店或首登秘境道具奖励。',
+  bridge_decree: '获取途径：遗迹补给、奎桑提的神秘商店、奇遇「浮空地貌师的密卷」，或解锁「商店贵宾」立赠。',
+  terraform_scroll: '获取途径：遗迹补给、奎桑提的神秘商店或奇遇「浮空地貌师的密卷」。',
+  plunder_drone: '获取途径：遗迹补给、奎桑提的神秘商店、首登秘境或悬赏奖励。',
+  damage_shield: '获取途径：遗迹补给、奎桑提的神秘商店或高印章回港清算。',
+  market_manipulator: '获取途径：遗迹补给、奎桑提的神秘商店或首登秘境。',
+  harvest_surge: '获取途径：遗迹补给、奎桑提的神秘商店或悬赏奖励。',
+  buyout_coupon: '获取途径：遗迹补给、奎桑提的神秘商店或奇遇「浮空秘宝暗拍会」。',
+  rps_robot: '获取途径：遗迹补给、奎桑提的神秘商店、首登秘境或高印章回港清算。',
+  evolution_blueprint: '获取途径：遗迹补给、奎桑提的神秘商店、首登秘境或悬赏奖励。',
 };
 
 const RELIC_SOURCE_HINT =
@@ -139,7 +139,7 @@ function formatMysteryEffects(effects: readonly MysteryEffect[]): string {
         const thenText = formatMysteryEffects(eff.then);
         const elseText = formatMysteryEffects(eff.otherwise);
         parts.push(
-          `现金够 ${eff.goldCost.toLocaleString('en-US')} 支付换 ${thenText}；不足则 ${elseText}`,
+          `金币够 ${eff.goldCost.toLocaleString('en-US')} 支付换 ${thenText}；不足则 ${elseText}`,
         );
         break;
       }
@@ -202,7 +202,7 @@ export function buildCompendiumCatalog(
       iconId: 'building_lv4_fortress',
       name: '战争要塞',
       subtitle: '高危封锁与资源虹吸分支',
-      effectSummary: `过路费加法池额外 +${Math.round(balance.fortressTollBonus * 100)}%，基准金币产出 ×${FORTRESS_YIELD_MULTIPLIER.toFixed(2)}，令相邻己方领地过路费再 +${Math.round(balance.adjacentFortressTollBonus * 100)}%；对手踩中时额外虹吸 ${balance.fortressSiphonCrystal} 秘晶（无秘晶则转吸 ${balance.fortressSiphonTimberFallback} 建材）。`,
+      effectSummary: `过路费额外 +${Math.round(balance.fortressTollBonus * 100)}%，基准金币产出 ×${FORTRESS_YIELD_MULTIPLIER.toFixed(2)}，令相邻己方领地过路费再 +${Math.round(balance.adjacentFortressTollBonus * 100)}%；对手踩中时额外虹吸 ${balance.fortressSiphonCrystal} 秘晶（无秘晶则转吸 ${balance.fortressSiphonTimberFallback} 建材）。`,
       costSummary,
       sourceHint: '获取途径：将己方 Lv.3 领地升级或使用「远程敕建卷」并选择「战争要塞」分支。',
     },
@@ -212,7 +212,7 @@ export function buildCompendiumCatalog(
       iconId: 'building_lv4_wonder',
       name: '聚宝奇观',
       subtitle: '回港爆发与囤积增益分支',
-      effectSummary: `过路费加法池额外 +${Math.round(balance.wonderTollBonus * 100)}%，基准金币产出 ×${WONDER_YIELD_MULTIPLIER.toFixed(1)}，且额外产出 +1 建材、+1 秘晶，大幅放大回港印章清算爆发与长期现金滚雪球效率。`,
+      effectSummary: `过路费额外 +${Math.round(balance.wonderTollBonus * 100)}%，基准金币产出 ×${WONDER_YIELD_MULTIPLIER.toFixed(1)}，且额外产出 +1 建材、+1 秘晶，大幅放大回港印章清算收益。`,
       costSummary,
       sourceHint: '获取途径：将己方 Lv.3 领地升级或使用「远程敕建卷」并选择「聚宝奇观」分支。',
     },

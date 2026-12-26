@@ -6,6 +6,7 @@ export type RuntimeSignals = {
     readonly zoom?: number;
     readonly source?: 'auto' | 'manual';
   };
+  'camera:resumeFollow': Record<string, never>;
   'camera:fitAll': { readonly animated: boolean };
   'audio:playSfx': { readonly sfxId: SfxId; readonly pitchShift?: number };
   'vfx:burst': {

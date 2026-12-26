@@ -13,6 +13,7 @@ import type { BridgePreviewState, RuntimeToastItem } from '../../state/uiStore.t
 import type { NodeId } from '../../types/ids.ts';
 import type { GameError } from '../../types/result.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
+import { CloseButton } from '../primitives/CloseButton.tsx';
 import { BattleAnnouncementBanner } from './BattleTickerBar.tsx';
 import { RemoteEmoteToast } from './RemoteEmoteBar.tsx';
 import { RemoteTurnTimerBadge } from './RemoteTurnTimerBadge.tsx';
@@ -75,13 +76,13 @@ export function BoardNotificationStack({
     <div className="relative mt-1.5 flex w-full max-w-[1440px] flex-col items-center gap-1.5">
       {isCompactViewport && <RemoteTurnTimerBadge />}
       {primaryCenterSlot && (
-        <div className="flex justify-center xl:hidden">{primaryCenterSlot}</div>
+        <div className="flex justify-center lg:hidden">{primaryCenterSlot}</div>
       )}
 
       {remoteAlertMessage && (
         <div
           role="alert"
-          className={`pointer-events-auto z-30 inline-flex max-w-xl flex-wrap items-center gap-2 rounded-2xl border bg-surface-parchment/96 py-1 pr-1.5 pl-3.5 text-caption shadow-(--shadow-hud) ${
+          className={`atlas-glass-surface pointer-events-auto inline-flex max-w-xl flex-wrap items-center gap-2 rounded-2xl border py-1 pr-1.5 pl-3.5 text-caption ${
             isRemoteReconnecting
               ? 'border-warning/80 text-warning'
               : 'border-danger/80 text-danger'
@@ -92,24 +93,22 @@ export function BoardNotificationStack({
             <button
               type="button"
               onClick={onReconnectRemoteRoomNow}
-              className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-xl border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary hover:bg-primary-hover"
+              className="atlas-focus-ring min-h-[40px] shrink-0 cursor-pointer rounded-xl border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary hover:bg-primary-hover"
             >
               立即重连
             </button>
           )}
           {remoteRoom?.lastRoomError !== null && remoteRoom?.connectionStatus === 'open' && (
-            <button
-              type="button"
+            <CloseButton
+              size="sm"
+              ariaLabel="关闭房间错误提示"
               onClick={onClearRemoteRoomError}
-              className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-xl border border-border-hairline bg-surface-parchment px-3 text-caption font-semibold text-ink-secondary hover:bg-surface-cloud"
-            >
-              关闭
-            </button>
+            />
           )}
           <button
             type="button"
             onClick={onReturnToLobby}
-            className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-xl border border-border-bronze bg-surface-cloud px-3 text-caption font-semibold text-ink-primary hover:bg-surface-parchment-alt"
+            className="atlas-focus-ring min-h-[40px] shrink-0 cursor-pointer rounded-xl border border-border-bronze bg-surface-cloud px-3 text-caption font-semibold text-ink-primary hover:bg-surface-parchment-alt"
           >
             返回大厅
           </button>
@@ -119,14 +118,14 @@ export function BoardNotificationStack({
       {isLocalAutopilot && (
         <div
           role="status"
-          className="pointer-events-auto z-30 inline-flex max-w-xl items-center gap-2 rounded-2xl border border-warning/80 bg-warning-soft/95 py-1 pr-1.5 pl-3.5 text-caption text-warning shadow-(--shadow-hud)"
+          className="pointer-events-auto inline-flex max-w-xl items-center gap-2 rounded-2xl border border-warning/80 bg-warning-soft/95 py-1 pr-1.5 pl-3.5 text-caption text-warning backdrop-blur-md shadow-(--shadow-hud)"
         >
           <AtlasIcon id="badge_cooldown" size={14} />
           <span className="font-semibold">回合超时，当前已由 AI 托管</span>
           <button
             type="button"
             onClick={onResumeRemoteManualControl}
-            className="atlas-focus-ring min-h-[44px] shrink-0 cursor-pointer rounded-xl border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary hover:bg-primary-hover"
+            className="atlas-focus-ring min-h-[40px] shrink-0 cursor-pointer rounded-xl border border-border-bronze bg-primary px-3 text-caption font-semibold text-ink-primary hover:bg-primary-hover"
           >
             恢复手动控制
           </button>
@@ -139,7 +138,7 @@ export function BoardNotificationStack({
       {gameState.marketSurgeTurnsRemaining > 0 && (
         <div
           role="status"
-          className="font-numeric-badge pointer-events-auto z-30 inline-flex items-center gap-1.5 rounded-full border border-warning/65 bg-warning-soft/95 px-3 py-1 text-[11px] text-warning shadow-(--shadow-hud)"
+          className="font-numeric-badge pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-warning/65 bg-warning-soft/95 px-3 py-1 text-[11px] text-warning backdrop-blur-md shadow-(--shadow-hud)"
         >
           <AtlasIcon id="item_market_manipulator" size={13} />
           <span>
@@ -155,7 +154,7 @@ export function BoardNotificationStack({
       {weatherInfoOpen && (
         <div
           role="status"
-          className="pointer-events-auto z-30 inline-flex items-center gap-2 rounded-full border border-crystal/70 bg-surface-parchment/96 py-1 pr-1.5 pl-3.5 text-caption text-ink-primary shadow-(--shadow-hud)"
+          className="atlas-glass-surface pointer-events-auto inline-flex items-center gap-2 rounded-full border border-crystal/60 py-1 pr-1.5 pl-3.5 text-caption text-ink-primary"
         >
           <AtlasIcon id={getWeatherIconId(gameState.weather)} size={14} />
           <span className="font-numeric-badge">
@@ -164,14 +163,7 @@ export function BoardNotificationStack({
               ...WEATHER_MULTIPLIERS[gameState.weather],
             })}
           </span>
-          <button
-            type="button"
-            aria-label="关闭天象说明"
-            onClick={onCloseWeatherInfo}
-            className="atlas-focus-ring flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-secondary hover:bg-surface-cloud hover:text-ink-primary"
-          >
-            ×
-          </button>
+          <CloseButton size="sm" ariaLabel="关闭天象说明" onClick={onCloseWeatherInfo} />
         </div>
       )}
 
@@ -179,7 +171,7 @@ export function BoardNotificationStack({
       {bridgePreview && (
         <div
           role="status"
-          className="pointer-events-auto z-30 inline-flex items-center gap-2 rounded-full border border-border-bronze bg-surface-cloud/98 py-1 pr-1.5 pl-3.5 text-caption text-ink-primary shadow-(--shadow-hud)"
+          className="atlas-glass-surface pointer-events-auto inline-flex items-center gap-2 rounded-full border py-1 pr-1.5 pl-3.5 text-caption text-ink-primary"
         >
           <AtlasIcon id="item_bridge_decree" size={15} />
           <span>
@@ -190,14 +182,7 @@ export function BoardNotificationStack({
             </span>
             ）
           </span>
-          <button
-            type="button"
-            aria-label="关闭浮桥预览"
-            onClick={onCloseBridgePreview}
-            className="atlas-focus-ring flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-secondary hover:bg-surface-parchment-alt hover:text-ink-primary"
-          >
-            ×
-          </button>
+          <CloseButton size="sm" ariaLabel="关闭浮桥预览" onClick={onCloseBridgePreview} />
         </div>
       )}
 
@@ -208,25 +193,18 @@ export function BoardNotificationStack({
       {activeToast && (
         <div
           role="status"
-          className={`pointer-events-auto z-30 inline-flex items-center gap-2 rounded-full border py-1 pr-1.5 pl-3.5 text-caption shadow-(--shadow-hud) backdrop-blur-sm ${
+          className={`pointer-events-auto inline-flex items-center gap-2 rounded-full border py-1 pr-1.5 pl-3.5 text-caption ${
             activeToast.tone === 'warning'
-              ? 'border-warning/80 bg-warning-soft/96 text-warning'
+              ? 'border-warning/75 bg-warning-soft/92 text-warning backdrop-blur-md shadow-(--shadow-hud)'
               : activeToast.tone === 'danger'
-                ? 'border-danger/80 bg-danger-soft/96 text-danger'
+                ? 'border-danger/75 bg-danger-soft/92 text-danger backdrop-blur-md shadow-(--shadow-hud)'
                 : activeToast.tone === 'success'
-                  ? 'border-success/75 bg-surface-parchment/96 text-success'
-                  : 'border-border-bronze bg-surface-parchment/96 text-ink-primary'
+                  ? 'atlas-glass-surface border-success/70 text-success'
+                  : 'atlas-glass-surface text-ink-primary'
           }`}
         >
           <span className="font-medium">{activeToast.message}</span>
-          <button
-            type="button"
-            aria-label="关闭提示"
-            onClick={onDismissToast}
-            className="atlas-focus-ring flex h-6 w-6 cursor-pointer items-center justify-center rounded-full opacity-75 hover:bg-scrim-ink/10 hover:opacity-100"
-          >
-            ×
-          </button>
+          <CloseButton size="sm" ariaLabel="关闭提示" onClick={onDismissToast} />
         </div>
       )}
 
@@ -234,17 +212,10 @@ export function BoardNotificationStack({
       {lastError && (
         <div
           role="alert"
-          className="pointer-events-auto z-30 inline-flex items-center gap-2 rounded-full border border-danger bg-danger-soft py-1 pr-1.5 pl-3.5 text-caption text-danger shadow-(--shadow-hud)"
+          className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-danger/80 bg-danger-soft/92 py-1 pr-1.5 pl-3.5 text-caption text-danger backdrop-blur-md shadow-(--shadow-hud)"
         >
           <span>{formatTemplate(ERROR_MESSAGE_TEMPLATES[lastError.code], lastError.params)}</span>
-          <button
-            type="button"
-            aria-label="关闭错误提示"
-            onClick={onClearError}
-            className="atlas-focus-ring flex h-6 w-6 cursor-pointer items-center justify-center rounded-full font-bold hover:bg-danger/15"
-          >
-            ×
-          </button>
+          <CloseButton size="sm" ariaLabel="关闭错误提示" onClick={onClearError} />
         </div>
       )}
     </div>
