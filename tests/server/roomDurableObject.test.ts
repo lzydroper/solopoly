@@ -21,6 +21,8 @@ class InMemoryStorage {
   private readonly store = new Map<string, unknown>();
   readonly alarmCalls: number[] = [];
   putCount = 0;
+  deleteCount = 0;
+  deleteAlarmCount = 0;
 
   async get<T = unknown>(key: string): Promise<T | undefined> {
     return this.store.get(key) as T | undefined;
@@ -31,10 +33,19 @@ class InMemoryStorage {
     this.store.set(key, JSON.parse(JSON.stringify(value)));
   }
 
+  async delete(key: string): Promise<boolean> {
+    this.deleteCount += 1;
+    return this.store.delete(key);
+  }
+
   async setAlarm(scheduledTime: number | Date): Promise<void> {
     this.alarmCalls.push(
       typeof scheduledTime === 'number' ? scheduledTime : scheduledTime.getTime(),
     );
+  }
+
+  async deleteAlarm(): Promise<void> {
+    this.deleteAlarmCount += 1;
   }
 }
 
@@ -1623,5 +1634,117 @@ describe('worker + RoomDurableObject authoritative friend room flow', () => {
     expect(recordRef.humanSeats[0]?.autopilot).toBe(false);
     expect(recordRef.gameState?.activePlayerId).toBe('seat_1');
     expect(recordRef.gameState?.turn).toBe(1);
+  });
+
+  it('schedules GAME_OVER storage cleanup alarm and purges DO storage after TTL (6.2-D1)', async () => {
+    let nowMs = 1_720_000_000_000;
+    const cleanupTtlMs = 10 * 60 * 1000;
+    const storage = new InMemoryStorage();
+    const roomObj = new RoomDurableObject(
+      { storage },
+      undefined,
+      {
+        createWebSocketPair: createMemoryWebSocketPair,
+        createUpgradeResponse: (client) =>
+          ({ status: 101, webSocket: client }) as unknown as Response,
+        now: () => nowMs,
+        generateSeed: () => 'gameover-ttl-seed',
+        gameOverCleanupTtlMs: cleanupTtlMs,
+      },
+    );
+    const env: WorkerEnv = {
+      ROOMS: {
+        idFromName: (name) => name,
+        get: () => roomObj,
+      },
+    };
+
+    const createRes = await worker.fetch(
+      new Request('https://solopoly.test/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          displayName: '房主',
+          config: { ...DEFAULT_ROOM_CONFIG, aiFillProfiles: [] },
+        }),
+      }),
+      env,
+    );
+    const hostJoin = (await createRes.json()) as RoomJoinResult;
+
+    const joinRes = await worker.fetch(
+      new Request(`https://solopoly.test/api/rooms/${hostJoin.roomCode}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: '好友' }),
+      }),
+      env,
+    );
+    const guestJoin = (await joinRes.json()) as RoomJoinResult;
+
+    patchResponseWithSocket(
+      await roomObj.fetch(new Request(`https://room.internal/internal/ws?token=${hostJoin.sessionToken}`)),
+    );
+    patchResponseWithSocket(
+      await roomObj.fetch(new Request(`https://room.internal/internal/ws?token=${guestJoin.sessionToken}`)),
+    );
+
+    const activeMap = (
+      roomObj as unknown as { activeSockets: Map<WorkerWebSocketLike, { seatId: string }> }
+    ).activeSockets;
+    const hostServerSock = [...activeMap.entries()].find(([, m]) => m.seatId === 'seat_1')![0];
+    const guestServerSock = [...activeMap.entries()].find(([, m]) => m.seatId === 'seat_2')![0];
+
+    await roomObj.webSocketMessage(
+      hostServerSock,
+      JSON.stringify({ type: 'ROOM_START_GAME', sessionToken: hostJoin.sessionToken }),
+    );
+
+    // Guest leaves -> host receives VICTORY_PROMPT, then resolves it to enter GAME_OVER
+    nowMs += 5_000;
+    await roomObj.webSocketMessage(
+      guestServerSock,
+      JSON.stringify({ type: 'ROOM_LEAVE', sessionToken: guestJoin.sessionToken }),
+    );
+    nowMs += 1_000;
+    const expectedCleanupAt = nowMs + cleanupTtlMs;
+    await roomObj.webSocketMessage(
+      hostServerSock,
+      JSON.stringify({
+        type: 'GAME_COMMAND',
+        sessionToken: hostJoin.sessionToken,
+        command: {
+          type: 'RESOLVE_VICTORY_PROMPT',
+          actorId: 'seat_1',
+          clientSeq: 1,
+          enterEndless: false,
+        },
+      }),
+    );
+
+    const storedBeforeCleanup = await storage.get<{
+      phase: string;
+      gameState: { phase: string } | null;
+      gameOverCleanupAtMs: number | null;
+    }>('room_record_v1');
+    expect(storedBeforeCleanup?.gameState?.phase).toBe('GAME_OVER');
+    expect(storedBeforeCleanup?.gameOverCleanupAtMs).toBe(expectedCleanupAt);
+    expect(storage.alarmCalls[storage.alarmCalls.length - 1]).toBe(expectedCleanupAt);
+
+    // Early alarm fire before TTL must NOT purge storage
+    nowMs = expectedCleanupAt - 1_000;
+    await roomObj.alarm();
+    expect(await storage.get('room_record_v1')).toBeDefined();
+    expect(storage.deleteCount).toBe(0);
+
+    // Alarm at/after TTL closes remaining sockets and deletes DO storage
+    nowMs = expectedCleanupAt;
+    await roomObj.alarm();
+    expect(storage.deleteCount).toBe(1);
+    expect(await storage.get('room_record_v1')).toBeUndefined();
+    expect(activeMap.size).toBe(0);
+
+    const stateAfterPurge = await roomObj.fetch(new Request('https://room.internal/internal/state'));
+    expect(stateAfterPurge.status).toBe(404);
   });
 });

@@ -49,4 +49,4 @@
 
 ## Deferred from: code review of 6-2-realtime-turn-sync-timer-reconnect (2026-12-24)
 
-- **6.2-D1 (`workers/RoomDurableObject.ts:550-559`)**：联机对局进入 `GAME_OVER` 后立即清除回合倒计时 Alarm，但已结案的 `PersistedRoomRecord` 仍常驻 DO storage 中；可在后续 Story 6.3 或运维清理中补齐结案后延迟清理 TTL（如 10 分钟后自动置 `CLOSED` 并回收 storage）。
+- ~~**6.2-D1 (`workers/RoomDurableObject.ts:550-559`)**~~ **[已解决 (2026-12-26)]**：联机对局进入 `GAME_OVER` 后自动调度延迟清理 Alarm（`GAME_OVER_CLEANUP_TTL_MS = 10` 分钟），到期后自动关闭残留连接并经 `purgeStoredRecord()` 回收 DO storage 记录，避免结案数据长期堆积；已补充 `tests/server/roomDurableObject.test.ts` 回归单测。

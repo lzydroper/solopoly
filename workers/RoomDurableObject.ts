@@ -39,6 +39,7 @@ const MAX_AI_STEPS_PER_AI_TURN = 40;
 const MAX_AI_STEPS_PER_INVOCATION = 200;
 const AI_CONTINUATION_ALARM_DELAY_MS = 50;
 export const WAITING_ROOM_TTL_MS = 30 * 60 * 1000;
+export const GAME_OVER_CLEANUP_TTL_MS = 10 * 60 * 1000;
 export const AUTOPILOT_GRACE_MS = 3_000;
 export const EMOTE_COOLDOWN_MS = 4_000;
 
@@ -220,6 +221,8 @@ export interface WebSocketPairLike {
 export interface DurableObjectStorageLike {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put<T = unknown>(key: string, value: T): Promise<void>;
+  delete?: (key: string) => Promise<boolean | void>;
+  deleteAll?: () => Promise<void>;
   setAlarm?: (scheduledTime: number | Date) => Promise<void>;
   deleteAlarm?: () => Promise<void>;
 }
@@ -255,6 +258,7 @@ interface PersistedRoomRecord {
   createdAtMs: number;
   lastActivityMs?: number;
   waitingExpiresAtMs?: number | null;
+  gameOverCleanupAtMs?: number | null;
   turnDeadlineMs?: number | null;
   timerOwnerId?: PlayerId | null;
 }
@@ -321,6 +325,7 @@ export interface RoomDurableObjectDeps {
   readonly generateSeed?: () => string;
   readonly maxAiStepsPerInvocation?: number;
   readonly waitingRoomTtlMs?: number;
+  readonly gameOverCleanupTtlMs?: number;
   readonly autopilotGraceMs?: number;
   readonly emoteCooldownMs?: number;
 }
@@ -338,6 +343,7 @@ export class RoomDurableObject {
   private readonly generateSeedFn: () => string;
   private readonly maxAiStepsPerInvocation: number;
   private readonly waitingRoomTtlMs: number;
+  private readonly gameOverCleanupTtlMs: number;
   private readonly autopilotGraceMs: number;
   private readonly emoteCooldownMs: number;
   private readonly activeSockets = new Map<WorkerWebSocketLike, SocketAttachment>();
@@ -363,6 +369,7 @@ export class RoomDurableObject {
     this.maxAiStepsPerInvocation =
       deps?.maxAiStepsPerInvocation ?? MAX_AI_STEPS_PER_INVOCATION;
     this.waitingRoomTtlMs = deps?.waitingRoomTtlMs ?? WAITING_ROOM_TTL_MS;
+    this.gameOverCleanupTtlMs = deps?.gameOverCleanupTtlMs ?? GAME_OVER_CLEANUP_TTL_MS;
     this.autopilotGraceMs = deps?.autopilotGraceMs ?? AUTOPILOT_GRACE_MS;
     this.emoteCooldownMs = deps?.emoteCooldownMs ?? EMOTE_COOLDOWN_MS;
   }
@@ -426,6 +433,26 @@ export class RoomDurableObject {
     if (typeof this.ctx.storage.deleteAlarm === 'function') {
       await this.ctx.storage.deleteAlarm();
     }
+  }
+
+  private async purgeStoredRecord(): Promise<void> {
+    await this.clearAlarmIfSupported();
+    if (typeof this.ctx.storage.delete === 'function') {
+      await this.ctx.storage.delete(STORAGE_KEY);
+    } else if (typeof this.ctx.storage.deleteAll === 'function') {
+      await this.ctx.storage.deleteAll();
+    } else if (this.record) {
+      this.record.phase = 'CLOSED';
+      this.record.gameState = null;
+      this.record.turnDeadlineMs = null;
+      this.record.timerOwnerId = null;
+      this.record.waitingExpiresAtMs = null;
+      this.record.gameOverCleanupAtMs = null;
+      await this.saveRecord();
+    }
+    this.record = null;
+    this.cachedRoomMapKey = null;
+    this.cachedRoomGameConfig = null;
   }
 
   private getConnectedSeats(
@@ -570,16 +597,33 @@ export class RoomDurableObject {
     if (!this.record) return;
     const nowMs = this.nowFn();
 
-    if (
-      this.record.phase === 'CLOSED' ||
-      (this.record.phase === 'PLAYING' &&
-        (!this.record.gameState || this.record.gameState.phase === 'GAME_OVER'))
-    ) {
+    if (this.record.phase === 'CLOSED') {
       this.record.turnDeadlineMs = null;
       this.record.timerOwnerId = null;
+      this.record.gameOverCleanupAtMs = null;
       await this.clearAlarmIfSupported();
       return;
     }
+
+    if (
+      this.record.phase === 'PLAYING' &&
+      (!this.record.gameState || this.record.gameState.phase === 'GAME_OVER')
+    ) {
+      this.record.turnDeadlineMs = null;
+      this.record.timerOwnerId = null;
+      if (
+        this.record.gameOverCleanupAtMs === undefined ||
+        this.record.gameOverCleanupAtMs === null
+      ) {
+        this.record.gameOverCleanupAtMs = nowMs + this.gameOverCleanupTtlMs;
+      }
+      if (typeof this.ctx.storage.setAlarm === 'function') {
+        await this.ctx.storage.setAlarm(this.record.gameOverCleanupAtMs);
+      }
+      return;
+    }
+
+    this.record.gameOverCleanupAtMs = null;
 
     if (this.record.phase === 'WAITING') {
       this.record.turnDeadlineMs = null;
@@ -1358,7 +1402,32 @@ export class RoomDurableObject {
         return;
       }
 
-      if (this.record.phase === 'PLAYING' && this.record.gameState) {
+      if (this.record.phase === 'PLAYING') {
+        if (!this.record.gameState || this.record.gameState.phase === 'GAME_OVER') {
+          const cleanupAt =
+            this.record.gameOverCleanupAtMs ??
+            (this.record.lastActivityMs ?? this.record.createdAtMs) + this.gameOverCleanupTtlMs;
+          if (nowMs >= cleanupAt) {
+            for (const sock of this.getAllSockets()) {
+              this.closingSockets.add(sock);
+              this.activeSockets.delete(sock);
+              try {
+                sock.close(1000, 'room_closed');
+              } catch {
+                // Ignore already-closed sockets
+              }
+            }
+            await this.purgeStoredRecord();
+            return;
+          }
+          this.record.gameOverCleanupAtMs = cleanupAt;
+          if (typeof this.ctx.storage.setAlarm === 'function') {
+            await this.ctx.storage.setAlarm(cleanupAt);
+          }
+          await this.saveRecord();
+          return;
+        }
+
         if (this.resolveAiActorId(this.record.gameState) !== null) {
           await this.runAiFillTurnsIfNeeded();
           return;
