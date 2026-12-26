@@ -20,7 +20,7 @@ export interface TargetingState {
   readonly bridgeOptions?: readonly BridgeTargetOption[];
 }
 
-export interface DebtDisposalOverlayState {
+export interface PropertyDisposalOverlayState {
   readonly focusedNodeId: NodeId | null;
 }
 
@@ -51,7 +51,7 @@ interface UiStoreState {
   readonly activeDrawer: DrawerId | null;
   readonly activePopover: PopoverId | null;
   readonly targetingState: TargetingState | null;
-  readonly debtDisposalOverlay: DebtDisposalOverlayState | null;
+  readonly propertyDisposalOverlay: PropertyDisposalOverlayState | null;
   readonly bridgePreview: BridgePreviewState | null;
   readonly hoveredJunctionOptionIndex: number | null;
   readonly cameraUi: CameraUiState;
@@ -71,8 +71,8 @@ interface UiStoreState {
   readonly togglePopover: (popover: PopoverId) => void;
   readonly enterTargeting: (targeting: TargetingState) => void;
   readonly exitTargeting: () => void;
-  readonly setDebtDisposalOverlay: (overlay: DebtDisposalOverlayState | null) => void;
-  readonly setDebtDisposalFocusedNode: (nodeId: NodeId | null) => void;
+  readonly setPropertyDisposalOverlay: (overlay: PropertyDisposalOverlayState | null) => void;
+  readonly setPropertyDisposalFocusedNode: (nodeId: NodeId | null) => void;
   readonly setBridgePreview: (preview: BridgePreviewState | null) => void;
   readonly setHoveredJunctionOptionIndex: (index: number | null) => void;
   readonly setCameraUi: (next: CameraUiState) => void;
@@ -99,7 +99,7 @@ export const useUiStore = create<UiStoreState>()(
     activeDrawer: null,
     activePopover: null,
     targetingState: null,
-    debtDisposalOverlay: null,
+    propertyDisposalOverlay: null,
     bridgePreview: null,
     hoveredJunctionOptionIndex: null,
     cameraUi: DEFAULT_CAMERA_UI,
@@ -115,7 +115,7 @@ export const useUiStore = create<UiStoreState>()(
         activeDrawer: null,
         activePopover: null,
         targetingState: null,
-        debtDisposalOverlay: null,
+        propertyDisposalOverlay: null,
         bridgePreview: null,
         hoveredJunctionOptionIndex: null,
       }),
@@ -125,7 +125,7 @@ export const useUiStore = create<UiStoreState>()(
         activeDrawer: null,
         activePopover: null,
         targetingState: null,
-        debtDisposalOverlay: null,
+        propertyDisposalOverlay: null,
         bridgePreview: null,
         hoveredJunctionOptionIndex: null,
       }),
@@ -167,11 +167,11 @@ export const useUiStore = create<UiStoreState>()(
     enterTargeting: (targeting) =>
       set({ activeDrawer: null, activePopover: null, targetingState: targeting, bridgePreview: null }),
     exitTargeting: () => set({ targetingState: null }),
-    setDebtDisposalOverlay: (debtDisposalOverlay) => set({ debtDisposalOverlay }),
-    setDebtDisposalFocusedNode: (focusedNodeId) =>
+    setPropertyDisposalOverlay: (propertyDisposalOverlay) => set({ propertyDisposalOverlay }),
+    setPropertyDisposalFocusedNode: (focusedNodeId) =>
       set((state) =>
-        state.debtDisposalOverlay
-          ? { debtDisposalOverlay: { ...state.debtDisposalOverlay, focusedNodeId } }
+        state.propertyDisposalOverlay
+          ? { propertyDisposalOverlay: { ...state.propertyDisposalOverlay, focusedNodeId } }
           : state,
       ),
     setBridgePreview: (bridgePreview) => set({ bridgePreview }),
@@ -211,7 +211,7 @@ export const useUiStore = create<UiStoreState>()(
         activeDrawer: null,
         activePopover: null,
         targetingState: null,
-        debtDisposalOverlay: null,
+        propertyDisposalOverlay: null,
         bridgePreview: null,
         hoveredJunctionOptionIndex: null,
       }),

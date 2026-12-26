@@ -9,7 +9,7 @@ import { useGameStore } from '../state/gameStore.ts';
 import {
   useUiStore,
   type BoardTheme,
-  type DebtDisposalOverlayState,
+  type PropertyDisposalOverlayState,
   type TargetingState,
 } from '../state/uiStore.ts';
 import type { NodeId, PlayerId } from '../types/ids.ts';
@@ -139,7 +139,7 @@ export class BoardRenderer {
         game.visualTokenOverrides,
         ui.hoveredJunctionOptionIndex,
         ui.boardTheme,
-        ui.debtDisposalOverlay,
+        ui.propertyDisposalOverlay,
       );
     });
   }
@@ -201,8 +201,8 @@ export class BoardRenderer {
     app.stage.on('pointertap', (ev) => {
       if (ev.target !== app.stage) return;
       if (this.camera?.wasDragGesture()) return;
-      if (useUiStore.getState().debtDisposalOverlay?.focusedNodeId) {
-        useUiStore.getState().setDebtDisposalFocusedNode(null);
+      if (useUiStore.getState().propertyDisposalOverlay?.focusedNodeId) {
+        useUiStore.getState().setPropertyDisposalFocusedNode(null);
       }
       if (useGameStore.getState().selectedNodeId !== null) {
         useGameStore.getState().selectNode(null);
@@ -242,7 +242,7 @@ export class BoardRenderer {
       initialStore.visualTokenOverrides,
       useUiStore.getState().hoveredJunctionOptionIndex,
       useUiStore.getState().boardTheme,
-      useUiStore.getState().debtDisposalOverlay,
+      useUiStore.getState().propertyDisposalOverlay,
     );
 
     this.unsubscribe = useGameStore.subscribe(
@@ -278,7 +278,7 @@ export class BoardRenderer {
     this.unsubscribeUi = useUiStore.subscribe(
       (s) => ({
         targetingState: s.targetingState,
-        debtDisposalOverlay: s.debtDisposalOverlay,
+        propertyDisposalOverlay: s.propertyDisposalOverlay,
         hoveredJunctionOptionIndex: s.hoveredJunctionOptionIndex,
         boardTheme: s.boardTheme,
       }),
@@ -293,7 +293,7 @@ export class BoardRenderer {
             this.focusPlayer(useGameStore.getState().gameState.activePlayerId);
           }
         }
-        if (next.debtDisposalOverlay !== null && prev.debtDisposalOverlay === null) {
+        if (next.propertyDisposalOverlay !== null && prev.propertyDisposalOverlay === null) {
           this.fitAll(true);
         }
         if (next.boardTheme !== prev.boardTheme && this.app) {
@@ -306,7 +306,7 @@ export class BoardRenderer {
       {
         equalityFn: (a, b) =>
           a.targetingState === b.targetingState &&
-          a.debtDisposalOverlay === b.debtDisposalOverlay &&
+          a.propertyDisposalOverlay === b.propertyDisposalOverlay &&
           a.hoveredJunctionOptionIndex === b.hoveredJunctionOptionIndex &&
           a.boardTheme === b.boardTheme,
       },
@@ -483,7 +483,7 @@ export class BoardRenderer {
     const game = useGameStore.getState();
     const localPlayerId = game.localPlayerId;
 
-    if (uiState.debtDisposalOverlay !== null) {
+    if (uiState.propertyDisposalOverlay !== null) {
       const rt = game.gameState.nodes[nodeId];
       if (
         rt &&
@@ -491,9 +491,9 @@ export class BoardRenderer {
         isBuyableTerrain(rt.terrain) &&
         !isNodeLockedByTileAction(game.gameState, nodeId)
       ) {
-        uiState.setDebtDisposalFocusedNode(nodeId);
+        uiState.setPropertyDisposalFocusedNode(nodeId);
       } else {
-        uiState.setDebtDisposalFocusedNode(null);
+        uiState.setPropertyDisposalFocusedNode(null);
       }
       return;
     }
@@ -566,7 +566,7 @@ export class BoardRenderer {
     visualTokenOverrides: Readonly<Record<PlayerId, NodeId>>,
     hoveredJunctionOptionIndex: number | null,
     theme: BoardTheme,
-    debtDisposalOverlay: DebtDisposalOverlayState | null = null,
+    propertyDisposalOverlay: PropertyDisposalOverlayState | null = null,
   ): void {
     const store = useGameStore.getState();
     const config = store.config;
@@ -587,7 +587,7 @@ export class BoardRenderer {
       junctionMap,
       hoveredJunctionOptionIndex,
       theme,
-      debtDisposalOverlay,
+      propertyDisposalOverlay,
       this.textureCacheVersion,
       localPlayerId,
     );
@@ -630,7 +630,7 @@ export class BoardRenderer {
           wasDragGesture: () => this.camera?.wasDragGesture() ?? false,
         },
         theme,
-        debtDisposalOverlay,
+        propertyDisposalOverlay,
         localPlayerId,
       );
     }
@@ -648,7 +648,7 @@ export class BoardRenderer {
         junctionMap,
         hoveredJunctionOptionIndex,
         state,
-        debtDisposalOverlay,
+        propertyDisposalOverlay,
         localPlayerId,
       );
     }

@@ -12,7 +12,7 @@
 
 ## Deferred from: code review of 4-3-compendium-career-stats-modal (2026-12-23)
 
-- **F1 (`src/ui/PlayableBoardView.tsx:465-485`)**：`PlayableBoardView.tsx` 已达 2,380+ 行，且 `estateMapMode` 复用了名为 `debtDisposalOverlay` 的 Store 字段，建议后续重构命名（如 `propertyDisposalOverlay`）并拆分模态/地图处置子模块。
+- ~~**F1 (`src/ui/PlayableBoardView.tsx:465-485`)**~~ **[已解决 (2026-12-26)]**：已将 `uiStore` 与渲染层的 `debtDisposalOverlay` 重构命名为 `propertyDisposalOverlay`，并将 `PlayableBoardView.tsx`（原 2,855 行）拆分为 `src/ui/hud/BoardTopBar.tsx`、`BoardNotificationStack.tsx`、`BoardBottomDock.tsx` 及 `src/ui/modals/PendingInteractionModal.tsx`、`DebtLiquidationModal.tsx`、`BoardSettingsModal.tsx`、`RunConclusionModal.tsx` 共 7 个独立子模块。
 - ~~**F2 (`src/storage/compendium.ts:1`)**~~ **[已于 Story 5.2 解决]**：已将 `AtlasIconId` 及子图标联合类型下沉至 `src/types/icons.ts`（`src/assets/svg/index.ts` 保留重导出兼容），`src/storage/compendium.ts` 改为仅依赖 `../types/icons.ts`，并在 `tests/engine/boundaries.test.ts` 将 `assets` 加入 `src/storage/` 禁导入守卫。
 
 ## Deferred from: code review of 5-2-zero-cdn-bundle-perf-budget-audit (2026-12-24)

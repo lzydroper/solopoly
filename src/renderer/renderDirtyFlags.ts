@@ -3,7 +3,7 @@ import type { MapDefinition } from '../config/mapArchipelagoV2.ts';
 import type { GameState } from '../engine/state.ts';
 import type {
   BoardTheme,
-  DebtDisposalOverlayState,
+  PropertyDisposalOverlayState,
   TargetingState,
 } from '../state/uiStore.ts';
 import type { NodeId, PlayerId, PressureMode, WeatherId } from '../types/ids.ts';
@@ -50,8 +50,8 @@ export interface BoardRenderKeySnapshot {
   readonly visualTokenOverridesKey: string;
   readonly junctionKey: string;
   readonly hoveredJunctionOptionIndex: number | null;
-  readonly debtDisposalOverlay: DebtDisposalOverlayState | null;
-  readonly debtNodesRef: GameState['nodes'] | null;
+  readonly propertyDisposalOverlay: PropertyDisposalOverlayState | null;
+  readonly disposalNodesRef: GameState['nodes'] | null;
   readonly textureCacheVersion: number;
 }
 
@@ -74,7 +74,7 @@ export function buildBoardRenderKeySnapshot(
   junctionMap: JunctionHighlightMap | null,
   hoveredJunctionOptionIndex: number | null,
   theme: BoardTheme,
-  debtDisposalOverlay: DebtDisposalOverlayState | null,
+  propertyDisposalOverlay: PropertyDisposalOverlayState | null,
   textureCacheVersion: number,
   localPlayerId: PlayerId = 'human',
 ): BoardRenderKeySnapshot {
@@ -135,8 +135,8 @@ export function buildBoardRenderKeySnapshot(
     visualTokenOverridesKey: visualOverridesKey,
     junctionKey,
     hoveredJunctionOptionIndex,
-    debtDisposalOverlay,
-    debtNodesRef: debtDisposalOverlay !== null ? state.nodes : null,
+    propertyDisposalOverlay,
+    disposalNodesRef: propertyDisposalOverlay !== null ? state.nodes : null,
     textureCacheVersion,
   };
 }
@@ -186,7 +186,7 @@ export function computeBoardLayerDirtyFlags(
     prev.lordTaxSealOwnersKey !== next.lordTaxSealOwnersKey ||
     prev.selectedNodeId !== next.selectedNodeId ||
     prev.targetingState !== next.targetingState ||
-    prev.debtDisposalOverlay !== next.debtDisposalOverlay ||
+    prev.propertyDisposalOverlay !== next.propertyDisposalOverlay ||
     prev.textureCacheVersion !== next.textureCacheVersion;
 
   const fog =
@@ -209,8 +209,8 @@ export function computeBoardLayerDirtyFlags(
     prev.targetingState !== next.targetingState ||
     prev.junctionKey !== next.junctionKey ||
     prev.hoveredJunctionOptionIndex !== next.hoveredJunctionOptionIndex ||
-    prev.debtDisposalOverlay !== next.debtDisposalOverlay ||
-    prev.debtNodesRef !== next.debtNodesRef;
+    prev.propertyDisposalOverlay !== next.propertyDisposalOverlay ||
+    prev.disposalNodesRef !== next.disposalNodesRef;
 
   return {
     sky,

@@ -9,7 +9,7 @@ import { getPlayerColorHex } from '../../config/aiProfiles.ts';
 import { isBuyableTerrain } from '../../config/entities.ts';
 import type { MapNode } from '../../config/mapArchipelagoV2.ts';
 import { isNodeLockedByTileAction, type GameConfig, type GameState } from '../../engine/state.ts';
-import type { BoardTheme, DebtDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
+import type { BoardTheme, PropertyDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
 import type { IslandId, NodeId, PlayerId } from '../../types/ids.ts';
 import { evaluateDangerToll } from '../../engine/economy.ts';
 import { computeMapTextResolution } from '../renderDirtyFlags.ts';
@@ -108,7 +108,7 @@ export class NodeTileLayer {
     textureCache: TextureAtlasCache,
     handlers: NodeTileInteractionHandlers,
     theme: BoardTheme = 'parchment',
-    debtDisposalOverlay: DebtDisposalOverlayState | null = null,
+    debtDisposalOverlay: PropertyDisposalOverlayState | null = null,
     viewerPlayerId: PlayerId = 'human',
   ): void {
     this.animatedAuras.length = 0;
@@ -205,7 +205,7 @@ export class NodeTileLayer {
     handlers: NodeTileInteractionHandlers,
     theme: BoardTheme,
     textResolution: number,
-    debtDisposalOverlay: DebtDisposalOverlayState | null = null,
+    debtDisposalOverlay: PropertyDisposalOverlayState | null = null,
     viewerPlayerId: PlayerId = 'human',
   ): void {
     const isAstral = theme === 'astral';

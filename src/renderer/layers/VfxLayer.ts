@@ -10,7 +10,7 @@ import {
 import { isBuyableTerrain } from '../../config/entities.ts';
 import type { MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
 import { isNodeLockedByTileAction, type GameState } from '../../engine/state.ts';
-import type { DebtDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
+import type { PropertyDisposalOverlayState, TargetingState } from '../../state/uiStore.ts';
 import type { NodeId, PlayerId } from '../../types/ids.ts';
 import type { JunctionHighlightMap } from '../boardVisualModel.ts';
 import { computeMapTextResolution } from '../renderDirtyFlags.ts';
@@ -348,7 +348,7 @@ export class VfxLayer {
     junctionMap: JunctionHighlightMap | null,
     hoveredJunctionOptionIndex: number | null,
     state?: GameState,
-    debtDisposalOverlay: DebtDisposalOverlayState | null = null,
+    debtDisposalOverlay: PropertyDisposalOverlayState | null = null,
     viewerPlayerId: PlayerId = 'human',
   ): void {
     this.animatedRings.length = 0;
