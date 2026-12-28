@@ -25,6 +25,7 @@ import {
   type NodeRuntimeState,
   type PlayerState,
   type TurnPhase,
+  type WarpArrival,
 } from './state.ts';
 import {
   getBranchLookahead,
@@ -467,6 +468,52 @@ function applyBarricadeTrigger(
   return { state, pausedForDebt: false };
 }
 
+// 传送回港不清算，跃迁到另一座星门不重复弹出星门选择。
+function finishArrival(
+  state: GameState, playerId: PlayerId, config: GameConfig, events: DomainEvent[],
+  warpArrival?: WarpArrival,
+): GameState {
+  if (!warpArrival) return settleLanding(state, playerId, config, events);
+  if (warpArrival === 'harborSupply') {
+    const gold = config.balance.quantumTeleportHarborGold;
+    const timber = config.balance.quantumTeleportHarborTimber;
+    state = withPlayer(state, playerId, (p) => ({
+      ...p, cash: p.cash + gold, timber: p.timber + timber,
+    }));
+    events.push({ type: 'reward:granted', playerId, gold, timber });
+  }
+  return { ...state, pendingInteraction: null, phase: 'POST_ROLL_ACTION' };
+}
+
+function encounterRobot(
+  state: GameState, playerId: PlayerId, nodeId: NodeId, fromNodeId: NodeId,
+  remainingSteps: number, stoppedByBarricade: boolean, config: GameConfig,
+  events: DomainEvent[], warpArrival?: WarpArrival,
+): GameState | null {
+  const player = state.players[playerId];
+  if (!player || player.bankrupt || state.nodes[nodeId]?.rpsRobotPool == null) return null;
+  if (!player.isHuman) {
+    return resolveRobotDuel(state, playerId, nodeId, fromNodeId, remainingSteps,
+      stoppedByBarricade, config, events, warpArrival);
+  }
+  return {
+    ...state,
+    phase: 'MOVING',
+    pendingInteraction: {
+      kind: 'ROBOT_DUEL', playerId, nodeId, fromNodeId, remainingSteps, stoppedByBarricade,
+      ...(warpArrival ? { warpArrival } : {}),
+    },
+  };
+}
+
+export function settleWarpArrival(
+  state: GameState, playerId: PlayerId, fromNodeId: NodeId, nodeId: NodeId,
+  config: GameConfig, events: DomainEvent[], warpArrival?: WarpArrival,
+): GameState {
+  return encounterRobot(state, playerId, nodeId, fromNodeId, 0, false, config, events, warpArrival)
+    ?? finishArrival(state, playerId, config, events, warpArrival);
+}
+
 /**
  * 结算自动猜拳机器人比骰决斗（人类由 RESOLVE_ROBOT_DUEL 调用；AI 在 stepIntoNode 同步调用）。
  */
@@ -479,6 +526,7 @@ export function resolveRobotDuel(
   stoppedByBarricade: boolean,
   config: GameConfig,
   events: DomainEvent[],
+  warpArrival?: WarpArrival,
 ): GameState {
   let state: GameState = { ...initialState, pendingInteraction: null };
   const player = state.players[playerId];
@@ -487,7 +535,7 @@ export function resolveRobotDuel(
     if (remainingSteps > 0 && !stoppedByBarricade) {
       return advanceMovement(state, playerId, remainingSteps, config, events);
     }
-    return settleLanding(clearMoveTransient(state, playerId), playerId, config, events);
+    return finishArrival(clearMoveTransient(state, playerId), playerId, config, events, warpArrival);
   }
 
   const cRoll = nextInt(state.rngState, 1, 6);
@@ -537,7 +585,7 @@ export function resolveRobotDuel(
       }
       return advanceMovement(state, playerId, remainingSteps, config, events);
     }
-    return settleLanding(clearMoveTransient(state, playerId), playerId, config, events);
+    return finishArrival(clearMoveTransient(state, playerId), playerId, config, events, warpArrival);
   }
 
   // 挑战者输（含平局）：缴 42 金币入池 + 强制反向（第 3 次防乒乓强停）
@@ -588,7 +636,7 @@ export function resolveRobotDuel(
       }
       state = bar.state;
     }
-    return settleLanding(clearMoveTransient(state, playerId), playerId, config, events);
+    return finishArrival(clearMoveTransient(state, playerId), playerId, config, events, warpArrival);
   }
 
   // 现金不足：挂起债务（人类 S14 / AI 自动变现），清偿后由 AFTER_ROBOT_DUEL 入池并原位恢复反向余步
@@ -604,6 +652,7 @@ export function resolveRobotDuel(
       reversedFromNodeId: reversed ? fromNodeId : null,
       robotReversalsThisMove: nextReversals,
       stoppedByBarricade,
+      ...(warpArrival ? { warpArrival } : {}),
     },
     config,
     events,
@@ -888,44 +937,10 @@ export function stepIntoNode(
   }
 
   // 4. 路过/停留「自动猜拳机器人」：全员（含放置者本人）均须比骰
-  const latestNode = state.nodes[toNodeId];
-  const latestPlayer = state.players[playerId];
-  if (latestNode && latestNode.rpsRobotPool !== null && latestPlayer && !latestPlayer.bankrupt) {
-    if (latestPlayer.isHuman) {
-      return {
-        state: {
-          ...state,
-          phase: 'MOVING',
-          pendingInteraction: {
-            kind: 'ROBOT_DUEL',
-            playerId,
-            nodeId: toNodeId,
-            fromNodeId,
-            remainingSteps: remainingAfterStep,
-            stoppedByBarricade: willStopByBarricade,
-          },
-        },
-        remainingSteps: 0,
-        stoppedByBarricade: false,
-        pausedForInteraction: true,
-      };
-    }
-    const resolved = resolveRobotDuel(
-      state,
-      playerId,
-      toNodeId,
-      fromNodeId,
-      remainingAfterStep,
-      willStopByBarricade,
-      config,
-      events,
-    );
-    return {
-      state: resolved,
-      remainingSteps: 0,
-      stoppedByBarricade: false,
-      pausedForInteraction: true,
-    };
+  const duel = encounterRobot(state, playerId, toNodeId, fromNodeId,
+    remainingAfterStep, willStopByBarricade, config, events);
+  if (duel) {
+    return { state: duel, remainingSteps: 0, stoppedByBarricade: false, pausedForInteraction: true };
   }
 
   // 5. 路过非本人放置路障强制停步（放置者本人经过不拦截；钢铁防线天赋额外罚敌 220 金币）
@@ -1220,11 +1235,12 @@ export function resumeAfterDebt(
         }
         next = bar.state;
       }
-      return settleLanding(
+      return finishArrival(
         clearMoveTransient({ ...next, pendingInteraction: null }, playerId),
         playerId,
         config,
         events,
+        resumeStep.warpArrival,
       );
     }
   }

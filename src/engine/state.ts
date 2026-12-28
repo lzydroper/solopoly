@@ -56,6 +56,8 @@ export type TurnPhase =
 
 export type EvolutionBranch = 'fortress' | 'wonder';
 
+export type WarpArrival = 'portal' | 'harborSupply';
+
 export type DebtResumeStep =
   | { readonly kind: 'AFTER_TOLL_BUYOUT'; readonly nodeId: NodeId; readonly ownerId: PlayerId }
   | { readonly kind: 'AFTER_EXPEDITION_TAX' }
@@ -72,6 +74,7 @@ export type DebtResumeStep =
       readonly reversedFromNodeId: NodeId | null;
       readonly robotReversalsThisMove: number;
       readonly stoppedByBarricade?: boolean;
+      readonly warpArrival?: WarpArrival;
     };
 
 export type PendingInteraction =
@@ -126,6 +129,7 @@ export type PendingInteraction =
       readonly fromNodeId: NodeId;
       readonly remainingSteps: number;
       readonly stoppedByBarricade: boolean;
+      readonly warpArrival?: WarpArrival;
     }
   | {
       readonly kind: 'ITEM_OVERFLOW_CHOICE';

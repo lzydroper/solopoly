@@ -158,6 +158,7 @@ const DebtResumeStepSchema = z.discriminatedUnion('kind', [
     reversedFromNodeId: z.string().min(1).nullable(),
     robotReversalsThisMove: z.number().int().min(0),
     stoppedByBarricade: z.boolean().optional(),
+    warpArrival: z.enum(['portal', 'harborSupply']).optional(),
   }),
 ]);
 
@@ -213,6 +214,7 @@ const PendingInteractionSchema = z.discriminatedUnion('kind', [
     fromNodeId: z.string().min(1),
     remainingSteps: z.number().int().min(0),
     stoppedByBarricade: z.boolean(),
+    warpArrival: z.enum(['portal', 'harborSupply']).optional(),
   }),
   z.object({
     kind: z.literal('ITEM_OVERFLOW_CHOICE'),

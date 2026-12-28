@@ -46,6 +46,7 @@ import {
   resolveRobotDuel,
   resumeAfterDebt,
   settleLanding,
+  settleWarpArrival,
   stepIntoNode,
   tickFacilityCooldowns,
   withNode,
@@ -489,6 +490,12 @@ export function executeCommand(
           toNodeId: pending.targetNodeId,
           crystalEarned: 1,
         });
+        nextState = settleWarpArrival(
+          { ...nextState, pendingInteraction: null }, command.actorId,
+          pending.nodeId, pending.targetNodeId, config, events, 'portal',
+        );
+        nextState = finalizeActivePlayerBankruptcy(nextState, command.actorId, config, events);
+        return ok({ nextState, events });
       }
       nextState = { ...nextState, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
       return ok({ nextState, events });
@@ -799,6 +806,7 @@ export function executeCommand(
         pending.stoppedByBarricade,
         config,
         events,
+        pending.warpArrival,
       );
       nextState = finalizeActivePlayerBankruptcy(nextState, command.actorId, config, events);
       return ok({ nextState, events });

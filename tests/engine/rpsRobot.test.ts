@@ -9,6 +9,7 @@ import {
   type GameConfig,
   type GameState,
 } from '../../src/engine/state.ts';
+import { GameStateSchema } from '../../src/storage/schemas.ts';
 import { isOk } from '../../src/types/result.ts';
 
 const config: GameConfig = {
@@ -510,5 +511,75 @@ describe('Story 2.2 automatic RPS robot (deploy, pass/land, tie loss, reversal, 
     expect(afterAiDuel.players.crimson?.position).toBe('peninsula_03');
     expect(aiDuelEvents.some((e) => e.type === 'robot:duelResolved' && e.playerId === 'crimson')).toBe(true);
     expect(afterAiDuel.nodes.peninsula_04?.rpsRobotPool).toBe(42);
+  });
+});
+
+describe('传送落点的机器人交互', () => {
+  it.each(['harbor_07', 'harbor_01'])('先决斗再结算 %s，存读档后保留落点语义', (nodeId) => {
+    const base = makeState('warp-robot');
+    const state: GameState = {
+      ...base,
+      rngState: findSeedForRolls((c, r) => c <= r),
+      players: {
+        ...base.players,
+        human: { ...base.players.human!, cash: 10, position: 'harbor_02',
+          stamps: ['glacier'], items: ['quantum_teleport'] },
+      },
+      nodes: { ...base.nodes, [nodeId]: { ...base.nodes[nodeId]!, rpsRobotPool: 84 } },
+    };
+    const warp = executeCommand(state, {
+      type: 'USE_ITEM', itemId: 'quantum_teleport', actorId: 'human', clientSeq: 1, targetNodeId: nodeId,
+    }, config);
+    if (!warp.ok) throw Error(warp.error.code);
+    expect(warp.value.nextState.pendingInteraction?.kind).toBe('ROBOT_DUEL');
+    expect(warp.value.nextState.players.human?.cash).toBe(10);
+    const duel = executeCommand(GameStateSchema.parse(warp.value.nextState), {
+      type: 'RESOLVE_ROBOT_DUEL', actorId: 'human', clientSeq: 2,
+    }, config);
+    if (!duel.ok) throw Error(duel.error.code);
+    expect(duel.value.nextState.pendingInteraction?.kind).toBe('DEBT_LIQUIDATION');
+    const paid = executeCommand(GameStateSchema.parse(duel.value.nextState), {
+      type: 'RESOLVE_DEBT', actorId: 'human', clientSeq: 3, sellTimber: 2, sellCrystal: 0,
+      mortgageNodeIds: [],
+    }, config);
+    if (!paid.ok) throw Error(paid.error.code);
+    const { nextState, events } = paid.value;
+    expect(nextState.nodes[nodeId]?.rpsRobotPool).toBe(126);
+    expect(nextState.players.human?.stamps).toEqual(['glacier']);
+    expect(nextState.phase).toBe('POST_ROLL_ACTION');
+    expect(events.some((e) => e.type === 'harbor:settled')).toBe(false);
+    if (nodeId === 'harbor_01') {
+      expect(events).toContainEqual(expect.objectContaining({ type: 'reward:granted', gold: 240 }));
+    } else {
+      expect(nextState.nodes[nodeId]?.cooldownRemaining).toBeGreaterThan(0);
+    }
+  });
+
+  it('星门出口决斗后不再开启星门，AI 也必须比骰', () => {
+    const base = makeState('portal-robot');
+    const [a,b] = config.map.nodes.filter((n) => n.terrain === 'portal');
+    if (!a || !b) throw Error('Missing portals');
+    for (const actorId of ['human', 'crimson']) {
+      const state: GameState = {
+        ...base, phase: 'LANDING_SETTLEMENT', activePlayerId: actorId,
+        activePlayerIndex: base.playerOrder.indexOf(actorId),
+        rngState: findSeedForRolls((c, r) => c > r),
+        players: { ...base.players, [actorId]: { ...base.players[actorId]!, position: a.id } },
+        nodes: { ...base.nodes, [b.id]: { ...base.nodes[b.id]!, rpsRobotPool: 84 } },
+        pendingInteraction: { kind: 'PORTAL_CHOICE', playerId: actorId, nodeId: a.id, targetNodeId: b.id },
+      };
+      const warp = executeCommand(state, {
+        type: 'RESOLVE_PORTAL_CHOICE', actorId, clientSeq: 1, warp: true,
+      }, config);
+      if (!warp.ok) throw Error(warp.error.code);
+      const result = actorId === 'human' ? executeCommand(warp.value.nextState, {
+        type: 'RESOLVE_ROBOT_DUEL', actorId, clientSeq: 2,
+      }, config) : warp;
+      if (!result.ok) throw Error(result.error.code);
+      expect(result.value.nextState.nodes[b.id]?.rpsRobotPool).toBeNull();
+      expect(result.value.nextState.phase).toBe('POST_ROLL_ACTION');
+      expect(result.value.nextState.pendingInteraction).toBeNull();
+      expect(result.value.nextState.players[actorId]?.cash).toBe(state.players[actorId]!.cash + 84);
+    }
   });
 });

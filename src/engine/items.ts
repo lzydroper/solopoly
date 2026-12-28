@@ -14,7 +14,7 @@ import {
 import type { DomainEvent } from './events.ts';
 import { applyLeylineCoreBonus, checkAndAdvanceBounties } from './progression.ts';
 import { nextInt } from './rng.ts';
-import { advanceMovement, settleLanding, withNode, withPlayer } from './settlement.ts';
+import { advanceMovement, settleWarpArrival, withNode, withPlayer } from './settlement.ts';
 import { canPerformSideAction, type GameConfig, type GameState } from './state.ts';
 import { getBridgesAtNode, isBridgeOpen } from './topology.ts';
 
@@ -427,7 +427,7 @@ export function executeUseItem(
 
       const fromNodeId = player.position;
       const isHarbor = targetNode.terrain === 'start';
-      let next = withPlayer(consumed, actorId, (p) => ({
+      const next = withPlayer(consumed, actorId, (p) => ({
         ...p,
         position: targetNodeId,
         lastNodeId: null,
@@ -447,21 +447,8 @@ export function executeUseItem(
         harborEmergencySupply: isHarbor,
       });
 
-      if (isHarbor) {
-        // 量子传送石回港仅发紧急补给，严禁触发印章清算；使用传送石视为完成本回合位移，统一进入 POST_ROLL_ACTION
-        const gold = config.balance.quantumTeleportHarborGold;
-        const timber = config.balance.quantumTeleportHarborTimber;
-        next = withPlayer(next, actorId, (p) => ({
-          ...p,
-          cash: p.cash + gold,
-          timber: p.timber + timber,
-        }));
-        events.push({ type: 'reward:granted', playerId: actorId, gold, timber });
-        return ok({ ...next, phase: 'POST_ROLL_ACTION' });
-      }
-
-      // 传送至己方领地或公共设施：严格遵循设施冷却与落点结算，统一消耗本回合移动阶段
-      return ok(settleLanding(next, actorId, config, events));
+      return ok(settleWarpArrival(next, actorId, fromNodeId, targetNodeId, config, events,
+        isHarbor ? 'harborSupply' : undefined));
     }
 
     case 'absolute_barricade': {
