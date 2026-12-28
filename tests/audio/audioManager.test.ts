@@ -269,3 +269,23 @@ describe('Story 3.4 dual-channel AudioManager & VFX particle budget', () => {
     }
   });
 });
+
+it('加载期间调音量不会重复播放，过期播放回调不暂停当前曲目', async () => {
+  const mock = createMockAudio();
+  const mgr = new AudioManager({ playlist: BGM_PLAYLIST, createAudioElement: () => mock.el });
+  await mgr.playCurrentBgm();
+  const resolvers: Array<() => void> = [];
+  vi.mocked(mock.el.play).mockImplementation(() => new Promise<void>((resolve) => resolvers.push(resolve)));
+  mgr.nextTrack();
+  mgr.setBgmVolume(0.45);
+  expect(resolvers).toHaveLength(1);
+  const latest = mgr.playCurrentBgm();
+  const pauses = vi.mocked(mock.el.pause).mock.calls.length;
+  resolvers[1]!();
+  await latest;
+  resolvers[0]!();
+  await Promise.resolve();
+  expect(mock.el.pause).toHaveBeenCalledTimes(pauses);
+  expect(mgr.getSnapshot().isBgmPlaying).toBe(true);
+  mgr.dispose();
+});

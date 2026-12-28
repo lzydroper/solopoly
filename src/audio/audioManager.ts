@@ -208,7 +208,7 @@ export class AudioManager {
     }
     if (this.bgmVolume <= 0) {
       this.pauseBgmInternal();
-    } else if (!this.bgmPaused && !this.muted && this.gestureUnlocked && !this.isBgmPlaying) {
+    } else if (!this.bgmPaused && !this.muted && this.gestureUnlocked && !this.isBgmPlaying && !this.isBgmLoading) {
       void this.playCurrentBgm();
     }
     this.emitChange();
@@ -306,9 +306,9 @@ export class AudioManager {
     this.emitChange();
     try {
       await el.play();
+      // 新请求复用同一个元素，旧回调不能暂停它或覆盖新状态。
+      if (gen !== this.playGeneration || this.disposed) return;
       if (
-        gen !== this.playGeneration ||
-        this.disposed ||
         this.muted ||
         this.bgmPaused ||
         this.bgmVolume <= 0
