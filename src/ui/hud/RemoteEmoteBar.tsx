@@ -4,14 +4,35 @@ import {
   ROOM_EMOTE_IDS,
   type RoomEmoteId,
 } from '../../runtime/roomProtocol.ts';
+import { chartName } from '../../renderer/routePlan.ts';
 import { runtimeBus } from '../../runtime/eventBus.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 import { CloseButton } from '../primitives/CloseButton.tsx';
 
-const CLIENT_EMOTE_COOLDOWN_MS = 4_000;
 const EMOTE_DISPLAY_DURATION_MS = 3_500;
+
+// 地图标记与短语走同一条房间消息通道，切换面板也保留冷却。
+export function useEmoteCooldown() {
+  const readyAt = useGameStore(s => s.remoteRoom?.emoteReadyAtMs ?? 0);
+  const [remaining, setRemaining] = useState(0);
+  useEffect(() => {
+    if (!readyAt) {
+      setRemaining(0);
+      return;
+    }
+    let timer: number | undefined;
+    const refresh = () => {
+      const delta = Math.max(0, readyAt - Date.now());
+      setRemaining(Math.ceil(delta / 1000));
+      if (delta > 0) timer = window.setTimeout(refresh, Math.min(1000, delta));
+    };
+    refresh();
+    return () => window.clearTimeout(timer);
+  }, [readyAt]);
+  return remaining;
+}
 
 interface RemoteEmoteControlsProps {
   readonly hidden?: boolean;
@@ -29,23 +50,8 @@ export function RemoteEmoteControls({
   const togglePopover = useUiStore((s) => s.togglePopover);
   const closePopover = useUiStore((s) => s.closePopover);
 
-  const [cooldownUntilMs, setCooldownUntilMs] = useState(0);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  const cooldownRemainingSec = Math.max(0, Math.ceil((cooldownUntilMs - nowMs) / 1000));
+  const cooldownRemainingSec = useEmoteCooldown();
   const inCooldown = cooldownRemainingSec > 0;
-
-  useEffect(() => {
-    if (!inCooldown) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 250);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [inCooldown]);
 
   if (transportMode !== 'remote' || hidden) {
     return null;
@@ -57,9 +63,6 @@ export function RemoteEmoteControls({
     }
     const res = sendRemoteEmote(emoteId);
     if (res.ok) {
-      const now = Date.now();
-      setNowMs(now);
-      setCooldownUntilMs(now + CLIENT_EMOTE_COOLDOWN_MS);
       closePopover();
       runtimeBus.emit('audio:playSfx', { sfxId: 'wax_stamp' });
     }
@@ -141,9 +144,19 @@ export function RemoteEmoteToast({ hidden = false }: RemoteEmoteToastProps) {
     if (!activeEmote || hidden) {
       return;
     }
+    const state = useGameStore.getState().gameState;
+    const nodeId = activeEmote.nodeId ?? state.players[activeEmote.playerId]?.position;
+    if (nodeId && Date.now() - activeEmote.receivedAtMs < EMOTE_DISPLAY_DURATION_MS) {
+      runtimeBus.emit('board:signal', {
+        nodeId,
+        ping: !!activeEmote.nodeId,
+        iconId: activeEmote.nodeId ? 'relic_junction_compass' : ROOM_EMOTE_CATALOG[activeEmote.emoteId].iconId,
+        message: activeEmote.nodeId ? activeEmote.displayName + ' 的标记' : ROOM_EMOTE_CATALOG[activeEmote.emoteId].label,
+      });
+    }
     const timer = window.setTimeout(() => {
       clearActiveRemoteEmote();
-    }, EMOTE_DISPLAY_DURATION_MS);
+    }, Math.max(0, EMOTE_DISPLAY_DURATION_MS - (Date.now() - activeEmote.receivedAtMs)));
     return () => {
       window.clearTimeout(timer);
     };
@@ -154,6 +167,24 @@ export function RemoteEmoteToast({ hidden = false }: RemoteEmoteToastProps) {
   }
 
   const def = ROOM_EMOTE_CATALOG[activeEmote.emoteId];
+  const { config, gameState } = useGameStore.getState();
+  const ping = activeEmote.nodeId && config.map.nodes.find(node => node.id === activeEmote.nodeId);
+  if (ping) {
+    return (
+      <button
+        type="button"
+        className="atlas-glass-surface atlas-focus-ring pointer-events-auto flex min-h-11 max-w-[90vw] cursor-pointer items-center gap-1.5 rounded-full border px-3 text-caption text-ink-primary"
+        onClick={() => {
+          runtimeBus.emit('camera:focusNode', { nodeId: ping.id, source: 'manual' });
+          clearActiveRemoteEmote();
+        }}
+      >
+        <AtlasIcon id="relic_junction_compass" size={17} />
+        <span className="truncate">{activeEmote.displayName} 标记了 {chartName(gameState, ping)}</span>
+        <strong className="shrink-0 text-primary-deep">定位</strong>
+      </button>
+    );
+  }
 
   return (
     <div

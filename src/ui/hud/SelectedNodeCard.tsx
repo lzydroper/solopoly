@@ -3,17 +3,20 @@ import { TERRAIN_DESCRIPTIONS } from '../../config/copyTemplates.ts';
 import { ISLAND_DEFINITIONS, isBuyableTerrain, TERRAIN_DEFINITIONS } from '../../config/entities.ts';
 import {
   calculateBuyoutCost,
+  calculateUpgradeCost,
   calculateBuyPrice,
   calculateNodeToll,
   calculateNodeYield,
   countAdjacentSameOwner,
   evaluateDangerToll,
 } from '../../engine/economy.ts';
+import { useUiStore } from '../../state/uiStore.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import type { NodeId } from '../../types/ids.ts';
 import { AtlasButton } from '../primitives/AtlasButton.tsx';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 import { CloseButton } from '../primitives/CloseButton.tsx';
+import { useEmoteCooldown } from './RemoteEmoteBar.tsx';
 import { PlayerCrestIcon } from './PlayerCrestIcon.tsx';
 
 export interface SelectedNodeDebtActions {
@@ -50,6 +53,10 @@ export function SelectedNodeCard({
   onCloseOverride,
   debtActions = null,
 }: SelectedNodeCardProps) {
+  const canPing = useGameStore(s => s.transportMode === 'remote' && s.remoteRoom?.connectionStatus === 'open');
+  const cooldown = useEmoteCooldown();
+  const hideEmotes = useUiStore(s => s.hideRemoteEmotes);
+  const destination = useUiStore((s) => s.destination);
   const config = useGameStore((s) => s.config);
   const gameState = useGameStore((s) => s.gameState);
   const localPlayerId = useGameStore((s) => s.localPlayerId);
@@ -74,6 +81,8 @@ export function SelectedNodeCard({
     ? 'badge_secret_fog'
     : (getBuildingIconId(rt.level, rt.evolution) ?? getTerrainIconId(rt.terrain));
 
+  const upgrade = human && !isFoggedSecret && rt.ownerId === human.id && !rt.mortgaged
+    ? calculateUpgradeCost(terrainDef.basePrice, rt.level, human, config) : null;
   const buyPrice =
     !isFoggedSecret && buyable && !owner && human
       ? calculateBuyPrice(terrainDef.basePrice, rt.terrain, human)
@@ -115,7 +124,7 @@ export function SelectedNodeCard({
         elevated ? 'bottom-[124px]' : 'bottom-[74px]'
       }`}
     >
-      <div className="atlas-glass-surface atlas-animate-sheet pointer-events-auto w-full max-w-lg rounded-2xl border px-3.5 py-3">
+      <div className="atlas-glass-surface atlas-animate-sheet pointer-events-auto max-h-[60dvh] w-full max-w-lg overflow-y-auto rounded-2xl border px-3.5 py-3">
         {/* 顶行：图标 + 地名 + 所属岛徽标 + 关闭钮 */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -308,6 +317,24 @@ export function SelectedNodeCard({
               </AtlasButton>
             )}
           </div>
+        )}
+        {upgrade && !debtActions && <p className="mt-2 text-caption">下一级 · {upgrade.gold} 金币 / {upgrade.timber} 建材 / {upgrade.crystal} 秘晶</p>}
+        {canPing && !hideEmotes && overrideNodeId === undefined && gameState.phase !== 'GAME_OVER' && <button type="button"
+          disabled={cooldown > 0}
+          className="atlas-focus-ring mt-1 min-h-11 w-full cursor-pointer rounded-xl bg-surface-cloud text-caption font-semibold"
+          onClick={() => {
+            const result = useGameStore.getState().sendRemoteEmote('watch_out', meta.id);
+            if (result.ok) selectNode(null);
+          }}>{cooldown ? '标记冷却 ' + cooldown + ' 秒' : '向房间标记此处'}</button>}
+        {overrideNodeId === undefined && human && !human.bankrupt && gameState.phase !== 'GAME_OVER' && (
+          <button type="button"
+            className="atlas-focus-ring mt-2 min-h-11 w-full cursor-pointer rounded-xl border border-primary text-label font-bold text-primary-deep hover:bg-surface-cloud"
+            onClick={() => {
+              useUiStore.getState().setDestination(destination === meta.id ? null : meta.id);
+              selectNode(null);
+            }}>
+            {destination === meta.id ? '取消目的地' : '设为目的地'}
+          </button>
         )}
       </div>
     </aside>

@@ -51,6 +51,7 @@ import {
 import {
   DEFAULT_TURN_DURATION_SEC,
   type RoomConfig,
+  ROOM_EMOTE_COOLDOWN_MS,
   type RoomEmoteId,
   type RoomJoinResult,
   type RoomLobbySnapshot,
@@ -128,6 +129,7 @@ export interface RemoteEmoteNotice {
   readonly seatId: string;
   readonly playerId: PlayerId;
   readonly displayName: string;
+  readonly nodeId?: string;
   readonly emoteId: RoomEmoteId;
   readonly receivedAtMs: number;
 }
@@ -148,6 +150,7 @@ export interface RemoteRoomSessionState {
   readonly reconnectAttempt: number;
   readonly maxReconnectAttempts: number;
   readonly activeEmote: RemoteEmoteNotice | null;
+  readonly emoteReadyAtMs?: number;
 }
 
 function resolveLocalPlayer(state: GameState, localPlayerId: PlayerId) {
@@ -410,7 +413,7 @@ export interface GameStoreState {
   readonly startRemoteRoomGame: () => Result<void, GameError>;
   readonly reconnectRemoteRoomNow: () => void;
   readonly resumeRemoteManualControl: () => Result<void, GameError>;
-  readonly sendRemoteEmote: (emoteId: RoomEmoteId) => Result<void, GameError>;
+  readonly sendRemoteEmote: (emoteId: RoomEmoteId, nodeId?: string) => Result<void, GameError>;
   readonly clearActiveRemoteEmote: () => void;
   readonly leaveWaitingRoom: () => boolean;
   readonly disconnectRemoteRoom: () => void;
@@ -1713,6 +1716,7 @@ export const useGameStore = create<GameStoreState>()(
                         playerId: payload.playerId,
                         displayName: payload.displayName,
                         emoteId: payload.emoteId,
+                        nodeId: payload.nodeId,
                         receivedAtMs: Date.now(),
                       },
                     },
@@ -1814,11 +1818,22 @@ export const useGameStore = create<GameStoreState>()(
         return remoteTransport.resumeManualControl();
       },
 
-      sendRemoteEmote: (emoteId) => {
+      sendRemoteEmote: (emoteId, nodeId) => {
         if (!remoteTransport || get().transportMode !== 'remote') {
           return err({ code: 'INVALID_PHASE', messageKey: 'INVALID_PHASE' });
         }
-        return remoteTransport.sendEmote(emoteId);
+        const room = get().remoteRoom;
+        const now = Date.now();
+        if (!room || (room.emoteReadyAtMs ?? 0) > now) {
+          return err({ code: 'INVALID_PHASE', messageKey: 'INVALID_PHASE' });
+        }
+        const result = remoteTransport.sendEmote(emoteId, nodeId);
+        if (result.ok) {
+          set(s => s.remoteRoom ? {
+            remoteRoom: { ...s.remoteRoom, emoteReadyAtMs: now + ROOM_EMOTE_COOLDOWN_MS },
+          } : s);
+        }
+        return result;
       },
 
       clearActiveRemoteEmote: () => {

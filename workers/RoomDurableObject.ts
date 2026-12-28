@@ -22,6 +22,7 @@ import {
   JoinRoomRequestSchema,
   MAX_ROOM_SEATS,
   MIN_ROOM_SEATS,
+  ROOM_EMOTE_COOLDOWN_MS,
   normalizeRoomDisplayName,
   ReconnectRoomRequestSchema,
   RoomConfigSchema,
@@ -42,7 +43,7 @@ const AI_CONTINUATION_ALARM_DELAY_MS = 50;
 export const WAITING_ROOM_TTL_MS = 30 * 60 * 1000;
 export const GAME_OVER_CLEANUP_TTL_MS = 10 * 60 * 1000;
 export const AUTOPILOT_GRACE_MS = 3_000;
-export const EMOTE_COOLDOWN_MS = 4_000;
+export const EMOTE_COOLDOWN_MS = ROOM_EMOTE_COOLDOWN_MS;
 
 const UTF8_ENCODER = new TextEncoder();
 
@@ -1318,6 +1319,10 @@ export class RoomDurableObject {
       }
 
       case 'ROOM_EMOTE': {
+        if (msg.nodeId && !Object.hasOwn(this.record.gameState?.nodes ?? {}, msg.nodeId)) {
+          this.sendToSocket(ws, { type: 'ROOM_ERROR', code: 'INVALID_PHASE', message: '标记地块不存在', serverTimeMs: this.nowFn() });
+          return;
+        }
         if (this.record.phase !== 'PLAYING') {
           this.sendToSocket(ws, {
             type: 'ROOM_ERROR',
@@ -1345,6 +1350,7 @@ export class RoomDurableObject {
           playerId: seat.playerId,
           displayName: seat.displayName,
           emoteId: msg.emoteId,
+          ...(msg.nodeId ? { nodeId: msg.nodeId } : {}),
           serverTimeMs: nowMs,
         });
         return;

@@ -35,6 +35,7 @@ export const MAX_TURN_DURATION_SEC = 45 as const;
 /** 0 代表不限时（默认不做超时限制，永久等待玩家操作） */
 export const DEFAULT_TURN_DURATION_SEC = 0 as const;
 
+export const ROOM_EMOTE_COOLDOWN_MS = 4_000;
 export const ROOM_EMOTE_IDS = [
   'hurry_up',
   'nice_move',
@@ -361,6 +362,7 @@ export const ClientWsMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('ROOM_EMOTE'),
     sessionToken: z.string().min(1).optional(),
+    nodeId: z.string().min(1).max(128).optional(),
     emoteId: RoomEmoteIdSchema,
   }),
   z.object({
@@ -424,6 +426,7 @@ export const ServerWsMessageSchema = z.discriminatedUnion('type', [
     seatId: z.string().min(1),
     playerId: z.string().min(1),
     displayName: z.string().min(1),
+    nodeId: z.string().min(1).max(128).optional(),
     emoteId: RoomEmoteIdSchema,
     serverTimeMs: z.number().int().min(0),
   }),

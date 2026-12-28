@@ -1113,9 +1113,14 @@ describe('worker + RoomDurableObject authoritative friend room flow', () => {
 
     await roomObj.webSocketMessage(
       hostServerSock,
-      JSON.stringify({ type: 'ROOM_EMOTE', sessionToken: hostJoin.sessionToken, emoteId: 'nice_move' }),
+      JSON.stringify({ type: 'ROOM_EMOTE', sessionToken: hostJoin.sessionToken, emoteId: 'nice_move', nodeId: 'missing_node' }),
     );
-    expect(hostClientSock.outboundToClient.some((m) => m.type === 'ROOM_EMOTE_BROADCAST')).toBe(true);
+    expect(hostClientSock.outboundToClient.some(m => m.type === 'ROOM_EMOTE_BROADCAST')).toBe(false);
+    await roomObj.webSocketMessage(
+      hostServerSock,
+      JSON.stringify({ type: 'ROOM_EMOTE', sessionToken: hostJoin.sessionToken, emoteId: 'nice_move', nodeId: 'harbor_01' }),
+    );
+    expect(hostClientSock.outboundToClient.some((m) => m.type === 'ROOM_EMOTE_BROADCAST' && m.nodeId === 'harbor_01')).toBe(true);
 
     currentNowMs += 1_000;
     await roomObj.webSocketMessage(

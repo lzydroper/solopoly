@@ -43,6 +43,7 @@ export interface RoomEmoteBroadcastPayload {
   readonly seatId: string;
   readonly playerId: PlayerId;
   readonly displayName: string;
+  readonly nodeId?: string;
   readonly emoteId: RoomEmoteId;
   readonly serverTimeMs: number;
 }
@@ -212,6 +213,7 @@ export class WebSocketSessionTransport implements GameSessionTransport {
           playerId: msg.playerId,
           displayName: msg.displayName,
           emoteId: msg.emoteId,
+          ...(msg.nodeId ? { nodeId: msg.nodeId } : {}),
           serverTimeMs: msg.serverTimeMs,
         });
         break;
@@ -351,11 +353,12 @@ export class WebSocketSessionTransport implements GameSessionTransport {
     });
   }
 
-  sendEmote(emoteId: RoomEmoteId): Result<void, GameError> {
+  sendEmote(emoteId: RoomEmoteId, nodeId?: string): Result<void, GameError> {
     return this.sendClientMessage({
       type: 'ROOM_EMOTE',
       sessionToken: this.sessionToken,
       emoteId,
+      ...(nodeId ? { nodeId } : {}),
     });
   }
 
