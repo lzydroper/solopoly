@@ -1,3 +1,4 @@
+import { COMMISSION_CHOICES, VOYAGE_MODES } from '../config/voyage.ts';
 import { z } from '../utils/zod.ts';
 import { AI_PROFILE_ORDER } from '../config/aiProfiles.ts';
 import { DEFAULT_BALANCE_CONFIG } from '../config/balance.ts';
@@ -112,6 +113,7 @@ export const RoomConfigSchema = z
     cashGoal: CashGoalPresetSchema,
     pressureMode: PressureModeSchema,
     bountiesEnabled: z.boolean(),
+    voyage: z.enum(VOYAGE_MODES).optional(),
     turnDurationSec: TurnDurationSecSchema.default(DEFAULT_TURN_DURATION_SEC),
     mapId: MapIdSchema.default(DEFAULT_MAP_ID),
     mapSeed: z.string().trim().max(MAX_MAP_SEED_LENGTH).default(''),
@@ -235,6 +237,7 @@ const BlackMarketStallActionSchema = z.discriminatedUnion('kind', [
 ]);
 
 export const GameCommandSchema = z.discriminatedUnion('type', [
+  z.object({ ...CommandBaseShape, type: z.literal('SET_COMMISSION_REWARD'), reward: z.enum(COMMISSION_CHOICES) }),
   z.object({ ...CommandBaseShape, type: z.literal('ROLL_DICE') }),
   z.object({ ...CommandBaseShape, type: z.literal('CHOOSE_JUNCTION'), nextNodeId: z.string().min(1) }),
   z.object({

@@ -1,3 +1,4 @@
+import type { CommissionChoice } from '../config/voyage.ts';
 import type {
   BountyId,
   BridgeId,
@@ -90,6 +91,7 @@ export type DomainEvent =
       readonly goldEarned: number;
       readonly timberEarned: number;
       readonly crystalEarned: number;
+      readonly commission?: Exclude<CommissionChoice, 'cash'>;
       readonly newVaultLevel?: number;
     }
   | {
@@ -211,6 +213,7 @@ export type DomainEvent =
     }
   | {
       readonly type: 'reward:granted';
+      readonly reason?: 'contest' | 'hunt';
       readonly playerId: PlayerId;
       readonly gold?: number;
       readonly timber?: number;

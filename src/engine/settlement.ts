@@ -11,9 +11,11 @@ import {
   calculatePropertySellValue,
   computeVaultLevel,
   countAdjacentSameOwner,
-  getVaultSettlementBonusRatio,
+  calculateHarborSettlement,
+  type PlayerHarborSettlementPreview,
 } from './economy.ts';
 import type { DomainEvent } from './events.ts';
+import { matchesCommission } from './voyage.ts';
 import { checkAndAdvanceBounties } from './progression.ts';
 import { nextFloat, nextInt, pickOne } from './rng.ts';
 import {
@@ -28,11 +30,10 @@ import {
   type WarpArrival,
 } from './state.ts';
 import {
-  getBranchLookahead,
+  getBranchLookaheads,
   getForwardNeighbors,
   getNeighbors,
   getNodeById,
-  type BranchLookaheadSummary,
 } from './topology.ts';
 
 export const FIRST_DISCOVERY_GOLD = 120;
@@ -184,20 +185,7 @@ export function grantRandomRelic(
 /**
  * 完整 0–5 章起锚港爆发清算：清空印章、结算全部未抵押领地基准产出、发额外金/晶/道具/遗物并推进宝库阶数。
  */
-export interface PlayerHarborSettlementPreview {
-  readonly stampCount: number;
-  readonly ownedUnmortgagedCount: number;
-  readonly baseGold: number;
-  readonly baseTimber: number;
-  readonly baseCrystal: number;
-  readonly goldEarned: number;
-  readonly timberEarned: number;
-  readonly crystalEarned: number;
-  readonly bonusItems: number;
-  readonly bonusRelics: number;
-  readonly stampMultiplier: number;
-  readonly settlementMultiplier: number;
-}
+export type { PlayerHarborSettlementPreview } from './economy.ts';
 
 /**
  * 精确预估玩家携指定印章数回港清算收益（settleHarbor 唯一事实源）。
@@ -212,26 +200,6 @@ export function previewPlayerHarborSettlement(
   if (!player) {
     return {
       stampCount: 0,
-      ownedUnmortgagedCount: 0,
-      baseGold: 0,
-      baseTimber: 0,
-      baseCrystal: 0,
-      goldEarned: 0,
-      timberEarned: 0,
-      crystalEarned: 0,
-      bonusItems: 0,
-      bonusRelics: 0,
-      stampMultiplier: 0,
-      settlementMultiplier: 1,
-    };
-  }
-
-  const rawStamps = overrideStampCount ?? player.stamps.length;
-  const stampCount = Math.max(0, Math.min(rawStamps, MAX_STAMPS));
-  const tier = config.balance.stampSettlementTiers[stampCount];
-  if (!tier) {
-    return {
-      stampCount,
       ownedUnmortgagedCount: 0,
       baseGold: 0,
       baseTimber: 0,
@@ -261,47 +229,11 @@ export function previewPlayerHarborSettlement(
     }
   }
 
-  const vaultBonusRatio = getVaultSettlementBonusRatio(player.vaultLevel, config);
-  const abacusBonus = player.relics.includes('golden_abacus') ? 0.25 : 0;
-  const endlessGranaryBonus = player.talents.includes('endless_granary')
-    ? config.balance.endlessGranarySettlementBonus
-    : 0;
-  const settlementMul = 1 + vaultBonusRatio + abacusBonus + endlessGranaryBonus;
-
-  const goldFromYield = Math.round(totalBaseGold * tier.multiplier * settlementMul);
-  const goldEarned = goldFromYield + tier.bonusGold;
-  const timberEarned =
-    stampCount === 0
-      ? 0
-      : totalTimber + (player.relics.includes('emerald_seed') ? stampCount : 0);
-  const astralPrismCrystal =
-    stampCount > 0 && player.relics.includes('astral_prism')
-      ? Math.floor(ownedUnmortgagedCount / Math.max(1, config.balance.astralPrismLandsPerCrystal))
-      : 0;
-  const endlessGranaryCrystal =
-    stampCount > 0 && player.talents.includes('endless_granary')
-      ? config.balance.endlessGranaryBonusCrystal
-      : 0;
-  const crystalEarned =
-    (stampCount === 0 ? 0 : totalBaseCrystal) +
-    tier.bonusCrystal +
-    astralPrismCrystal +
-    endlessGranaryCrystal;
-
-  return {
-    stampCount,
-    ownedUnmortgagedCount,
-    baseGold: totalBaseGold,
-    baseTimber: totalTimber,
-    baseCrystal: totalBaseCrystal,
-    goldEarned,
-    timberEarned,
-    crystalEarned,
-    bonusItems: tier.bonusItems,
-    bonusRelics: tier.bonusRelics,
-    stampMultiplier: tier.multiplier,
-    settlementMultiplier: settlementMul,
-  };
+  const count = overrideStampCount ?? player.stamps.length;
+  return calculateHarborSettlement(
+    player, count, ownedUnmortgagedCount, totalBaseGold, totalTimber, totalBaseCrystal, config,
+    matchesCommission(state, player),
+  );
 }
 
 export function settleHarbor(
@@ -341,6 +273,7 @@ export function settleHarbor(
     type: 'harbor:settled',
     playerId,
     stamps: stampCount,
+    ...(preview.commission ? { commission: preview.commission } : {}),
     goldEarned,
     timberEarned,
     crystalEarned,
@@ -712,16 +645,7 @@ export function advanceMovement(
     }
 
     if (options.length >= 2) {
-      const lookaheads: Record<NodeId, BranchLookaheadSummary> = {};
-      for (const optionId of options) {
-        lookaheads[optionId] = getBranchLookahead(
-          config.map,
-          player.position,
-          optionId,
-          state.bridges,
-          6,
-        );
-      }
+      const lookaheads = getBranchLookaheads(config.map, player.position, options, state.bridges);
       events.push({
         type: 'junction:paused',
         playerId,

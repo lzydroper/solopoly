@@ -1183,6 +1183,7 @@ export class RoomDurableObject {
             victoryMode: this.record.config.victoryMode,
             cashGoal: this.record.config.cashGoal,
             bountiesEnabled: this.record.config.bountiesEnabled,
+            voyage: this.record.config.voyage,
             mapId: effectiveMapId,
             ...(effectiveMapSeed.length > 0 ? { mapSeed: effectiveMapSeed } : {}),
           },

@@ -1,3 +1,4 @@
+import { COMMISSION_COST, DEFAULT_COMMISSION } from '../config/voyage.ts';
 import { getAiPersonalityWeights } from '../config/aiProfiles.ts';
 import type { GameCommand } from '../engine/commands.ts';
 import type { GameConfig, GameState } from '../engine/state.ts';
@@ -395,6 +396,17 @@ export function decideAiCommand(
     const freeAction = decideSharedFreeActions(state, aiId, clientSeq, config, ctx, weights);
     if (freeAction) {
       return freeAction;
+    }
+
+    // 仅在持有委托所需印章、还能完成委托时选择，偏好不变则不占用一次可选操作。
+    if (ctx.commissionMask && ctx.heldStamps && (ctx.heldStamps & ~ctx.commissionMask) === 0) {
+      const nearVictory = state.options.victoryMode === 'dual' && !state.options.endlessMode &&
+        player.cash + ctx.harborPreview.gold + COMMISSION_COST >= state.options.cashGoal;
+      const reward = player.cash < 300 || nearVictory ? 'cash' :
+        player.timber < 3 && player.crystal > 0 ? 'timber' : 'crystal';
+      if ((player.commissionReward ?? DEFAULT_COMMISSION) !== reward) {
+        return { type: 'SET_COMMISSION_REWARD', actorId: aiId, clientSeq, reward };
+      }
     }
 
     // 同一决策内复用单次 1d6 全路径前瞻缓存，避免同时持有传送石/遥控骰/双倍骰时重复遍历

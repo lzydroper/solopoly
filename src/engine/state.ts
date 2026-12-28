@@ -1,3 +1,5 @@
+import type { CommissionChoice, VoyageMode } from '../config/voyage.ts';
+import type { Logbook } from './logbook.ts';
 import { getAiDisplayName } from '../config/aiProfiles.ts';
 import type { BalanceConfig } from '../config/balance.ts';
 import { SAVE_SCHEMA_VERSION } from '../config/constants.ts';
@@ -174,6 +176,7 @@ export interface PlayerState {
   readonly timber: number;
   readonly crystal: number;
   readonly stamps: readonly IslandId[];
+  readonly commissionReward?: CommissionChoice;
   readonly items: readonly ItemId[];
   readonly relics: readonly RelicId[];
   readonly talents: readonly TalentId[];
@@ -207,6 +210,7 @@ export interface PlayerSeatConfig {
 }
 
 export interface GameOptions {
+  readonly voyage?: VoyageMode;
   readonly seed: string | number;
   readonly humanName: string;
   readonly aiPlayerIds?: readonly PlayerId[];
@@ -236,12 +240,15 @@ export interface MarketSoldCounters {
 }
 
 export interface GameState {
+  readonly logbook?: Logbook;
+  readonly huntClaimedTurn?: number;
   readonly schemaVersion: number;
   readonly turn: number;
   readonly phase: TurnPhase;
   readonly weather: WeatherId;
   readonly rngState: number;
   readonly options: {
+    readonly voyage?: VoyageMode;
     readonly ruleProfile: RuleProfile;
     readonly pressureMode: PressureMode;
     readonly victoryMode: VictoryMode;
@@ -391,6 +398,7 @@ export function createInitialGameState(
       pressureMode: options.pressureMode,
       victoryMode: options.victoryMode,
       cashGoal: options.cashGoal,
+      ...(options.voyage ? { voyage: options.voyage } : {}),
       endlessMode: options.victoryMode === 'sandbox',
       bountiesEnabled: options.bountiesEnabled ?? options.ruleProfile === 'solo',
       mapId: inferredMapId,

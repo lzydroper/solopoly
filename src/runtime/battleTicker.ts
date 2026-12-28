@@ -7,6 +7,7 @@ import {
   TALENT_DEFINITIONS,
   TERRAIN_DEFINITIONS,
 } from '../config/entities.ts';
+import { activeTide, contest, tideNodes, tideSchedule } from '../engine/voyage.ts';
 import type { DomainEvent } from '../engine/events.ts';
 import type { GameConfig, GameState } from '../engine/state.ts';
 import type { NodeId, PlayerId } from '../types/ids.ts';
@@ -313,7 +314,7 @@ export function appendTickerEntries(
  * 道具/遗物/天赋/奇遇/动桥/机器人等，供玩家走神后完整回看局势脉络）。
  */
 export function extractBattleLogEntries(
-  _prevState: GameState,
+  prevState: GameState,
   nextState: GameState,
   events: readonly DomainEvent[],
   config: GameConfig,
@@ -395,7 +396,7 @@ export function extractBattleLogEntries(
           turn,
           tone: 'success',
           major: ev.stamps >= 3,
-          message: `${actor} 携 ${ev.stamps} 枚印章回港清算：${parts.join(' / ')}`,
+          message: `${actor} 携 ${ev.stamps} 枚印章回港${ev.commission ? '并交付委托' : '清算'} · ${parts.join(' / ')}`,
           actorId: ev.playerId,
           focusNodeId: nextState.players[ev.playerId]?.position,
         });
@@ -808,14 +809,15 @@ export function extractBattleLogEntries(
         if (ev.timber && ev.timber > 0) parts.push(`+${ev.timber} 建材`);
         if (ev.crystal && ev.crystal > 0) parts.push(`+${ev.crystal} 秘晶`);
         if (parts.length === 0) break;
+        const position = ev.reason === 'contest' ? contest(config.map, prevState.turn) : undefined;
         logs.push({
           id: makeId(`ev${i}_reward`),
-          turn,
+          turn: ev.reason === 'contest' ? prevState.turn : turn,
           tone: 'success',
-          major: Boolean(ev.relicId),
-          message: `${actor} 获得 ${parts.join('、')}`,
+          major: Boolean(ev.relicId || ev.reason),
+          message: `${actor}${position ? ' 守住争夺地「' + position.name + '」' : ev.reason === 'hunt' ? ' 完成悬赏' : ''} 获得 ${parts.join('、')}`,
           actorId: ev.playerId,
-          focusNodeId: nextState.players[ev.playerId]?.position,
+          focusNodeId: position?.id ?? nextState.players[ev.playerId]?.position,
         });
         break;
       }
@@ -860,6 +862,19 @@ export function extractBattleLogEntries(
     }
   }
 
+  // 同一轮内每名玩家都会收到 turn:started，只在跨轮时记一次。
+  if (prevState.turn !== turn) {
+    const tide = tideSchedule(turn, nextState.options.voyage);
+    const previous = activeTide(config.map, prevState.bridges);
+    const route = tide ? tideNodes(config.map, tide.index) : previous;
+    if (route && (tide?.warning || !tide || !previous)) {
+      const status = tide?.warning ? '下轮开通' : tide ? '已开通' : '已关闭';
+      logs.push({
+        id: makeId('tide'), turn, tone: 'info', major: false, focusNodeId: route.from.id,
+        message: `潮汐航线${status} · ${route.from.name} 至 ${route.to.name}`,
+      });
+    }
+  }
   return logs;
 }
 

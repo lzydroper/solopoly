@@ -1,3 +1,4 @@
+import { stampBit as islandToStampBit } from '../engine/voyage.ts';
 import {
   MAX_INVENTORY_SIZE,
   MAX_SHIELD_STACKS,
@@ -18,7 +19,7 @@ import {
   calculateUpgradeCost,
 } from '../engine/economy.ts';
 import type { GameConfig, GameState, PendingInteraction, PlayerState } from '../engine/state.ts';
-import type { IslandId, ItemId, NodeId, PlayerId } from '../types/ids.ts';
+import type { ItemId, NodeId, PlayerId } from '../types/ids.ts';
 import {
   type AiBoardContext,
   type AiPersonalityWeights,
@@ -166,6 +167,7 @@ export function evaluatePassThroughNode(
   let secretBit = 0;
   let clearedStamps = false;
   const baseStampCount = stampsCleared ? 0 : player.stamps.length;
+  const held = (stampsCleared ? 0 : ctx.heldStamps) | collectedStampsMask;
 
   // 岔路罗盘：度 >= 3 节点 +80 金币 +1 建材
   if (player.relics.includes('junction_compass') && (ctx.degreeByNode.get(toNodeId) ?? 0) >= 3) {
@@ -201,6 +203,9 @@ export function evaluatePassThroughNode(
     const curStamps = baseStampCount + countBits(collectedStampsMask);
     if (!alreadyHas && curStamps < MAX_STAMPS) {
       stampBit = bit;
+      if ((ctx.commissionMask & bit) !== 0 && (held & ~ctx.commissionMask) === 0 && player.commissionReward !== 'cash') {
+        score += 30 * weights.expeditionMobilityWeight;
+      }
       const before = previewHarborSettlement(
         state,
         player,
@@ -210,6 +215,7 @@ export function evaluatePassThroughNode(
         ctx.ownBaseYieldTimber,
         ctx.ownBaseYieldCrystal,
         config,
+        ctx.commissionMask !== 0 && held === ctx.commissionMask,
       ).totalEstimatedValue;
       const after = previewHarborSettlement(
         state,
@@ -220,6 +226,7 @@ export function evaluatePassThroughNode(
         ctx.ownBaseYieldTimber,
         ctx.ownBaseYieldCrystal,
         config,
+        ctx.commissionMask !== 0 && (held | bit) === ctx.commissionMask,
       ).totalEstimatedValue;
       const marginal = Math.max(220, (after - before) * 0.72 + 180);
       score += marginal * weights.expeditionMobilityWeight;
@@ -238,6 +245,7 @@ export function evaluatePassThroughNode(
       ctx.ownBaseYieldTimber,
       ctx.ownBaseYieldCrystal,
       config,
+      ctx.commissionMask !== 0 && held === ctx.commissionMask,
     );
     const urgency = curStamps >= 3 ? 1.25 : curStamps >= 2 ? 1.05 : 0.75;
     score += preview.totalEstimatedValue * urgency;
@@ -302,6 +310,8 @@ export function evaluateLandingNode(
   if (!meta || !rt) return 0;
 
   let score = 0;
+  if (ctx.contestNodeId === nodeId && rt.ownerId === null) score += 60 * weights.chokepointFortressWeight;
+  if (rt.ownerId && rt.ownerId !== player.id && ctx.huntedId === rt.ownerId) score += 20 * weights.disruptionWeight;
   const totalStamps = Math.min(
     MAX_STAMPS,
     (stampsCleared ? 0 : player.stamps.length) + countBits(collectedStampsMask),
@@ -318,6 +328,7 @@ export function evaluateLandingNode(
       ctx.ownBaseYieldTimber,
       ctx.ownBaseYieldCrystal,
       config,
+      ctx.commissionMask !== 0 && ((stampsCleared ? 0 : ctx.heldStamps) | collectedStampsMask) === ctx.commissionMask,
     );
     const urgency = totalStamps >= 3 ? 1.3 : totalStamps >= 2 ? 1.1 : 0.7;
     return preview.totalEstimatedValue * urgency + 55;
@@ -423,7 +434,7 @@ export function evaluateLandingNode(
   if (rt.ownerId === player.id) {
     // 己方领地：巡视补贴 + 免远征税 + 免费就地升级机会
     if (rt.mortgaged) return 40;
-    const subsidy = calculateInspectionSubsidy(state, nodeId, config);
+    const subsidy = calculateInspectionSubsidy(state, nodeId, config, ctx.adjacency.get(nodeId));
     score += subsidy + 55;
     if (rt.level < 4) {
       const upg = calculateUpgradeCost(terrainDef.basePrice, rt.level, player, config);
@@ -444,7 +455,7 @@ export function evaluateLandingNode(
     return 15;
   }
 
-  const tollBreakdown = calculateNodeToll(state, nodeId, player.id, config);
+  const tollBreakdown = calculateNodeToll(state, nodeId, player.id, config, ctx.adjacency.get(nodeId));
   const autoShield =
     player.shieldStacks > 0 && tollBreakdown.total >= config.balance.aiShieldAutoMinToll;
   const paidToll = autoShield ? tollBreakdown.shieldedTotal : tollBreakdown.total;
@@ -846,23 +857,6 @@ export function shouldUseDoubleDice(
   const score = expectedStepGold * mobilityFactor + stampNeedBonus + eval1d6.average * 0.25;
 
   return score >= 240;
-}
-
-function islandToStampBit(islandId: IslandId): number {
-  switch (islandId) {
-    case 'glacier':
-      return 1;
-    case 'peninsula':
-      return 2;
-    case 'lava':
-      return 4;
-    case 'reef':
-      return 8;
-    case 'peak':
-      return 16;
-    case 'harbor':
-      return 0;
-  }
 }
 
 function countBits(mask: number): number {

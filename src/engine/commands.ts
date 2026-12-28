@@ -1,3 +1,4 @@
+import type { CommissionChoice } from '../config/voyage.ts';
 import type {
   BridgeId,
   ItemId,
@@ -24,6 +25,7 @@ interface CommandBase {
 }
 
 export type GameCommand =
+  | (CommandBase & { readonly type: 'SET_COMMISSION_REWARD'; readonly reward: CommissionChoice })
   | (CommandBase & { readonly type: 'ROLL_DICE' })
   | (CommandBase & { readonly type: 'CHOOSE_JUNCTION'; readonly nextNodeId: NodeId })
   | (CommandBase & {

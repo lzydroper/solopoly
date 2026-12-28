@@ -76,6 +76,7 @@ export function projectPlaybackEventOntoVisualState(
         activePlayerId: event.playerId,
         activePlayerIndex: idx >= 0 ? idx : state.activePlayerIndex,
         weather: event.weather,
+        bridges: targetState.bridges,
         pendingInteraction: null,
       };
     }

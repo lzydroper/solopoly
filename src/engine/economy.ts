@@ -1,8 +1,12 @@
 import {
+  MAX_STAMPS,
   MAX_CRYSTAL_OUTPUT_BASE,
   MAX_GOLD_OUTPUT_MULTIPLIER,
   MAX_TIMBER_OUTPUT_BASE,
 } from '../config/constants.ts';
+import {
+  COMMISSION_COST, COMMISSION_CRYSTAL, COMMISSION_TIMBER, DEFAULT_COMMISSION, type CommissionChoice,
+} from '../config/voyage.ts';
 import { isBuyableTerrain, TERRAIN_DEFINITIONS } from '../config/entities.ts';
 import type {
   MarketResource,
@@ -74,12 +78,13 @@ export function countAdjacentSameOwner(
   state: GameState,
   nodeId: NodeId,
   config: GameConfig,
+  indexedNeighbors?: readonly NodeId[],
 ): number {
   const node = state.nodes[nodeId];
   if (!node || !node.ownerId || node.mortgaged) {
     return 0;
   }
-  const neighbors = getNeighbors(config.map, nodeId, state.bridges);
+  const neighbors = indexedNeighbors ?? getNeighbors(config.map, nodeId, state.bridges);
   let count = 0;
   for (const neighborId of neighbors) {
     const neighbor = state.nodes[neighborId];
@@ -118,6 +123,91 @@ export function getVaultSettlementBonusRatio(vaultLevel: number, config: GameCon
   return tier ? tier.settlementBonusRatio : 0;
 }
 
+export interface PlayerHarborSettlementPreview {
+  readonly stampCount: number;
+  readonly commission?: Exclude<CommissionChoice, 'cash'>;
+  readonly ownedUnmortgagedCount: number;
+  readonly baseGold: number;
+  readonly baseTimber: number;
+  readonly baseCrystal: number;
+  readonly goldEarned: number;
+  readonly timberEarned: number;
+  readonly crystalEarned: number;
+  readonly bonusItems: number;
+  readonly bonusRelics: number;
+  readonly stampMultiplier: number;
+  readonly settlementMultiplier: number;
+}
+
+/** 回港实付、界面预览和 AI 路线估值共用此公式。搜索时直接传入预先汇总的领地产出。 */
+export function calculateHarborSettlement(
+  player: PlayerState,
+  count: number,
+  ownedUnmortgagedCount: number,
+  totalBaseGold: number,
+  totalTimber: number,
+  totalBaseCrystal: number,
+  config: GameConfig,
+  matchesCommission: boolean,
+): PlayerHarborSettlementPreview {
+  const stampCount = Math.max(0, Math.min(count, MAX_STAMPS));
+  const tier = config.balance.stampSettlementTiers[stampCount];
+  if (!tier) {
+    return {
+      stampCount, ownedUnmortgagedCount: 0, baseGold: 0, baseTimber: 0, baseCrystal: 0,
+      goldEarned: 0, timberEarned: 0, crystalEarned: 0, bonusItems: 0, bonusRelics: 0,
+      stampMultiplier: 0, settlementMultiplier: 1,
+    };
+  }
+
+  const vaultBonusRatio = getVaultSettlementBonusRatio(player.vaultLevel, config);
+  const abacusBonus = player.relics.includes('golden_abacus') ? 0.25 : 0;
+  const endlessGranaryBonus = player.talents.includes('endless_granary')
+    ? config.balance.endlessGranarySettlementBonus
+    : 0;
+  const settlementMul = 1 + vaultBonusRatio + abacusBonus + endlessGranaryBonus;
+
+  const goldFromYield = Math.round(totalBaseGold * tier.multiplier * settlementMul);
+  const choice = player.commissionReward ?? DEFAULT_COMMISSION;
+  const contract = stampCount === 2 && matchesCommission && choice !== 'cash';
+  const goldEarned = goldFromYield + tier.bonusGold - (contract ? COMMISSION_COST : 0);
+  const timberEarned =
+    stampCount === 0
+      ? 0
+      : totalTimber + (player.relics.includes('emerald_seed') ? stampCount : 0) +
+        (contract && choice === 'timber' ? COMMISSION_TIMBER : 0);
+  const astralPrismCrystal =
+    stampCount > 0 && player.relics.includes('astral_prism')
+      ? Math.floor(ownedUnmortgagedCount / Math.max(1, config.balance.astralPrismLandsPerCrystal))
+      : 0;
+  const endlessGranaryCrystal =
+    stampCount > 0 && player.talents.includes('endless_granary')
+      ? config.balance.endlessGranaryBonusCrystal
+      : 0;
+  const crystalEarned =
+    (stampCount === 0 ? 0 : totalBaseCrystal) +
+    tier.bonusCrystal +
+    astralPrismCrystal +
+    endlessGranaryCrystal +
+    (contract && choice === 'crystal' ? COMMISSION_CRYSTAL : 0);
+
+  return {
+    stampCount,
+    ...(contract ? { commission: choice } : {}),
+    ownedUnmortgagedCount,
+    baseGold: totalBaseGold,
+    baseTimber: totalTimber,
+    baseCrystal: totalBaseCrystal,
+    goldEarned,
+    timberEarned,
+    crystalEarned,
+    bonusItems: tier.bonusItems,
+    bonusRelics: tier.bonusRelics,
+    stampMultiplier: tier.multiplier,
+    settlementMultiplier: settlementMul,
+  };
+}
+
 /**
  * 单格基准产出唯一事实源（SSOT）。
  * 上限顺序严格遵循 GDD：建材(3)/秘晶(2)上限在乘以天气倍率之前生效，金币倍率封顶 4.2x。
@@ -129,6 +219,7 @@ export function calculateNodeYield(
   state: GameState,
   nodeId: NodeId,
   config: GameConfig,
+  indexedNeighbors?: readonly NodeId[],
 ): NodeYieldBreakdown {
   const node = state.nodes[nodeId];
   if (!node || !node.ownerId || node.mortgaged || !isBuyableTerrain(node.terrain)) {
@@ -137,7 +228,7 @@ export function calculateNodeYield(
   const owner = state.players[node.ownerId];
   const terrainDef = TERRAIN_DEFINITIONS[node.terrain];
   const weather = getWeatherMultipliers(state.weather);
-  const synergyCount = countAdjacentSameOwner(state, nodeId, config);
+  const synergyCount = countAdjacentSameOwner(state, nodeId, config, indexedNeighbors);
 
   const level = Math.max(1, node.level);
   const levelMul = 1 + (level - 1) * 0.48;
@@ -180,8 +271,9 @@ export function calculateInspectionSubsidy(
   state: GameState,
   nodeId: NodeId,
   config: GameConfig,
+  indexedNeighbors?: readonly NodeId[],
 ): number {
-  const yieldBreakdown = calculateNodeYield(state, nodeId, config);
+  const yieldBreakdown = calculateNodeYield(state, nodeId, config, indexedNeighbors);
   return Math.round(yieldBreakdown.gold * config.balance.inspectionSubsidyRatio);
 }
 
@@ -273,6 +365,7 @@ export function calculateNodeToll(
   nodeId: NodeId,
   payerId: PlayerId | null,
   config: GameConfig,
+  indexedNeighbors?: readonly NodeId[],
 ): TollBreakdown {
   const node = state.nodes[nodeId];
   const mapNode = config.map.nodes.find((n) => n.id === nodeId);
@@ -293,9 +386,9 @@ export function calculateNodeToll(
   const levelIdx = Math.max(0, Math.min(3, Math.max(1, node.level) - 1));
   const levelMultiplier = config.balance.tollLevelMultipliers[levelIdx] ?? 1;
 
-  const synergyCount = countAdjacentSameOwner(state, nodeId, config);
+  const neighbors = indexedNeighbors ?? getNeighbors(config.map, nodeId, state.bridges);
+  const synergyCount = countAdjacentSameOwner(state, nodeId, config, neighbors);
   let adjacentFortresses = 0;
-  const neighbors = getNeighbors(config.map, nodeId, state.bridges);
   for (const neighborId of neighbors) {
     const nb = state.nodes[neighborId];
     if (nb && nb.ownerId === node.ownerId && !nb.mortgaged && nb.evolution === 'fortress') {

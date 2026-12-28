@@ -1,3 +1,5 @@
+import { validTide } from '../engine/voyage.ts';
+import { COMMISSION_CHOICES, VOYAGE_MODES } from '../config/voyage.ts';
 import { z } from '../utils/zod.ts';
 import { SAVE_SCHEMA_VERSION } from '../config/constants.ts';
 import { MAP_IDS, MAX_MAP_SEED_LENGTH, type MapId } from '../config/mapRegistry.ts';
@@ -260,6 +262,7 @@ const PlayerStateSchema = z.object({
   timber: z.number().finite().min(0),
   crystal: z.number().finite().min(0),
   stamps: z.array(IslandIdSchema),
+  commissionReward: z.enum(COMMISSION_CHOICES).optional(),
   items: z.array(ItemIdSchema),
   relics: z.array(RelicIdSchema),
   talents: z.array(TalentIdSchema),
@@ -301,6 +304,23 @@ export const GameStateSchema = z
     schemaVersion: z.number().int().min(1).max(SAVE_SCHEMA_VERSION),
     turn: z.number().int().min(1),
     phase: TurnPhaseSchema,
+    logbook: z.object({
+      rounds: z.array(z.object({ turn: z.number().int().positive(), cash: z.array(z.number().finite()).max(6) })).max(120),
+      records: z.record(z.string(), z.object({
+        best: z.number().nonnegative(), bestTurn: z.number().int().nonnegative(),
+        full: z.number().int().nonnegative(), lands: z.number().int().nonnegative(),
+        robots: z.number().int().nonnegative(), bridges: z.number().int().nonnegative(),
+        sales: z.number().nonnegative(), toll: z.number().nonnegative(), tollTurn: z.number().int().nonnegative(),
+        tollRecipient: z.string().optional(),
+        prize: z.number().nonnegative().optional(),
+        prizeTurn: z.number().int().positive().optional(),
+        firstFullTurn: z.number().int().positive().optional(),
+        commissions: z.number().int().nonnegative().optional(),
+        contests: z.number().int().nonnegative().optional(),
+        hunts: z.number().int().nonnegative().optional(),
+      })),
+    }).optional(),
+    huntClaimedTurn: z.number().int().positive().optional(),
     weather: WeatherIdSchema,
     rngState: z.number().finite(),
     options: z.object({
@@ -310,6 +330,7 @@ export const GameStateSchema = z
       cashGoal: CashGoalPresetSchema,
       endlessMode: z.boolean(),
       bountiesEnabled: z.boolean().optional(),
+      voyage: z.enum(VOYAGE_MODES).optional(),
       mapId: MapIdSchema.optional(),
       mapSeed: MapSeedSchema.optional(),
     }),
@@ -327,6 +348,9 @@ export const GameStateSchema = z
     lastSeqByPlayer: z.record(z.string(), z.number().int().min(0)),
   })
   .superRefine((state, ctx) => {
+    if (!validTide(state.bridges, state.turn, state.options.voyage)) {
+      ctx.addIssue({ code: 'custom', path: ['bridges'], message: 'Tide does not match turn and voyage mode' });
+    }
     if (!Object.hasOwn(state.players, state.activePlayerId)) {
       ctx.addIssue({
         code: 'custom',
@@ -348,6 +372,31 @@ export const GameStateSchema = z
       });
     }
 
+    if (state.huntClaimedTurn !== undefined && (
+      state.huntClaimedTurn > state.turn || !state.options.voyage || state.options.voyage === 'classic'
+    )) {
+      ctx.addIssue({ code: 'custom', path: ['huntClaimedTurn'], message: 'Invalid bounty round' });
+    }
+    if (state.logbook) {
+      for (const [id, record] of Object.entries(state.logbook.records)) {
+        const turns = [record.bestTurn, record.tollTurn, record.firstFullTurn, record.prizeTurn];
+        if (
+          !state.playerOrder.includes(id) ||
+          (record.tollRecipient !== undefined && !state.playerOrder.includes(record.tollRecipient)) ||
+          turns.some(turn => turn !== undefined && turn > state.turn)
+        ) {
+          ctx.addIssue({ code: 'custom', path: ['logbook', 'records', id], message: 'Invalid player record' });
+        }
+      }
+      let previousTurn = 0;
+      for (const row of state.logbook.rounds) {
+        if (row.turn <= previousTurn || row.turn >= state.turn || row.cash.length !== state.playerOrder.length) {
+          ctx.addIssue({ code: 'custom', path: ['logbook', 'rounds'], message: 'Invalid round snapshot' });
+          break;
+        }
+        previousTurn = row.turn;
+      }
+    }
     const seenOrder = new Set<string>();
     for (const pid of state.playerOrder) {
       if (seenOrder.has(pid)) {
@@ -513,6 +562,7 @@ export const ActiveRunSummarySchema = z.object({
   pressureMode: PressureModeSchema,
   endlessMode: z.boolean(),
   hasPendingInteraction: z.boolean(),
+  voyage: z.enum(VOYAGE_MODES).optional(),
   mapId: MapIdSchema.optional(),
   mapSeed: MapSeedSchema.optional(),
 });
@@ -624,6 +674,7 @@ export function extractActiveRunSummary(state: GameState): ActiveRunSummary {
     pressureMode: state.options.pressureMode,
     endlessMode: state.options.endlessMode,
     hasPendingInteraction: state.pendingInteraction !== null,
+    ...(state.options.voyage ? { voyage: state.options.voyage } : {}),
     ...(state.options.mapId ? { mapId: state.options.mapId } : {}),
     ...(state.options.mapSeed ? { mapSeed: state.options.mapSeed } : {}),
   };

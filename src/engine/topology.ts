@@ -1,3 +1,4 @@
+import { activeTide } from './voyage.ts';
 import type { BridgeDefinition, MapDefinition, MapNode } from '../config/mapArchipelagoV2.ts';
 import {
   createInitialBridgeStateMap,
@@ -42,27 +43,20 @@ function readBridgeOpenState(
   return bridge.defaultOpen;
 }
 
-function buildAdjacencyMap(
+export function buildAdjacencyMap(
   map: MapDefinition,
   bridgeStates: BridgeStateMap,
   includeClosedBridges = false,
 ): ReadonlyMap<NodeId, readonly NodeId[]> {
-  const validNodeIds = new Set<NodeId>();
-  for (const node of map.nodes) {
-    validNodeIds.add(node.id);
-  }
-
-  const adjSets = new Map<NodeId, Set<NodeId>>();
-  for (const node of map.nodes) {
-    adjSets.set(node.id, new Set<NodeId>());
-  }
-
+  // 每格通常只有 2–4 个出口。短数组保序去重，同时避免为每个节点各分配 Set 和结果数组。
+  const adjacency = new Map<NodeId, NodeId[]>();
+  for (const node of map.nodes) adjacency.set(node.id, []);
   const connect = (a: NodeId, b: NodeId): void => {
-    if (a === b || !validNodeIds.has(a) || !validNodeIds.has(b)) {
-      return;
-    }
-    adjSets.get(a)?.add(b);
-    adjSets.get(b)?.add(a);
+    const left = adjacency.get(a);
+    const right = adjacency.get(b);
+    if (a === b || !left || !right || left.includes(b)) return;
+    left.push(b);
+    right.push(a);
   };
 
   for (const edge of map.edges) {
@@ -76,11 +70,9 @@ function buildAdjacencyMap(
     connect(bridge.from, bridge.to);
   }
 
-  const result = new Map<NodeId, readonly NodeId[]>();
-  for (const [nodeId, neighbors] of adjSets) {
-    result.set(nodeId, [...neighbors]);
-  }
-  return result;
+  const tide = activeTide(map, bridgeStates);
+  if (tide) connect(tide.from.id, tide.to.id);
+  return adjacency;
 }
 
 export function getNodeById(map: MapDefinition, nodeId: NodeId): MapNode | undefined {
@@ -122,16 +114,9 @@ export function getNeighbors(
   if (!getNodeById(map, nodeId)) {
     return [];
   }
-  const validNodeIds = new Set<NodeId>(map.nodes.map((node) => node.id));
   const result: NodeId[] = [];
-  const seen = new Set<NodeId>();
-
   const pushUnique = (target: NodeId): void => {
-    if (target === nodeId || seen.has(target) || !validNodeIds.has(target)) {
-      return;
-    }
-    seen.add(target);
-    result.push(target);
+    if (target !== nodeId && !result.includes(target) && getNodeById(map, target)) result.push(target);
   };
 
   for (const edge of map.edges) {
@@ -153,7 +138,15 @@ export function getNeighbors(
     }
   }
 
+  const tide = activeTide(map, bridgeStates);
+  if (tide?.from.id === nodeId) pushUnique(tide.to.id);
+  if (tide?.to.id === nodeId) pushUnique(tide.from.id);
   return result;
+}
+
+export function forwardOptions(all: readonly NodeId[], prevNodeId: NodeId | null): readonly NodeId[] {
+  if (!prevNodeId || all.length <= 1) return all;
+  return all.filter(id => id !== prevNodeId);
 }
 
 /**
@@ -165,12 +158,7 @@ export function getForwardNeighbors(
   prevNodeId: NodeId | null,
   bridgeStates: BridgeStateMap,
 ): readonly NodeId[] {
-  const all = getNeighbors(map, nodeId, bridgeStates);
-  if (!prevNodeId || all.length <= 1) {
-    return all;
-  }
-  const filtered = all.filter((neighbor) => neighbor !== prevNodeId);
-  return filtered.length > 0 ? filtered : all;
+  return forwardOptions(getNeighbors(map, nodeId, bridgeStates), prevNodeId);
 }
 
 /**
@@ -303,6 +291,33 @@ export function getBranchLookahead(
   bridgeStates: BridgeStateMap,
   maxDepth = 6,
 ): BranchLookaheadSummary {
+  return summarizeBranch(
+    buildAdjacencyMap(map, bridgeStates), new Map(map.nodes.map(n => [n.id, n])),
+    startNodeId, firstStepNodeId, maxDepth,
+  );
+}
+
+/** 一次岔路只构建一张图，所有方向共用节点索引。 */
+export function getBranchLookaheads(
+  map: MapDefinition,
+  startNodeId: NodeId,
+  options: readonly NodeId[],
+  bridges: BridgeStateMap,
+): Record<NodeId, BranchLookaheadSummary> {
+  const adj = buildAdjacencyMap(map, bridges);
+  const nodeMap = new Map(map.nodes.map(n => [n.id, n]));
+  const summaries: Record<NodeId, BranchLookaheadSummary> = {};
+  for (const id of options) summaries[id] = summarizeBranch(adj, nodeMap, startNodeId, id, 6);
+  return summaries;
+}
+
+function summarizeBranch(
+  adj: ReadonlyMap<NodeId, readonly NodeId[]>,
+  nodeMap: ReadonlyMap<NodeId, MapNode>,
+  startNodeId: NodeId,
+  firstStepNodeId: NodeId,
+  maxDepth: number,
+): BranchLookaheadSummary {
   const safeDepth = Number.isFinite(maxDepth) ? Math.trunc(maxDepth) : 6;
   const depthLimit = Math.max(1, Math.min(safeDepth, 6));
 
@@ -332,15 +347,9 @@ export function getBranchLookahead(
     return emptySummary;
   }
 
-  const adj = buildAdjacencyMap(map, bridgeStates);
   const startNeighbors = adj.get(startNodeId);
   if (!startNeighbors || !startNeighbors.includes(firstStepNodeId)) {
     return emptySummary;
-  }
-
-  const nodeMap = new Map<NodeId, MapNode>();
-  for (const node of map.nodes) {
-    nodeMap.set(node.id, node);
   }
 
   const visited = new Set<NodeId>([startNodeId, firstStepNodeId]);

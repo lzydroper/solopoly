@@ -1,4 +1,5 @@
-import { MAX_STAMPS } from '../config/constants.ts';
+import { commissionMask, contest, hasVoyageRules, huntedLeader, stampMask } from '../engine/voyage.ts';
+import { buildAdjacencyMap, forwardOptions } from '../engine/topology.ts';
 import { isBuyableTerrain, TERRAIN_DEFINITIONS } from '../config/entities.ts';
 import type { MapNode } from '../config/mapArchipelagoV2.ts';
 import {
@@ -6,7 +7,7 @@ import {
   calculateNodeToll,
   calculateNodeYield,
   calculatePropertySellValue,
-  getVaultSettlementBonusRatio,
+  calculateHarborSettlement,
 } from '../engine/economy.ts';
 import type { GameConfig, GameState, PlayerState } from '../engine/state.ts';
 import type { IslandId, NodeId, PlayerId } from '../types/ids.ts';
@@ -31,6 +32,10 @@ export interface HarborSettlementPreview {
  */
 export interface AiBoardContext {
   readonly aiId: PlayerId;
+  readonly heldStamps: number;
+  readonly commissionMask: number;
+  readonly contestNodeId: NodeId | null;
+  readonly huntedId: PlayerId | null;
   readonly startNodeId: NodeId;
   readonly nodeMetaById: ReadonlyMap<NodeId, MapNode>;
   readonly adjacency: ReadonlyMap<NodeId, readonly NodeId[]>;
@@ -92,52 +97,19 @@ export function previewHarborSettlement(
   totalTimber: number,
   totalBaseCrystal: number,
   config: GameConfig,
+  matchesCommission?: boolean,
 ): HarborSettlementPreview {
-  const clamped = Math.max(0, Math.min(stampCount, MAX_STAMPS));
-  const tier = config.balance.stampSettlementTiers[clamped];
-  if (!tier) {
-    return { gold: 0, timber: 0, crystal: 0, bonusItems: 0, bonusRelics: 0, totalEstimatedValue: 0 };
-  }
-
-  const vaultBonusRatio = getVaultSettlementBonusRatio(player.vaultLevel, config);
-  const abacusBonus = player.relics.includes('golden_abacus') ? 0.25 : 0;
-  const endlessGranaryBonus = player.talents.includes('endless_granary')
-    ? config.balance.endlessGranarySettlementBonus
-    : 0;
-  const settlementMul = 1 + vaultBonusRatio + abacusBonus + endlessGranaryBonus;
-
-  const gold = Math.round(totalBaseGold * tier.multiplier * settlementMul) + tier.bonusGold;
-  const timber =
-    clamped === 0 ? 0 : totalTimber + (player.relics.includes('emerald_seed') ? clamped : 0);
-  const astralPrismCrystal =
-    clamped > 0 && player.relics.includes('astral_prism')
-      ? Math.floor(ownUnmortgagedCount / Math.max(1, config.balance.astralPrismLandsPerCrystal))
-      : 0;
-  const endlessGranaryCrystal =
-    clamped > 0 && player.talents.includes('endless_granary')
-      ? config.balance.endlessGranaryBonusCrystal
-      : 0;
-  const crystal =
-    (clamped === 0 ? 0 : totalBaseCrystal) +
-    tier.bonusCrystal +
-    astralPrismCrystal +
-    endlessGranaryCrystal;
-
+  const required = matchesCommission === undefined ? commissionMask(state) : 0;
+  const {
+    goldEarned: gold, timberEarned: timber, crystalEarned: crystal, bonusItems, bonusRelics,
+  } = calculateHarborSettlement(
+    player, stampCount, ownUnmortgagedCount, totalBaseGold, totalTimber, totalBaseCrystal, config,
+    matchesCommission ?? (required !== 0 && stampMask(player.stamps) === required),
+  );
   const totalEstimatedValue =
-    gold +
-    timber * state.marketPrices.timber +
-    crystal * state.marketPrices.crystal +
-    tier.bonusItems * 240 +
-    tier.bonusRelics * 520;
-
-  return {
-    gold,
-    timber,
-    crystal,
-    bonusItems: tier.bonusItems,
-    bonusRelics: tier.bonusRelics,
-    totalEstimatedValue,
-  };
+    gold + timber * state.marketPrices.timber + crystal * state.marketPrices.crystal +
+    bonusItems * 240 + bonusRelics * 520;
+  return { gold, timber, crystal, bonusItems, bonusRelics, totalEstimatedValue };
 }
 
 /**
@@ -149,7 +121,6 @@ export function createAiBoardContext(
   config: GameConfig,
 ): AiBoardContext {
   const nodeMetaById = new Map<NodeId, MapNode>();
-  const adjSets = new Map<NodeId, Set<NodeId>>();
   const checkpointByIsland = new Map<IslandId, NodeId>();
   const portalFirstByPair = new Map<string, NodeId>();
   const portalPairByNode = new Map<NodeId, NodeId>();
@@ -161,7 +132,6 @@ export function createAiBoardContext(
     const node = config.map.nodes[i];
     if (!node) continue;
     nodeMetaById.set(node.id, node);
-    adjSets.set(node.id, new Set<NodeId>());
     if (node.isSecret && secretBitIndex < 30) {
       secretBitByNode.set(node.id, 1 << secretBitIndex);
       secretBitIndex += 1;
@@ -181,38 +151,9 @@ export function createAiBoardContext(
     }
   }
 
-  const connect = (a: NodeId, b: NodeId): void => {
-    if (a === b) return;
-    const setA = adjSets.get(a);
-    const setB = adjSets.get(b);
-    if (setA && setB) {
-      setA.add(b);
-      setB.add(a);
-    }
-  };
-
-  for (let i = 0; i < config.map.edges.length; i += 1) {
-    const edge = config.map.edges[i];
-    if (edge) connect(edge.from, edge.to);
-  }
-
-  for (let i = 0; i < config.map.bridges.length; i += 1) {
-    const bridge = config.map.bridges[i];
-    if (!bridge) continue;
-    const override = state.bridges[bridge.id];
-    const isOpen = override !== undefined ? override : bridge.defaultOpen;
-    if (isOpen) {
-      connect(bridge.from, bridge.to);
-    }
-  }
-
-  const adjacency = new Map<NodeId, readonly NodeId[]>();
+  const adjacency = buildAdjacencyMap(config.map, state.bridges);
   const degreeByNode = new Map<NodeId, number>();
-  for (const [id, set] of adjSets) {
-    const arr = [...set];
-    adjacency.set(id, arr);
-    degreeByNode.set(id, arr.length);
-  }
+  for (const [id, exits] of adjacency) degreeByNode.set(id, exits.length);
 
   const player = state.players[aiId];
   const distToHarbor = runBfsDistance(startNodeId, adjacency);
@@ -243,13 +184,13 @@ export function createAiBoardContext(
       maxLiquidCash += Math.max(mortVal, sellVal);
       if (!rt.mortgaged) {
         ownUnmortgagedCount += 1;
-        const y = calculateNodeYield(state, meta.id, config);
+        const y = calculateNodeYield(state, meta.id, config, adjacency.get(meta.id));
         ownBaseYieldGold += y.gold;
         ownBaseYieldTimber += y.timber;
         ownBaseYieldCrystal += y.crystal;
       }
     } else if (rt.ownerId !== null && rt.ownerId !== aiId && !rt.mortgaged && isBuyableTerrain(rt.terrain)) {
-      const toll = calculateNodeToll(state, meta.id, aiId, config).total;
+      const toll = calculateNodeToll(state, meta.id, aiId, config, adjacency.get(meta.id)).total;
       if (toll > 0) {
         enemyTollByNode.set(meta.id, toll);
       }
@@ -286,6 +227,10 @@ export function createAiBoardContext(
 
   return {
     aiId,
+    heldStamps: player ? stampMask(player.stamps) : 0,
+    commissionMask: commissionMask(state),
+    contestNodeId: hasVoyageRules(state) ? contest(config.map, state.turn)?.id ?? null : null,
+    huntedId: huntedLeader(state)?.id ?? null,
     startNodeId,
     nodeMetaById,
     adjacency,
@@ -340,16 +285,5 @@ export function getFastForwardNeighbors(
   nodeId: NodeId,
   prevNodeId: NodeId | null,
 ): readonly NodeId[] {
-  const all = ctx.adjacency.get(nodeId);
-  if (!all || all.length <= 1 || prevNodeId === null) {
-    return all ?? [];
-  }
-  const filtered: NodeId[] = [];
-  for (let i = 0; i < all.length; i += 1) {
-    const nb = all[i];
-    if (nb !== undefined && nb !== prevNodeId) {
-      filtered.push(nb);
-    }
-  }
-  return filtered.length > 0 ? filtered : all;
+  return forwardOptions(ctx.adjacency.get(nodeId) ?? [], prevNodeId);
 }

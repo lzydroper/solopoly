@@ -1,3 +1,6 @@
+import { closeRound, recordMoments } from './logbook.ts';
+import { COMMISSION_CHOICES } from '../config/voyage.ts';
+import { advanceVoyage, huntedLeader, awardVoyage, hasVoyageRules } from './voyage.ts';
 import { MAX_INVENTORY_SIZE } from '../config/constants.ts';
 import {
   ITEM_DEFINITIONS,
@@ -78,7 +81,8 @@ function advanceGlobalRound(
   events: DomainEvent[],
 ): GameState {
   let next = tickFacilityCooldowns(state);
-  const nextWeather = resolveWeatherForTurn(nextTurn, config);
+  next = advanceVoyage(next, config.map, nextTurn, events);
+  const nextWeather = resolveWeatherForTurn(state.options.voyage === 'storm' ? 2 * nextTurn - 1 : nextTurn, config);
   if (nextWeather !== next.weather) {
     events.push({
       type: 'weather:changed',
@@ -93,7 +97,7 @@ function advanceGlobalRound(
   for (const playerId of next.playerOrder) {
     resetSold[playerId] = { timber: 0, crystal: 0 };
   }
-  return { ...next, marketSoldThisRoundByPlayer: resetSold };
+  return { ...next, logbook: closeRound(state), marketSoldThisRoundByPlayer: resetSold };
 }
 
 function findNextAlivePlayer(
@@ -187,6 +191,12 @@ function finalizeActivePlayerBankruptcy(
   return state;
 }
 
+function withLogbook(turn: number, outcome: CommandOutcome): CommandOutcome {
+  const { nextState, events } = outcome;
+  const recorded = recordMoments(nextState, turn, events);
+  return recorded === nextState ? outcome : { nextState: recorded, events };
+}
+
 /**
  * 权威主动认输/退房清算：将指定存活玩家置为破产并安全推进回合或保留他人挂起交互。
  */
@@ -195,6 +205,11 @@ export function forfeitPlayerInState(
   playerId: PlayerId,
   config: GameConfig,
 ): CommandOutcome | null {
+  const outcome = resolveForfeit(state, playerId, config);
+  return outcome && withLogbook(state.turn, outcome);
+}
+
+function resolveForfeit(state: GameState, playerId: PlayerId, config: GameConfig): CommandOutcome | null {
   if (state.phase === 'GAME_OVER') {
     return null;
   }
@@ -296,7 +311,14 @@ function computeMaxLiquidCash(
   return total;
 }
 
-export function executeCommand(
+export function executeCommand(state: GameState, command: GameCommand, config: GameConfig): Result<CommandOutcome, GameError> {
+  const result = resolveCommand(state, command, config);
+  if (!result.ok) return result;
+  const recorded = withLogbook(state.turn, result.value);
+  return recorded === result.value ? result : ok(recorded);
+}
+
+function resolveCommand(
   state: GameState,
   command: GameCommand,
   config: GameConfig,
@@ -344,6 +366,17 @@ export function executeCommand(
   };
 
   switch (command.type) {
+    case 'SET_COMMISSION_REWARD': {
+      if (state.pendingInteraction !== null || !canPerformSideAction(state, command.actorId)) {
+        return fail('INVALID_PHASE');
+      }
+      if (!hasVoyageRules(state) || !COMMISSION_CHOICES.includes(command.reward)) {
+        return fail('INVALID_COMMAND');
+      }
+      nextState = withPlayer(nextState, command.actorId, p => ({ ...p, commissionReward: command.reward }));
+      return ok({ nextState, events });
+    }
+
     case 'ROLL_DICE': {
       if (state.phase !== 'PRE_ROLL_ACTION' || state.pendingInteraction !== null) {
         return fail('INVALID_PHASE');
@@ -1124,6 +1157,10 @@ export function executeCommand(
         usedCoupon: cost.usesCoupon,
       });
       nextState = { ...nextState, phase: 'POST_ROLL_ACTION', pendingInteraction: null };
+      if (huntedLeader(state)?.id === previousOwnerId) {
+        nextState = awardVoyage(nextState, nextState.players[command.actorId]!, events, 'hunt');
+        nextState = { ...nextState, huntClaimedTurn: state.turn };
+      }
       nextState = checkAndAdvanceBounties(nextState, command.actorId, 'HOSTILE_BUYOUT', config, events);
       return ok({ nextState, events });
     }
