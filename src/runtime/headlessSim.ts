@@ -5,6 +5,8 @@ import {
   type BalanceConfigOverride,
 } from '../config/balance.ts';
 import { ISLAND_DEFINITIONS } from '../config/entities.ts';
+import type { VoyageMode } from '../config/voyage.ts';
+import { activeTide } from '../engine/voyage.ts';
 import type { MapDefinition } from '../config/mapArchipelagoV2.ts';
 import {
   DEFAULT_MAP_ID,
@@ -40,6 +42,7 @@ const ALL_ISLAND_IDS: readonly IslandId[] = [
 ];
 
 export interface HeadlessSimOptions {
+  readonly voyage?: VoyageMode;
   readonly games: number;
   readonly aiCount: number;
   readonly seedPrefix?: string;
@@ -99,6 +102,7 @@ export interface GddTargetCheck {
 
 export interface HeadlessSimReport {
   readonly options: {
+    readonly voyage: VoyageMode;
     readonly games: number;
     readonly aiCount: number;
     readonly seedPrefix: string;
@@ -110,6 +114,12 @@ export interface HeadlessSimReport {
     readonly mapId: string;
     readonly mapName: string;
     readonly mapSeed?: string;
+  };
+  readonly voyage: {
+    readonly commissions: number;
+    readonly contests: number;
+    readonly hunts: number;
+    readonly crossings: number;
   };
   readonly stability: {
     readonly totalGames: number;
@@ -281,6 +291,7 @@ export function runHeadlessSimulation(rawOptions: HeadlessSimOptions): HeadlessS
   const vaultMaxTierCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const vaultReachedTierCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
 
+  const voyage = { commissions: 0, contests: 0, hunts: 0, crossings: 0 };
   let rpsDeployed = 0;
   let rpsDuels = 0;
   let rpsChallengerWins = 0;
@@ -333,6 +344,7 @@ export function runHeadlessSimulation(rawOptions: HeadlessSimOptions): HeadlessS
           pressureMode,
           victoryMode,
           cashGoal,
+          voyage: rawOptions.voyage,
         },
         config,
       );
@@ -350,7 +362,12 @@ export function runHeadlessSimulation(rawOptions: HeadlessSimOptions): HeadlessS
           const ev = events[i];
           if (!ev) continue;
           switch (ev.type) {
+            case 'reward:granted':
+              if (ev.reason === 'hunt') voyage.hunts++;
+              if (ev.reason === 'contest') voyage.contests++;
+              break;
             case 'harbor:settled': {
+              if (ev.commission) voyage.commissions++;
               const clampedTier = Math.max(0, Math.min(5, ev.stamps));
               stampTierCounts[clampedTier] = (stampTierCounts[clampedTier] ?? 0) + 1;
               if (ev.stamps >= 1) {
@@ -364,6 +381,13 @@ export function runHeadlessSimulation(rawOptions: HeadlessSimOptions): HeadlessS
             case 'token:stepped':
             case 'teleport:warped':
             case 'portal:warped': {
+              if (ev.type === 'token:stepped') {
+                const tide = activeTide(resolvedMap, state.bridges);
+                if (tide && ((ev.fromNodeId === tide.from.id && ev.toNodeId === tide.to.id) ||
+                    (ev.fromNodeId === tide.to.id && ev.toNodeId === tide.from.id))) {
+                  voyage.crossings++;
+                }
+              }
               const island = nodeToIsland.get(ev.toNodeId);
               if (island) {
                 islandVisits[island] += 1;
@@ -651,7 +675,9 @@ export function runHeadlessSimulation(rawOptions: HeadlessSimOptions): HeadlessS
   ];
 
   return {
+    voyage,
     options: {
+      voyage: rawOptions.voyage ?? 'classic',
       games,
       aiCount,
       seedPrefix,

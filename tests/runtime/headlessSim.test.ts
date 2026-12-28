@@ -103,6 +103,19 @@ it('finishes a victory reached exactly at the decision limit', () => {
   expect(report.players.byPlayer.reduce((sum, p) => sum + p.wins, 0)).toBe(1);
 });
 
+it('CLI passes the storm rules through to the simulator and reports reproducible voyage counters', () => {
+  const expected = runHeadlessSimulation({ games: 1, aiCount: 2, voyage: 'storm', seedPrefix: 'unit-storm' });
+  const raw = execFileSync(process.execPath, [
+    '--experimental-strip-types', 'scripts/simulate.ts', '--games', '1',
+    '--ai', '2', '--voyage', 'storm', '--seed', 'unit-storm', '--json',
+  ], { encoding: 'utf8' });
+  const report = JSON.parse(raw);
+  expect(report.options.voyage).toBe('storm');
+  expect(report.voyage).toEqual(expected.voyage);
+  expect(report.voyage.crossings).toBeGreaterThan(0);
+  expect(report.stability.completedGames).toBe(1);
+});
+
 it('CLI accepts the same balance overrides from JSON or file as the typed simulator', () => {
   const balanceOverride = { humanStartingResources: { cash: 99999 } };
   const expected = runHeadlessSimulation({ games: 1, aiCount: 4, balanceOverride });

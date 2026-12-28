@@ -1,3 +1,4 @@
+import { VOYAGE_MODES, VOYAGE_NAMES, type VoyageMode } from '../src/config/voyage.ts';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DEFAULT_BALANCE_CONFIG, type BalanceConfigOverride } from '../src/config/balance.ts';
@@ -14,6 +15,7 @@ import {
 import type { CashGoalPreset, PressureMode, RuleProfile, VictoryMode } from '../src/types/ids.ts';
 
 interface CliArgs {
+  voyage: VoyageMode;
   games: number;
   aiCount: number;
   seedPrefix: string;
@@ -34,6 +36,7 @@ const USAGE = [
   '  --ai <1..5>               AI 对手数量（默认 4）',
   '  --seed <string>           随机种子前缀（默认 sim-v1）',
   '  --pressure <standard|relaxed>  压力档位（默认 standard）',
+  `  --voyage <${VOYAGE_MODES.join('|')}>  航海规则（默认 classic）`,
   '  --victory <dual|elimination|sandbox>  胜利模式（默认 dual）',
   '  --cash-goal <10000|15000|25000>       现金目标（默认 15000）',
   '  --rule-profile <solo|multiplayer-symmetric>  规则档（默认 solo）',
@@ -107,6 +110,7 @@ function validateOverrideKeys(value: unknown, defaults: unknown, path: string): 
 
 function parseArgs(argv: readonly string[]): CliArgs | { readonly help: true } {
   const args: CliArgs = {
+    voyage: 'classic',
     games: 100,
     aiCount: 4,
     seedPrefix: 'sim-v1',
@@ -144,6 +148,14 @@ function parseArgs(argv: readonly string[]): CliArgs | { readonly help: true } {
           throw new Error(`参数 --pressure 仅支持 standard | relaxed，收到 "${val}"`);
         }
         args.pressureMode = val;
+        i += 1;
+        break;
+      }
+      case '--voyage': {
+        const val = requireArgValue(token, next);
+        const mode = VOYAGE_MODES.find(m => m === val);
+        if (!mode) throw new Error(`参数 --voyage 仅支持 ${VOYAGE_MODES.join(' | ')}`);
+        args.voyage = mode;
         i += 1;
         break;
       }
@@ -222,6 +234,8 @@ function formatReport(report: HeadlessSimReport): string {
   lines.push(
     `[回合节奏] 均 ${report.pacing.avgTurns} | 中位 ${report.pacing.medianTurns} | P10 ${report.pacing.p10Turns} | P90 ${report.pacing.p90Turns} | 25-45回合占比 ${report.pacing.sweetSpot25To45Rate}% | 胜因 现金:${report.pacing.victoryReasons.CASH_GOAL} 清场:${report.pacing.victoryReasons.ELIMINATION} 超时:${report.pacing.victoryReasons.TIMEOUT}`,
   );
+  const { commissions, contests, hunts, crossings } = report.voyage;
+  lines.push(`[${VOYAGE_NAMES[report.options.voyage]}] 委托兑换 ${commissions} | 争夺奖励 ${contests} | 悬赏 ${hunts} | 潮汐通行 ${crossings}`);
   lines.push(
     `[回港清算] 有效清算(>=1章) 均 ${report.settlements.avgEffectiveSettlementsPerGame} 次/局 | 3+章清算局占比 ${report.settlements.gamesWithThreePlusStampsRate}% | 各章数分布 0:${report.settlements.stampTierCounts[0]} 1:${report.settlements.stampTierCounts[1]} 2:${report.settlements.stampTierCounts[2]} 3:${report.settlements.stampTierCounts[3]} 4:${report.settlements.stampTierCounts[4]} 5:${report.settlements.stampTierCounts[5]}`,
   );
