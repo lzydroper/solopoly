@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { getWeatherIconId } from '../../assets/svg/index.ts';
 import { APP_COPY, WEATHER_NAMES } from '../../config/copyTemplates.ts';
 import type { GameState, PlayerState } from '../../engine/state.ts';
+import { hasVoyageRules, matchesCommission, tideSchedule } from '../../engine/voyage.ts';
 import type { PopoverId } from '../../state/uiStore.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 import { PlayerCrestIcon } from './PlayerCrestIcon.tsx';
@@ -56,6 +57,11 @@ export function BoardTopBar({
   onToggleTicker,
   onToggleSettings,
 }: BoardTopBarProps) {
+  const tide = tideSchedule(gameState.turn, gameState.options.voyage);
+  const ready = human && matchesCommission(gameState, human) && human.commissionReward !== 'cash';
+  const voyageLabel = ready ? '可交付' : tide?.warning ? '潮汐预告' : tide ? '潮汐' : hasVoyageRules(gameState) ? '委托' : '';
+  const detail = voyageLabel && (ready ? '回港交付委托'
+    : tide?.warning ? '下轮开启潮汐航线' : tide ? '潮汐航线剩余 ' + tide.remaining + ' 轮' : '查看港口委托');
   return (
     <header className="board-top-bar hud-top-landscape-compact max-sm:atlas-glass-surface pointer-events-auto flex h-9 w-full max-w-[1440px] flex-nowrap items-center justify-between gap-1 rounded-2xl border px-1.5 sm:pointer-events-none sm:h-auto sm:gap-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
       {/* 左区/左浮岛：金币目标 + 建材/秘晶 + 可点击区域印章胶囊（图标 x/5） */}
@@ -110,7 +116,8 @@ export function BoardTopBar({
           type="button"
           data-popover-root="true"
           aria-expanded={activePopover === 'stamps'}
-          aria-label={`查看区域印章进度 ${human?.stamps.length ?? 0}/5`}
+          aria-label={`查看区域印章进度 ${human?.stamps.length ?? 0}/5${detail ? '，' + detail : ''}`}
+          title={detail || '区域印章与回港收益'}
           onClick={onToggleStamps}
           className={`atlas-focus-ring font-numeric-badge inline-flex h-8 shrink-0 cursor-pointer items-center gap-0.5 rounded-xl px-1 text-[11px] transition-colors sm:gap-1 sm:px-2 sm:text-[12px] md:h-9 md:px-2.5 ${
             activePopover === 'stamps'
@@ -123,7 +130,10 @@ export function BoardTopBar({
           }`}
         >
           <AtlasIcon id="tile_checkpoint" size={13} className="shrink-0 sm:h-3.5 sm:w-3.5" />
-          <span>{human?.stamps.length ?? 0}/5</span>
+          <span className="flex flex-col items-center leading-tight xl:flex-row xl:gap-1.5">
+            <span>{human?.stamps.length ?? 0}/5</span>
+            {voyageLabel && <span className={ready ? 'text-success' : 'text-primary-deep'}>{voyageLabel}</span>}
+          </span>
         </button>
       </div>
 

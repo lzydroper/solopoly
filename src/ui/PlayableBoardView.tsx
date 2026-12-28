@@ -24,6 +24,8 @@ import { ItemsDrawer } from './drawers/ItemsDrawer.tsx';
 import { MarketDrawer } from './drawers/MarketDrawer.tsx';
 import { TalentsDrawer } from './drawers/TalentsDrawer.tsx';
 import { BattleLogPopover } from './hud/BattleTickerBar.tsx';
+import { VoyageCues } from './hud/VoyageCues.tsx';
+import { RoutePlanner } from './hud/RoutePlanner.tsx';
 import { BoardBottomDock } from './hud/BoardBottomDock.tsx';
 import { BoardNotificationStack } from './hud/BoardNotificationStack.tsx';
 import { BoardTopBar, type LeaderSummary } from './hud/BoardTopBar.tsx';
@@ -125,6 +127,7 @@ export function PlayableBoardView() {
   const human = gameState.players[localPlayerId];
   const pending = gameState.pendingInteraction;
   const isHumanTurn = activePlayer?.id === localPlayerId;
+  const planning = !isHumanTurn && !!human && !human.bankrupt && !runEndSummary && gameState.phase !== 'GAME_OVER' && pending?.kind !== 'VICTORY_PROMPT';
   const humanCanUseMarket =
     isHumanTurn && !isPlaybackBusy && canPerformSideAction(gameState, localPlayerId);
   const latestMajorTickerId = tickerEntries[0]?.id ?? null;
@@ -326,13 +329,29 @@ export function PlayableBoardView() {
         ev.target instanceof HTMLTextAreaElement ||
         ev.target instanceof HTMLSelectElement ||
         (ev.target instanceof HTMLElement && ev.target.isContentEditable);
-      if (ev.repeat || isTextInput || isRunEndedModalOpen) {
+      if (ev.repeat || ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || isTextInput || isRunEndedModalOpen) {
         return;
       }
       const isButtonLikeFocus =
         ev.target instanceof HTMLButtonElement ||
         (ev.target instanceof HTMLElement &&
           ev.target.closest('button, a, [role="button"]') !== null);
+      // 预览按钮有焦点时仍可用数字键选路。浮层里的按键不能穿透到棋盘。
+      if (showHumanPending && pending?.kind === 'JUNCTION_CHOICE' && /^[1-9]$/.test(ev.key)) {
+        const ui = useUiStore.getState();
+        if (
+          settingsOpen || compendiumOpen || estateMapMode || debtMapMode || weatherInfoOpen ||
+          ui.activePopover || ui.activeDrawer || ui.targetingState || ui.bridgePreview ||
+          (isButtonLikeFocus && !(ev.target instanceof HTMLElement && ev.target.closest('[data-route-planner]')))
+        ) return;
+        const nextNodeId = pending.options[Number(ev.key) - 1];
+        if (nextNodeId && pending === useGameStore.getState().gameState.pendingInteraction) {
+          ev.preventDefault();
+          ui.setHoveredJunctionOptionIndex(null);
+          dispatch({ type: 'CHOOSE_JUNCTION', actorId: pending.playerId, nextNodeId });
+        }
+        return;
+      }
       if (ev.key !== 'Escape' && isButtonLikeFocus) {
         return;
       }
@@ -350,20 +369,6 @@ export function PlayableBoardView() {
         rendererRef.current?.zoomBy(0.86);
       } else if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4') {
         if (settingsOpen || compendiumOpen || estateMapMode || debtMapMode) return;
-        if (showHumanPending && pending?.kind === 'JUNCTION_CHOICE') {
-          const idx = Number(ev.key) - 1;
-          const targetNext = pending.options[idx];
-          if (targetNext) {
-            ev.preventDefault();
-            useUiStore.getState().setHoveredJunctionOptionIndex(null);
-            dispatch({
-              type: 'CHOOSE_JUNCTION',
-              actorId: pending.playerId,
-              nextNodeId: targetNext,
-            });
-          }
-          return;
-        }
         const store = useGameStore.getState();
         const current = store.gameState;
         const currentPlayer = current.players[current.activePlayerId];
@@ -372,7 +377,7 @@ export function PlayableBoardView() {
           current.pendingInteraction === null &&
           currentPlayer?.id === store.localPlayerId &&
           (current.phase === 'PRE_ROLL_ACTION' || current.phase === 'POST_ROLL_ACTION');
-        if (canOpen) {
+        if (canOpen || planning) {
           const drawerMap = {
             '1': 'items',
             '2': 'market',
@@ -440,6 +445,7 @@ export function PlayableBoardView() {
             }
             break;
           case 'IGNORE':
+            if (pending?.kind === 'JUNCTION_CHOICE') ui.setHoveredJunctionOptionIndex(null);
             break;
         }
       } else if (ev.key === ' ') {
@@ -483,6 +489,7 @@ export function PlayableBoardView() {
     selectNode,
     setPropertyDisposalFocusedNode,
     settingsOpen,
+    planning,
     showHumanPending,
     weatherInfoOpen,
   ]);
@@ -550,6 +557,7 @@ export function PlayableBoardView() {
 
   useEffect(() => {
     return () => {
+      useUiStore.getState().setDestination(null);
       useUiStore.getState().clearTransientUi();
       useGameStore.getState().cancelRuntime();
     };
@@ -935,6 +943,7 @@ export function PlayableBoardView() {
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-surface-sky text-ink-primary">
+      <VoyageCues />
       {/* PixiJS 命令式地图容器 */}
       <div
         ref={hostRef}
@@ -1030,6 +1039,7 @@ export function PlayableBoardView() {
 
       {/* 右侧镜头控制条 S06 */}
       <CameraControlRail
+        routing={showHumanPending && pending?.kind === 'JUNCTION_CHOICE'}
         onFocusActive={() => rendererRef.current?.focusPlayer(gameState.activePlayerId, true)}
         onFitAll={() => rendererRef.current?.fitAll(true)}
         onZoomIn={() => rendererRef.current?.zoomBy(1.16)}
@@ -1158,6 +1168,9 @@ export function PlayableBoardView() {
       )}
 
       {/* 底部主行动浮键、4 键工具栏及新手轻引导 */}
+      {!activeDrawer && !targetingState && !selectedNodeId && !showOnboardingHint && !debtMapMode && !estateMapMode &&
+        (!showHumanPending || pending?.kind === 'JUNCTION_CHOICE') && gameState.phase !== 'GAME_OVER' &&
+        <RoutePlanner fork={showHumanPending && pending?.kind === 'JUNCTION_CHOICE' ? pending : null} />}
       <BoardBottomDock
         gameState={gameState}
         human={human}
@@ -1169,7 +1182,7 @@ export function PlayableBoardView() {
         compendiumOpen={compendiumOpen}
         isHumanTurn={isHumanTurn}
         isPlaybackBusy={isPlaybackBusy}
-        humanCanUseMarket={humanCanUseMarket}
+        humanCanUseMarket={humanCanUseMarket || planning}
         activeDrawer={activeDrawer}
         hasFloatingPrimaryAction={hasFloatingPrimaryAction}
         activeOnboardingHint={activeOnboardingHint}
@@ -1188,9 +1201,9 @@ export function PlayableBoardView() {
         onDisableOnboardingHints={() => setOnboardingHintsDisabled(true)}
       />
 
-      {activeDrawer === 'items' && humanCanUseMarket && <ItemsDrawer />}
-      {activeDrawer === 'market' && humanCanUseMarket && <MarketDrawer />}
-      {activeDrawer === 'estates' && humanCanUseMarket && (
+      {activeDrawer === 'items' && (humanCanUseMarket || planning) && <ItemsDrawer />}
+      {activeDrawer === 'market' && (humanCanUseMarket || planning) && <MarketDrawer />}
+      {activeDrawer === 'estates' && (humanCanUseMarket || planning) && (
         <EstatesDrawer
           onFocusNode={(nodeId) => rendererRef.current?.focusNode(nodeId, undefined, 'manual')}
           onEnterSellMode={() => {
@@ -1200,7 +1213,7 @@ export function PlayableBoardView() {
           }}
         />
       )}
-      {activeDrawer === 'talents' && humanCanUseMarket && <TalentsDrawer />}
+      {activeDrawer === 'talents' && (humanCanUseMarket || planning) && <TalentsDrawer />}
 
       {/* S12 通用落点与关键抉择弹窗 */}
       {isCollapsiblePending &&

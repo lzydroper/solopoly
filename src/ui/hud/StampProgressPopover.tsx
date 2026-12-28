@@ -1,8 +1,16 @@
+import { commission, commissionEnd, contest, hasVoyageRules, huntedLeader, tideNodes, tideSchedule } from '../../engine/voyage.ts';
 import { useMemo } from 'react';
 import { getStampIconId } from '../../assets/svg/index.ts';
 import { MAX_STAMPS } from '../../config/constants.ts';
 import { ISLAND_DEFINITIONS, OUTER_ISLAND_IDS } from '../../config/entities.ts';
+import {
+  COMMISSION_COST, COMMISSION_CRYSTAL, COMMISSION_TIMBER, DEFAULT_COMMISSION,
+  CONTEST_PERIOD, CONTEST_REWARD, HUNT_REWARD, VOYAGE_NAMES, type CommissionChoice,
+} from '../../config/voyage.ts';
+import { canPerformSideAction } from '../../engine/state.ts';
+import { SegmentedControl } from '../primitives/SegmentedControl.tsx';
 import { previewPlayerHarborSettlement } from '../../engine/settlement.ts';
+import { plotCourse } from '../../renderer/routePlan.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore } from '../../state/uiStore.ts';
 import type { NodeId } from '../../types/ids.ts';
@@ -24,7 +32,10 @@ export function StampProgressPopover({ onFocusNode }: StampProgressPopoverProps)
   const localPlayerId = useGameStore((s) => s.localPlayerId);
   const closePopover = useUiStore((s) => s.closePopover);
 
+  const busy = useGameStore(s => s.isPlaybackBusy);
+  const dispatch = useGameStore(s => s.dispatchCommand);
   const human = gameState.players[localPlayerId];
+  const canChoose = !busy && gameState.pendingInteraction === null && canPerformSideAction(gameState, localPlayerId);
 
   const checkpointRows = useMemo(() => {
     const byIsland = new Map<string, { nodeId: NodeId; name: string }>();
@@ -51,6 +62,7 @@ export function StampProgressPopover({ onFocusNode }: StampProgressPopoverProps)
     [config.map.nodes],
   );
 
+  const course = harborNodeId && plotCourse(config, gameState, localPlayerId, harborNodeId);
   const settlementPreview = useMemo(
     () => previewPlayerHarborSettlement(gameState, localPlayerId, config),
     [config, gameState, localPlayerId],
@@ -58,6 +70,13 @@ export function StampProgressPopover({ onFocusNode }: StampProgressPopoverProps)
 
   if (!human) return null;
 
+  const target = hasVoyageRules(gameState) && contest(config.map, gameState.turn);
+  const order = commission(gameState.turn, gameState.options.voyage);
+  const orderEnd = commissionEnd(gameState.turn, gameState.options.voyage);
+  const contestEnd = Math.ceil(gameState.turn / CONTEST_PERIOD) * CONTEST_PERIOD;
+  const hunt = huntedLeader(gameState);
+  const schedule = tideSchedule(gameState.turn, gameState.options.voyage);
+  const tide = schedule && tideNodes(config.map, schedule.index);
   const stampCount = human.stamps.length;
 
   return (
@@ -76,13 +95,51 @@ export function StampProgressPopover({ onFocusNode }: StampProgressPopoverProps)
             </h2>
           </div>
           <p className="text-caption text-ink-secondary">
-            点击检查点可定位查看
+            {course ? `步行回港最短 ${course.length - 1} 步` : '暂无回港航线'} · 点击检查点定位
           </p>
         </div>
         <CloseButton ariaLabel="关闭区域印章" onClick={closePopover} />
       </div>
 
       <div className="atlas-scrollbar min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
+        {hasVoyageRules(gameState) && (
+          <section className="space-y-1.5 rounded-xl border border-primary p-2 text-caption text-ink-primary">
+            <div className="flex justify-between font-bold text-primary-deep">
+              <span>{VOYAGE_NAMES[gameState.options.voyage!]} · 港口委托</span>
+              <span>至第 {orderEnd} 轮</span>
+            </div>
+            <div className="flex gap-2">
+              {order.map(id => (
+                <span key={id} className="flex min-w-0 items-center gap-1">
+                  <AtlasIcon id={getStampIconId(id)} size={17} />
+                  <span className="truncate">{ISLAND_DEFINITIONS[id].name}</span>
+                  {human.stamps.includes(id) && <AtlasIcon id="badge_checked" size={14} />}
+                </span>
+              ))}
+            </div>
+            <p>只携这两章回港，可从收益中拿出 {COMMISSION_COST} 金币兑换物资。</p>
+            <SegmentedControl<CommissionChoice>
+              ariaLabel="委托奖励" role="radiogroup" fullWidth size="sm"
+              disabled={!canChoose} value={human.commissionReward ?? DEFAULT_COMMISSION}
+              onChange={reward => dispatch({ type: 'SET_COMMISSION_REWARD', actorId: localPlayerId, reward })}
+              options={[
+                { value: 'cash', label: '留金币' },
+                { value: 'timber', label: COMMISSION_TIMBER + ' 建材' },
+                { value: 'crystal', label: COMMISSION_CRYSTAL + ' 秘晶' },
+              ]}
+            />
+            <p className="text-[11px] text-ink-secondary">{canChoose ? '选择会保留到下次更改' : '在你的回合掷骰前或结算后更改'}
+              {settlementPreview.commission && ' · 已计入回港预估'}</p>
+            {target && (
+              <button type="button" className="atlas-focus-ring min-h-11 w-full cursor-pointer rounded-xl bg-surface-cloud text-primary-deep"
+                onClick={() => { useUiStore.getState().setDestination(target.id); onFocusNode(target.id); closePopover(); }}>
+                争夺 {target.name} · 第 {contestEnd} 轮末 +{CONTEST_REWARD} 建材
+              </button>
+            )}
+            {hunt && <p>悬赏 {hunt.name} · 成功强买其领地 +{HUNT_REWARD} 建材</p>}
+            {schedule && tide && <p>潮汐 · {tide.from.name} 至 {tide.to.name} · {schedule.warning ? '下轮开启' : '剩余 ' + schedule.remaining + ' 轮'}</p>}
+          </section>
+        )}
         {checkpointRows.map((row) => (
           <button
             key={row.islandId}

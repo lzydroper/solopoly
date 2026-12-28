@@ -520,6 +520,88 @@
   }
 }
 
+.voyage-die {
+  display: block;
+  width: 36px;
+  height: 36px;
+  margin: 5px 3px;
+  perspective: 300px;
+  position: relative;
+}
+.voyage-die::before {
+  content: "";
+  position: absolute;
+  inset: auto 1px -5px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: #14182b5c;
+  filter: blur(2px);
+}
+.voyage-cube {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--die-x)) rotateY(var(--die-y));
+}
+.voyage-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  backface-visibility: hidden;
+  border-radius: 7px;
+  background: linear-gradient(145deg, #fffefa, #ffe7b6);
+  box-shadow: inset 1px 2px #fff8, inset -1px -2px #a6703469;
+}
+.voyage-die[data-opponent=true] .voyage-face {
+  background: linear-gradient(145deg, #ffc8a8, #ee7966);
+}
+@keyframes voyage-roll {
+  0% {
+    transform: translate3d(var(--die-entry), -45px, 2px) rotateX(calc(var(--die-x) - 335deg)) rotateY(calc(var(--die-y) + var(--die-spin)));
+    animation-timing-function: ease-in;
+  }
+  47% {
+    transform: translateY(3px) rotateX(calc(var(--die-x) - 77deg)) rotateY(calc(var(--die-y) + 25deg));
+    animation-timing-function: ease-out;
+  }
+  68% {
+    transform: translateY(-9px) rotateX(calc(var(--die-x) - 18deg)) rotateY(calc(var(--die-y) - 9deg));
+    animation-timing-function: ease-in;
+  }
+  85% { transform: translateY(1px) rotateX(calc(var(--die-x) + 5deg)) rotateY(var(--die-y)); }
+  100% { transform: translateY(0) rotateX(var(--die-x)) rotateY(var(--die-y)); }
+}
+@keyframes voyage-seal {
+  from { transform: translateY(-20px) scale(1.9) rotate(-16deg); opacity: 0; }
+  70% { transform: scale(0.86); opacity: 1; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes voyage-glint {
+  0% { opacity: 0; transform: translateY(5px); }
+  65% { text-shadow: 0 0 12px #f1b144cc; }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes voyage-alert {
+  from { opacity: 0.58; }
+  to { opacity: 1; }
+}
+.voyage-crisis { box-shadow: inset 0 0 72px #f0513233; animation: voyage-alert 2.6s ease-in-out infinite alternate; }
+.voyage-cube { animation: voyage-roll .35s ease-out both; }
+.voyage-seal { animation: voyage-seal .22s ease-out both; }
+.voyage-result { animation: voyage-glint .15s .27s ease-out both; }
+.voyage-vault { animation: voyage-glint .35s .35s ease-out both; }
+
+:root[data-reduced-motion="true"] :is(.voyage-cube, .voyage-seal, .voyage-result, .voyage-vault, .voyage-crisis) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="false"]) :is(.voyage-cube, .voyage-seal, .voyage-result, .voyage-vault, .voyage-crisis) {
+    animation: none;
+  }
+}
+
 /* 暗色星海主题下：亮底色按钮/徽章与只读选中分段项守住 WCAG AA+ 对比度 */
 :root[data-theme="astral"] :is(.bg-primary, .bg-primary-deep, .bg-warning, .bg-success):not(:disabled),
 :root[data-theme="astral"] [data-segmented-selected="true"] {

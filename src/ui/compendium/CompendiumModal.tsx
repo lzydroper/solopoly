@@ -258,6 +258,17 @@ export function CompendiumModal({
         <div className="atlas-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
           {activeTab === 'items' && (
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              <details className="col-span-full rounded-xl border border-border-bronze/60 bg-surface-cloud p-3 text-caption text-ink-primary">
+                <summary className="cursor-pointer font-bold text-primary-deep">战术指南 · 道具组合</summary>
+                <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <li><strong>精准设伏</strong>　标记路口，用遥控骰子指定步数。抵达后在脚下部署自动猜拳机器人。</li>
+                  <li><strong>要塞拦截</strong>　在自己的要塞放置绝对路障，截停经过的对手，让他们在这里结算过路费。</li>
+                  <li><strong>封锁旁路</strong>　在必经路部署机器人，再到桥头用建桥/断桥令关闭旁路。自己经过机器人也要决斗。</li>
+                  <li><strong>丰收套利</strong>　先用丰收大爆发收集资源，再用市场操盘书拉高卖价。留意本轮出售额度和递减。</li>
+                  <li><strong>跨岛转产</strong>　用量子传送石前往自己的领地，在脚下使用地貌重塑卷，补足紧缺的资源。</li>
+                  <li><strong>夺地加固</strong>　用强买折价券接手对方领地，再用远程敕建卷升级。记得留足升级费用。</li>
+                </ul>
+              </details>
               {catalog.items.map((item) => {
                 const unlocked = unlockedItemSet.has(item.id);
                 const isNew = unlocked && sessionNewKeys.has(item.key);

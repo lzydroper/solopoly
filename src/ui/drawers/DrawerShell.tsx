@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { AtlasIconId } from '../../assets/svg/index.ts';
+import { useGameStore } from '../../state/gameStore.ts';
 import { useUiStore, type DrawerId } from '../../state/uiStore.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 import { CloseButton } from '../primitives/CloseButton.tsx';
@@ -40,6 +41,7 @@ export function DrawerShell({
   children,
 }: DrawerShellProps) {
   const [dragStartY, setDragStartY] = useState<number | null>(null);
+  const planning = useGameStore(s => s.gameState.activePlayerId !== s.localPlayerId);
   const activeDrawer = useUiStore((s) => s.activeDrawer);
   const openDrawer = useUiStore((s) => s.openDrawer);
 
@@ -126,6 +128,7 @@ export function DrawerShell({
       </div>
 
       <div className="atlas-scrollbar min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 md:px-5 md:py-3">
+        {planning && <p className="mb-2 text-caption font-bold text-primary-deep">筹划中 · 仅供查看，轮到你时可操作</p>}
         {children}
       </div>
 

@@ -3,6 +3,7 @@ import { useUiStore } from '../../state/uiStore.ts';
 import { AtlasIcon } from '../primitives/AtlasIcon.tsx';
 
 interface CameraControlRailProps {
+  readonly routing?: boolean;
   readonly onFocusActive: () => void;
   readonly onFitAll: () => void;
   readonly onZoomIn: () => void;
@@ -19,6 +20,7 @@ interface CameraControlRailProps {
  * - 移动端（< md）：默认折叠为单枚 >= 44×44px 镜头按钮（位于底栏上方右侧，避让顶栏与地图主视野），点击展开
  */
 export function CameraControlRail({
+  routing,
   onFocusActive,
   onFitAll,
   onZoomIn,
@@ -121,7 +123,7 @@ export function CameraControlRail({
       {/* 桌面端右下角独立附属槽位（如联机快捷短语；展开时提升至 z-40 避免被 z-32 详情卡/通知遮挡） */}
       {topSlot && (
         <div
-          style={{ bottom: 'calc(var(--safe-bottom, 0px) + 5rem)' }}
+          style={{ bottom: routing ? "calc(var(--safe-bottom, 0px) + 7.5rem)" : "calc(var(--safe-bottom, 0px) + 5rem)" }}
           className={`pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] hidden md:flex ${
             isEmoteOpen ? 'z-40' : 'z-20'
           }`}
@@ -133,7 +135,7 @@ export function CameraControlRail({
       {/* 移动端折叠镜头按钮（贴近单行底栏上方右侧，附属短语钮位于镜头按钮正上方） */}
       <aside
         aria-label="地图镜头控制"
-        style={{ bottom: 'calc(var(--safe-bottom, 0px) + 5rem)' }}
+        style={{ bottom: routing ? "calc(var(--safe-bottom, 0px) + 7.5rem)" : "calc(var(--safe-bottom, 0px) + 5rem)" }}
         className={`pointer-events-auto fixed right-[calc(var(--safe-right,0px)+0.75rem)] flex flex-col items-end gap-2 md:hidden ${
           isEmoteOpen ? 'z-40' : 'z-20'
         }`}
