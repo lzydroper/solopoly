@@ -5,7 +5,6 @@ import {
   buildCompendiumCatalog,
   computeCompendiumTotals,
   getTabUnseenKeys,
-  markCompendiumEntriesSeen,
   type CompendiumTabId,
 } from '../../storage/compendium.ts';
 import { gamePersistence } from '../../storage/persistence.ts';
@@ -60,21 +59,9 @@ export function CompendiumModal({
 
   const markTabSeenAndPersist = useCallback(
     (sourceRecord: MetaCompendiumRecord, tab: CompendiumTabId): MetaCompendiumRecord => {
-      if (tab === 'career') {
-        return sourceRecord;
-      }
-      const tabUnseen = getTabUnseenKeys(sourceRecord, tab);
-      if (tabUnseen.length === 0) {
-        return sourceRecord;
-      }
-      const { nextRecord, changed } = markCompendiumEntriesSeen(sourceRecord, tabUnseen);
-      if (!changed) {
-        return sourceRecord;
-      }
-      const saved = gamePersistence.saveMetaCompendium(nextRecord);
-      const finalRecord = saved.ok ? saved.value : nextRecord;
-      onRecordUpdatedRef.current?.(finalRecord);
-      return finalRecord;
+      if (tab === 'career') return loadFreshRecord();
+      const result = gamePersistence.markCompendiumSeen(getTabUnseenKeys(sourceRecord, tab));
+      return result.ok ? result.value : sourceRecord;
     },
     [],
   );
@@ -130,7 +117,9 @@ export function CompendiumModal({
   const handleSelectTab = (tab: CompendiumTabId) => {
     runtimeBus.emit('audio:playSfx', { sfxId: 'page_flip' });
     setActiveTab(tab);
-    setRecord((prev) => markTabSeenAndPersist(prev, tab));
+    const updated = markTabSeenAndPersist(record, tab);
+    setRecord(updated);
+    onRecordUpdatedRef.current?.(updated);
   };
 
   const handleResetCompendium = () => {

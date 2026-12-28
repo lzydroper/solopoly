@@ -1,6 +1,7 @@
 import { SAVE_SCHEMA_VERSION, STORAGE_KEYS } from '../config/constants.ts';
 import { ERROR_MESSAGE_TEMPLATES } from '../config/copyTemplates.ts';
 import type { GameState } from '../engine/state.ts';
+import { markCompendiumEntriesSeen } from './compendium.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { err, ok, type GameError, type Result } from '../types/result.ts';
 import { logger } from '../utils/logger.ts';
@@ -435,6 +436,14 @@ export class PersistenceManager {
     }
     this.writeRaw(STORAGE_KEYS.META_COMPENDIUM, JSON.stringify(parsed.data));
     return ok(parsed.data);
+  }
+
+  // 只在最新记录上清除已读项，避免覆盖弹窗打开后到达的解锁和战绩。
+  markCompendiumSeen(keys: readonly string[]): Result<MetaCompendiumRecord, GameError> {
+    const latest = this.loadMetaCompendium();
+    if (!latest.ok) return latest;
+    const { nextRecord, changed } = markCompendiumEntriesSeen(latest.value, keys, this.nowFn());
+    return changed ? this.saveMetaCompendium(nextRecord) : latest;
   }
 
   resetMetaCompendium(): Result<MetaCompendiumRecord, GameError> {

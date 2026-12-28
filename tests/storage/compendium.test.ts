@@ -56,6 +56,22 @@ class MemoryStorage implements StorageLike {
 }
 
 describe('compendium SSOT catalog & tracker (Story 4.3)', () => {
+  it('marks a previously opened tab seen without reverting newer unlocks or records', () => {
+    const manager = new PersistenceManager({ storage: new MemoryStorage() });
+    const opened = { ...createDefaultMetaCompendium(), unseenIds: ['item:remote_dice'] };
+    const latest = {
+      ...opened, unlockedItems: ['remote_dice', 'rps_robot'] as const,
+      unseenIds: [...opened.unseenIds, 'item:rps_robot'],
+      career: { ...opened.career, highestCash: 4321 },
+    };
+    expect(manager.saveMetaCompendium(latest).ok).toBe(true);
+    manager.markCompendiumSeen(getTabUnseenKeys(opened, 'items'));
+    const loaded = manager.loadMetaCompendium();
+    expect(loaded.ok && loaded.value).toMatchObject({
+      ...latest, updatedAt: expect.any(Number), unseenIds: ['item:rps_robot'],
+    });
+  });
+
   it('builds a complete SSOT catalog matching all items, relics, mysteries, and Lv.4 evolutions', () => {
     const catalog = buildCompendiumCatalog(DEFAULT_BALANCE_CONFIG);
 
