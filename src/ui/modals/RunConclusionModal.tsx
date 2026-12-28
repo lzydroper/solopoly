@@ -1,3 +1,4 @@
+import { VoyageTicket } from './VoyageTicket.tsx';
 import type { GameState, PendingInteraction, PlayerState } from '../../engine/state.ts';
 import {
   resolveRunEndFromHydratedState,
@@ -92,30 +93,33 @@ export function RunConclusionModal({
       aria-label="胜负结算"
       className="atlas-animate-backdrop safe-pad-top safe-pad-bottom safe-pad-left safe-pad-right fixed inset-0 z-50 flex items-center justify-center bg-scrim-ink/45 p-4 backdrop-blur-[3px]"
     >
-      <div className="atlas-glass-panel atlas-animate-modal atlas-scrollbar max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-primary/70 p-6 text-center">
-        <h2 className="text-display text-primary-deep">{title}</h2>
-        <p className="mt-2 text-body text-ink-secondary">{subtitle}</p>
+      <div className="atlas-glass-panel atlas-animate-modal flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-primary/70 text-center">
+        <div className="atlas-scrollbar min-h-0 overflow-y-auto p-3 sm:p-5">
+          <h2 className="text-display text-primary-deep">{title}</h2>
+          <p className="mt-2 text-body text-ink-secondary">{subtitle}</p>
 
-        <div className="mt-4 grid grid-cols-3 gap-2">
-          <div className="rounded-xl border border-border-hairline bg-surface-cloud p-2.5">
-            <div className="text-[11px] text-ink-secondary">结算回合</div>
-            <div className="font-numeric-hud mt-0.5 text-ink-primary">R{reportTurn}</div>
-          </div>
-          <div className="rounded-xl border border-border-hairline bg-surface-cloud p-2.5">
-            <div className="text-[11px] text-ink-secondary">当前金币</div>
-            <div className="font-numeric-hud mt-0.5 text-primary-deep">
-              {reportCash.toLocaleString('en-US')}
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="rounded-xl border border-border-hairline bg-surface-cloud p-2.5">
+              <div className="text-[11px] text-ink-secondary">结算回合</div>
+              <div className="font-numeric-hud mt-0.5 text-ink-primary">R{reportTurn}</div>
+            </div>
+            <div className="rounded-xl border border-border-hairline bg-surface-cloud p-2.5">
+              <div className="text-[11px] text-ink-secondary">当前金币</div>
+              <div className="font-numeric-hud mt-0.5 text-primary-deep">
+                {reportCash.toLocaleString('en-US')}
+              </div>
+            </div>
+            <div className="rounded-xl border border-border-hairline bg-surface-cloud p-2.5">
+              <div className="text-[11px] text-ink-secondary">新收录图鉴</div>
+              <div className="font-numeric-hud mt-0.5 text-success">
+                +{reportNewUnlocks}
+              </div>
             </div>
           </div>
-          <div className="rounded-xl border border-border-hairline bg-surface-cloud p-2.5">
-            <div className="text-[11px] text-ink-secondary">新收录图鉴</div>
-            <div className="font-numeric-hud mt-0.5 text-success">
-              +{reportNewUnlocks}
-            </div>
-          </div>
+
+          <VoyageTicket state={gameState} viewer={humanId} result={title} />
         </div>
-
-        <div className="mt-5 flex flex-col gap-2">
+        <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-border-hairline bg-surface-cloud p-3 [&>button:last-child:nth-child(odd)]:col-span-2">
           {isVictoryPrompt && (
             <>
               <button
