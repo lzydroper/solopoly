@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../utils/zod.ts';
 import { AI_PROFILE_ORDER } from '../config/aiProfiles.ts';
 import { DEFAULT_BALANCE_CONFIG } from '../config/balance.ts';
 import {

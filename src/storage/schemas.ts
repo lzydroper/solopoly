@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../utils/zod.ts';
 import { SAVE_SCHEMA_VERSION } from '../config/constants.ts';
 import { MAP_IDS, MAX_MAP_SEED_LENGTH, type MapId } from '../config/mapRegistry.ts';
 import type { EvolutionBranch, GameState } from '../engine/state.ts';

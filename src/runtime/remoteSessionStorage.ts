@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../utils/zod.ts';
 import { STORAGE_KEYS } from '../config/constants.ts';
 import { isValidRoomCode, normalizeRoomCode } from './roomProtocol.ts';
 

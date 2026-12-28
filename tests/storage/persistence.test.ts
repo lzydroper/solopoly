@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { selectAiProfiles } from '../../src/config/aiProfiles.ts';
 import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
 import { SAVE_SCHEMA_VERSION, STORAGE_KEYS } from '../../src/config/constants.ts';
@@ -19,6 +20,10 @@ import {
   type StorageNotice,
 } from '../../src/storage/persistence.ts';
 import { createActiveRunRecord, createDefaultMetaCompendium, parseAndMigrateActiveRun } from '../../src/storage/schemas.ts';
+
+it('存档与联机协议在严格 CSP 下无需动态编译校验函数', () => {
+  expect(z.config().jitless).toBe(true);
+});
 
 const TEST_CONFIG: GameConfig = {
   map: ARCHIPELAGO_V2_MAP,
