@@ -407,6 +407,20 @@
 }
 
 @media (width < 640px) {
+  .lobby-resume {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.625rem 0.75rem;
+  }
+
+  .lobby-resume button {
+    min-height: 44px;
+    max-width: 43%;
+    padding-inline: 0.75rem;
+    white-space: normal;
+  }
+
   .board-top-bar {
     height: auto;
     min-height: 46px;
@@ -414,6 +428,26 @@
 }
 
 @media (width < 480px) {
+  .lobby-tools {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+
+  .lobby-tools button {
+    min-height: 44px;
+    justify-content: center;
+    gap: 0.25rem;
+    padding-inline: 0.125rem;
+  }
+
+  .lobby-config [role="radiogroup"] [role="radio"]:not(.flex-col) {
+    min-height: 44px;
+    min-width: 0;
+    padding-inline: 0.25rem;
+  }
+
   .board-top-bar {
     flex-direction: column;
     gap: 0;
@@ -435,22 +469,35 @@
   .lobby-config {
     padding-inline: 0.5rem;
   }
+}
 
-  .lobby-config [role="radiogroup"] [role="radio"]:not(.flex-col) {
-    min-width: 0;
-    padding-inline: 0.25rem;
+@media (max-height: 800px), (width < 640px) {
+  .atlas-scrollbar:has(.lobby-launch) {
+    /* 让滚动区域截止在安全区上方，避免下层选项从吸底栏下方透出。 */
+    padding-bottom: 0;
+    border-bottom: calc(var(--safe-bottom, 0px) + var(--spacing-safe-margin-mobile)) solid transparent;
+    scroll-padding-bottom: 6.5rem;
+  }
+  .lobby-launch {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--color-surface-cloud);
+    box-shadow: var(--shadow-tile);
+    border-radius: 0.875rem;
+    padding: 0.5rem;
   }
 }
 
-@media (max-height: 800px) {
+@media (width < 640px) and (height < 700px) {
   .lobby-launch {
-    position: sticky;
-    bottom: var(--safe-bottom, 0px);
-    z-index: 2;
-    background: var(--color-surface-cloud);
-    box-shadow: 0 -8px 12px var(--color-surface-sky), 0 24px var(--color-surface-sky);
-    border-radius: 0.875rem;
-    padding: 0.5rem;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .lobby-launch button {
+    flex-shrink: 0;
+    padding-inline: 1rem;
   }
 }
 

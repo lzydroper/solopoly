@@ -166,7 +166,7 @@ export function LobbyView() {
           <h1 className="text-heading leading-tight text-ink-primary">{APP_COPY.gameTitle}</h1>
         </div>
 
-        <nav aria-label="大厅工具栏" className="flex flex-wrap items-center gap-2">
+        <nav aria-label="大厅工具栏" className="lobby-tools flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -217,7 +217,7 @@ export function LobbyView() {
         {resumeState.hasResume && resumeState.summary && (
           <section
             aria-label="继续上次战局"
-            className="atlas-glass-panel flex flex-col gap-2.5 rounded-2xl border border-primary/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            className="lobby-resume atlas-glass-panel flex flex-col gap-2.5 rounded-2xl border border-primary/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-secondary">
               <span className="font-numeric inline-flex items-center gap-1.5 font-semibold text-ink-primary">
@@ -422,7 +422,7 @@ export function LobbyView() {
                 >
                   <span className="shrink-0 text-label text-ink-primary">自定义规则</span>
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="font-numeric truncate text-caption text-ink-secondary">
+                    <span className="font-numeric text-right text-caption text-ink-secondary text-balance [word-break:keep-all]">
                       {rulesSummary}
                     </span>
                     <svg
@@ -507,7 +507,7 @@ export function LobbyView() {
                           }
                           options={CASH_GOAL_PRESETS.map((goal) => ({
                             value: String(goal),
-                            label: `${goal.toLocaleString('en-US')} 金币`,
+                            label: goal.toLocaleString('en-US'),
                           }))}
                         />
                       </div>
