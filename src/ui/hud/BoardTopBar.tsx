@@ -36,7 +36,7 @@ export interface BoardTopBarProps {
 }
 
 /**
- * 顶部 HUD（手机端紧凑单行一体胶囊零折行，sm 以上双浮岛敞开中央视野）。
+ * 顶部 HUD（窄屏将资源和操作分行，sm 以上双浮岛敞开中央视野）。
  */
 export function BoardTopBar({
   gameState,
@@ -57,7 +57,7 @@ export function BoardTopBar({
   onToggleSettings,
 }: BoardTopBarProps) {
   return (
-    <header className="hud-top-landscape-compact max-sm:atlas-glass-surface pointer-events-auto flex h-9 w-full max-w-[1440px] flex-nowrap items-center justify-between gap-1 rounded-2xl border px-1.5 sm:pointer-events-none sm:h-auto sm:gap-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+    <header className="board-top-bar hud-top-landscape-compact max-sm:atlas-glass-surface pointer-events-auto flex h-9 w-full max-w-[1440px] flex-nowrap items-center justify-between gap-1 rounded-2xl border px-1.5 sm:pointer-events-none sm:h-auto sm:gap-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
       {/* 左区/左浮岛：金币目标 + 建材/秘晶 + 可点击区域印章胶囊（图标 x/5） */}
       <div className="hud-top-landscape-compact pointer-events-auto flex min-w-0 shrink items-center gap-1 sm:atlas-glass-surface sm:h-11 sm:shrink-0 sm:gap-2 sm:rounded-2xl sm:border sm:px-2.5 md:h-12 md:gap-2.5 md:px-3 lg:justify-self-start">
         {/* 金币 + 宽屏目标进度条（xl 起展示完整进度条，确保 lg 1024px 下三列不溢出） */}

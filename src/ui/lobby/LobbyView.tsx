@@ -251,7 +251,7 @@ export function LobbyView() {
         {/* 主配置卡（单人远征 / 好友联机） */}
         <section
           aria-label="开启新航程配置"
-          className="atlas-glass-panel rounded-2xl border p-4 sm:p-5"
+          className="lobby-config atlas-glass-panel rounded-2xl border p-4 sm:p-5"
         >
           <div className="mb-4 flex items-center justify-between gap-3 border-b border-border-hairline/70 pb-3">
             <SegmentedControl
@@ -517,7 +517,7 @@ export function LobbyView() {
               </div>
 
               {/* 底部主行动区 */}
-              <div className="flex flex-col items-stretch justify-between gap-2.5 border-t border-border-hairline/70 pt-3.5 sm:flex-row sm:items-center">
+              <div className="lobby-launch flex flex-col items-stretch justify-between gap-2.5 border-t border-border-hairline/70 pt-3.5 sm:flex-row sm:items-center">
                 <p className="text-caption text-ink-muted">
                   {resumeState.hasResume
                     ? '开启新局将覆盖上次本地存档'

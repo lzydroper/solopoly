@@ -106,6 +106,10 @@ export class BoardRenderer {
     this.reducedMotion = ev.matches;
   };
 
+  private readonly onViewportResize = (): void => {
+    this.camera?.refitOverview();
+  };
+
   private readonly onTickerUpdate = (ticker: Ticker): void => {
     const dtSec = ticker.deltaMS / 1000;
     const effectiveReduced = useUiStore.getState().reducedMotionOverride ?? this.reducedMotion;
@@ -241,6 +245,7 @@ export class BoardRenderer {
       }
     });
     app.ticker.add(this.onTickerUpdate);
+    app.renderer.on('resize', this.onViewportResize);
 
     this.camera = new CameraController(
       this.world,
@@ -583,6 +588,7 @@ export class BoardRenderer {
     this.camera = null;
 
     if (this.app) {
+      this.app.renderer.off('resize', this.onViewportResize);
       this.app.ticker.remove(this.onTickerUpdate);
       this.app.stage.removeChildren();
     }

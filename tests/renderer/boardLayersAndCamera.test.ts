@@ -202,9 +202,10 @@ describe('Story 3.2 boardVisualModel & CameraController zoom limits', () => {
     const elListeners = new Map<string, Set<(ev: unknown) => void>>();
     const winListeners = new Map<string, Set<(ev: unknown) => void>>();
 
+    let viewport = { width: 1280, height: 720 };
     const fakeCanvas = {
       style: { touchAction: '', overscrollBehavior: '' },
-      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+      getBoundingClientRect: () => ({ left: 0, top: 0, ...viewport }),
       addEventListener: (type: string, fn: (ev: unknown) => void) => {
         const set = elListeners.get(type) ?? new Set();
         set.add(fn);
@@ -245,6 +246,21 @@ describe('Story 3.2 boardVisualModel & CameraController zoom limits', () => {
       const cam = new CameraController(world, fakeCanvas, () => {
         manualCount += 1;
       });
+
+      for (const width of [320, 375, 390]) {
+        viewport = { width, height: 844 };
+        cam.fitAll({ minX: -915, maxX: 910, minY: -650, maxY: 700 }, false);
+        cam.update(0.03, true);
+        expect(cam.getZoom()).toBeLessThan(CAMERA_ZOOM_MIN);
+        expect(cam.getSnapshot().zoom).toBe(cam.getZoom());
+        expect(world.position.x - 915 * cam.getZoom()).toBeGreaterThan(0);
+        expect(world.position.x + 910 * cam.getZoom()).toBeLessThan(width);
+      }
+      viewport = { width: 844, height: 390 };
+      cam.refitOverview();
+      expect(world.position.y + 700 * cam.getZoom()).toBeLessThan(260);
+      expect(world.position.y - 650 * cam.getZoom()).toBeGreaterThan(60);
+      viewport = { width: 1280, height: 720 };
 
       // 1. Follow preserves custom zoom strictly
       cam.focusPoint(400, 300, 1.35, true);

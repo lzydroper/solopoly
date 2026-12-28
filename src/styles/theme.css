@@ -400,6 +400,60 @@
   }
 }
 
+.board-top-bar button {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+}
+
+@media (width < 640px) {
+  .board-top-bar {
+    height: auto;
+    min-height: 46px;
+  }
+}
+
+@media (width < 480px) {
+  .board-top-bar {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .board-top-bar > .hud-top-landscape-compact {
+    width: 100%;
+    justify-content: space-evenly;
+    padding-block: 0;
+  }
+
+  [data-popover-root="true"][role="dialog"].atlas-animate-popover {
+    top: calc(var(--safe-top, 0px) + 6.5rem);
+    max-height: calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 7rem);
+  }
+}
+
+@media (width < 380px) {
+  .lobby-config {
+    padding-inline: 0.5rem;
+  }
+
+  .lobby-config [role="radiogroup"] [role="radio"]:not(.flex-col) {
+    min-width: 0;
+    padding-inline: 0.25rem;
+  }
+}
+
+@media (max-height: 800px) {
+  .lobby-launch {
+    position: sticky;
+    bottom: var(--safe-bottom, 0px);
+    z-index: 2;
+    background: var(--color-surface-cloud);
+    box-shadow: 0 -8px 12px var(--color-surface-sky), 0 24px var(--color-surface-sky);
+    border-radius: 0.875rem;
+    padding: 0.5rem;
+  }
+}
+
 /* 开启系统「减少动态」或应用内「减少动态」时全部微动效与脉冲动画归零 */
 :root[data-reduced-motion="true"] :is(.atlas-animate-modal, .atlas-animate-sheet, .atlas-animate-popover, .atlas-animate-backdrop, .animate-pulse, .motion-safe\:animate-pulse) {
   animation: none !important;

@@ -85,6 +85,7 @@ export class CameraController {
   private lastPinchDistance: number | null = null;
 
   private zoom = 0.92;
+  private overviewBounds: { minX: number; maxX: number; minY: number; maxY: number } | null = null;
   private zoomAnimGoal: number | null = null;
   private zoomAnimSource: 'user' | 'fitAll' | 'focus' | null = null;
   private zoomAnchorActive = false;
@@ -132,7 +133,8 @@ export class CameraController {
   }
 
   getSnapshot(): CameraZoomSnapshot {
-    return buildCameraZoomSnapshot(this.zoomAnimGoal ?? this.zoom);
+    const zoom = this.getEffectiveZoom();
+    return { ...buildCameraZoomSnapshot(zoom), zoom };
   }
 
   setFollowTarget(worldX: number, worldY: number): void {
@@ -155,6 +157,7 @@ export class CameraController {
    * 玩家主动滚轮或按钮缩放不受影响。
    */
   cancelFitAllZoom(): void {
+    this.overviewBounds = null;
     if (this.zoomAnimSource !== 'fitAll') {
       return;
     }
@@ -298,6 +301,10 @@ export class CameraController {
     }
   }
 
+  refitOverview(): void {
+    if (this.overviewBounds) this.fitAll(this.overviewBounds);
+  }
+
   fitAll(
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     immediate = true,
@@ -308,7 +315,14 @@ export class CameraController {
     const { viewW, viewH } = this.getViewportSize();
     const mapW = Math.max(200, bounds.maxX - bounds.minX + 280);
     const mapH = Math.max(200, bounds.maxY - bounds.minY + 280);
-    const fitScale = clampCameraZoom(Math.min(viewW / mapW, viewH / mapH));
+    // 总览允许低于手动缩放下限，否则窄屏放不下横向跨度较大的地图。
+    this.overviewBounds = bounds;
+    // 在短横屏上为顶栏与底部操作区留出空间。
+    const topInset = viewW < 480 ? 100 : 60;
+    const bottomInset = Math.min(135, viewH * 0.35);
+    const usableHeight = Math.max(1, viewH - topInset - bottomInset);
+    const centerY = topInset + usableHeight / 2;
+    const fitScale = Math.min(CAMERA_ZOOM_MAX, viewW / mapW, usableHeight / mapH);
     const cx = (bounds.minX + bounds.maxX) / 2;
     const cy = (bounds.minY + bounds.maxY) / 2;
 
@@ -317,12 +331,12 @@ export class CameraController {
       this.zoomAnimGoal = null;
       this.zoomAnimSource = null;
       this.world.scale.set(this.zoom);
-      this.world.position.set(viewW / 2 - cx * this.zoom, viewH / 2 - cy * this.zoom);
+      this.world.position.set(viewW / 2 - cx * this.zoom, centerY - cy * this.zoom);
       this.clearFocusTarget();
     } else {
       this.focusWorldX = cx;
       this.focusWorldY = cy;
-      this.focusScreenRatioY = 0.5;
+      this.focusScreenRatioY = centerY / viewH;
       this.zoomAnimGoal = fitScale;
       this.zoomAnimSource = 'fitAll';
     }
@@ -333,6 +347,7 @@ export class CameraController {
     this.clearInertia();
     this.zoomAnchorActive = false;
     const { viewW, viewH } = this.getViewportSize();
+    this.overviewBounds = null;
     const goalZoom = targetZoom !== undefined ? clampCameraZoom(targetZoom) : undefined;
 
     if (immediate) {
@@ -391,6 +406,7 @@ export class CameraController {
   }
 
   private clearAllAnimations(): void {
+    this.overviewBounds = null;
     this.clearFocusTarget();
     this.clearFollowTarget();
     this.clearInertia();
@@ -620,8 +636,10 @@ export class CameraController {
   }
 
   private smoothZoomAt(screenX: number, screenY: number, nextZoomRaw: number): void {
+    if (this.getEffectiveZoom() < CAMERA_ZOOM_MIN && nextZoomRaw <= this.getEffectiveZoom()) return;
     this.clearFocusTarget();
     this.clearInertia();
+    this.overviewBounds = null;
     const nextZoom = clampCameraZoom(nextZoomRaw);
     this.zoomAnchorActive = true;
     this.zoomAnchorScreenX = screenX;
@@ -634,11 +652,13 @@ export class CameraController {
   }
 
   private zoomAtImmediate(screenX: number, screenY: number, nextZoomRaw: number): void {
+    if (this.getEffectiveZoom() < CAMERA_ZOOM_MIN && nextZoomRaw <= this.getEffectiveZoom()) return;
     this.clearFocusTarget();
     this.clearInertia();
     this.zoomAnimGoal = null;
     this.zoomAnimSource = null;
     this.zoomAnchorActive = false;
+    this.overviewBounds = null;
     const nextZoom = clampCameraZoom(nextZoomRaw);
     const worldX = (screenX - this.world.position.x) / this.zoom;
     const worldY = (screenY - this.world.position.y) / this.zoom;
