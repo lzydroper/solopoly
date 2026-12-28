@@ -120,7 +120,7 @@ export function SelectedNodeCard({
     <aside
       role="region"
       aria-label="地块详情"
-      className={`atlas-transition-bottom safe-pad-bottom pointer-events-none fixed inset-x-0 z-[32] flex justify-center pl-3 pr-[calc(var(--safe-right,0px)+4.25rem)] md:px-3 ${
+      className={`atlas-transition-bottom safe-pad-bottom safe-pad-left safe-pad-right pointer-events-none fixed inset-x-0 z-[32] flex justify-center md:px-3 ${
         elevated ? 'bottom-[124px]' : 'bottom-[74px]'
       }`}
     >
