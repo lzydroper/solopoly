@@ -18,7 +18,7 @@ import {
   type StorageLike,
   type StorageNotice,
 } from '../../src/storage/persistence.ts';
-import { createDefaultMetaCompendium } from '../../src/storage/schemas.ts';
+import { createActiveRunRecord, createDefaultMetaCompendium, parseAndMigrateActiveRun } from '../../src/storage/schemas.ts';
 
 const TEST_CONFIG: GameConfig = {
   map: ARCHIPELAGO_V2_MAP,
@@ -999,4 +999,17 @@ describe('Story 4.1 — 三键隔离持久化引擎、Zod 校验迁移与中断�
       expect(reloaded.value.preferredPlayerName).toBe('星海船长');
     }
   });
+});
+
+it('rejects impossible phase, pending interaction and actor combinations on load', () => {
+  const state = makeState('invalid-resume');
+  const valid = createActiveRunRecord(state);
+  expect(parseAndMigrateActiveRun(valid).ok).toBe(true);
+  for (const phase of ['MOVING', 'LANDING_SETTLEMENT', 'TURN_START_TAX_AND_WIN_CHECK']) {
+    expect(parseAndMigrateActiveRun({ ...valid, state: { ...state, phase } }).ok).toBe(false);
+  }
+  const pending = { kind: 'FIRST_DISCOVERY_CHOICE', nodeId: 'harbor_09', playerId: 'crimson' };
+  expect(parseAndMigrateActiveRun({ ...valid, state: {
+    ...state, phase: 'LANDING_SETTLEMENT', pendingInteraction: pending,
+  } }).ok).toBe(false);
 });

@@ -394,6 +394,28 @@ export const GameStateSchema = z
     }
 
     const pending = state.pendingInteraction;
+    const movingChoice = pending?.kind === 'JUNCTION_CHOICE' || pending?.kind === 'ROBOT_DUEL';
+    const landingChoice =
+      pending?.kind === 'SHIELD_CHOICE' || pending?.kind === 'PORTAL_CHOICE' ||
+      pending?.kind === 'MYSTERY_CHOICE' || pending?.kind === 'BLACK_MARKET_STALL' ||
+      pending?.kind === 'FIRST_DISCOVERY_CHOICE' || pending?.kind === 'DEBT_LIQUIDATION' ||
+      pending?.kind === 'TILE_ACTION';
+    // 只允许能在下一个命令中恢复的状态。淘汰胜者不一定是当前行动者。
+    if (
+      (state.phase === 'MOVING' && !movingChoice) ||
+      (movingChoice && state.phase !== 'MOVING') ||
+      (state.phase === 'LANDING_SETTLEMENT' && !pending) ||
+      (landingChoice && state.phase !== 'LANDING_SETTLEMENT') ||
+      (state.phase === 'GAME_OVER' && pending !== null) ||
+      state.phase === 'TURN_START_TAX_AND_WIN_CHECK' ||
+      (pending && pending.kind !== 'VICTORY_PROMPT' && pending.playerId !== state.activePlayerId)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pendingInteraction'],
+        message: 'Pending interaction cannot resume for this phase or actor',
+      });
+    }
     if (pending !== null) {
       if (pending.kind === 'VICTORY_PROMPT') {
         if (!Object.hasOwn(state.players, pending.winnerId)) {
