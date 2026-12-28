@@ -910,6 +910,24 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
       expect(useGameStore.getState().gameState.activePlayerId).toBe('seat_2');
       expect(useGameStore.getState().remoteRoom?.timerOwnerId).toBe('seat_2');
       expect(useGameStore.getState().remoteRoom?.turnDeadlineMs).toBe(45_000);
+
+      // AI 事件先到，同版本的真人计时快照在播演收尾之前到达。
+      fakeSocket.emitServer({
+        type: 'GAME_EVENTS', roomCode: 'TMR429', stateVersion: 4, serverTimeMs: 12_000,
+        turnDeadlineMs: null, timerOwnerId: null, turnDurationSec: 30,
+        actorId: 'seat_2', clientSeq: 1, nextState: stateAfterBatch2,
+        events: [{ type: 'dice:rolled', playerId: 'seat_2', values: [2], total: 2 }],
+      });
+      expect(useGameStore.getState().isPlaybackBusy).toBe(true);
+      fakeSocket.emitServer({
+        type: 'ROOM_SNAPSHOT', serverTimeMs: 12_001,
+        snapshot: { ...joinResult.snapshot, stateVersion: 4, gameState: null,
+          turnDeadlineMs: 42_001, timerOwnerId: 'seat_2' },
+      });
+      vi.advanceTimersByTime(500);
+      expect(useGameStore.getState().isPlaybackBusy).toBe(false);
+      expect(useGameStore.getState().remoteRoom?.timerOwnerId).toBe('seat_2');
+      expect(useGameStore.getState().remoteRoom?.turnDeadlineMs).toBe(42_001);
     } finally {
       useGameStore.getState().disconnectRemoteRoom();
       useUiStore.getState().returnToLobby();

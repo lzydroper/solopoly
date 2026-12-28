@@ -720,6 +720,8 @@ export const useGameStore = create<GameStoreState>()(
       const stagedTicker = shouldStageVisual ? partitionEntriesByEventIndex(entries) : null;
       const stagedLogs = shouldStageVisual ? partitionEntriesByEventIndex(logIncoming) : null;
       const emittedEventIndices = new Set<number>();
+      // 同一版本的房间快照也可能晚于事件到达，旧播演不能覆盖新计时。
+      const timerRevision = timerSnapshotRevision;
       let batchFlushed = false;
 
       const flushBatchRemaining = (): void => {
@@ -752,7 +754,7 @@ export const useGameStore = create<GameStoreState>()(
             : {}),
           warnedAiIds: nextWarnedAiIds,
           compendiumUnseenCount: compUpdate.nextRecord.unseenIds.length,
-          ...(opts.timerMeta !== undefined && s.remoteRoom !== null
+          ...(timerRevision === timerSnapshotRevision && opts.timerMeta !== undefined && s.remoteRoom !== null
             ? {
                 remoteRoom: {
                   ...s.remoteRoom,
@@ -1517,6 +1519,9 @@ export const useGameStore = create<GameStoreState>()(
             }
             if (snapshot.phase === 'CLOSED') {
               clearRemoteSession();
+            }
+            if (snapshot.turnDeadlineMs !== undefined || snapshot.timerOwnerId !== undefined) {
+              timerSnapshotRevision += 1;
             }
             const prevPhase = cur.remoteRoom.snapshot?.phase;
             const prevGameState = cur.remoteRoom.snapshot?.gameState ?? null;
