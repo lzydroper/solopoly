@@ -318,7 +318,7 @@ export class CameraController {
     // 总览允许低于手动缩放下限，否则窄屏放不下横向跨度较大的地图。
     this.overviewBounds = bounds;
     // 在短横屏上为顶栏与底部操作区留出空间。
-    const topInset = viewW < 480 ? 100 : 60;
+    const topInset = 60;
     const bottomInset = Math.min(135, viewH * 0.35);
     const usableHeight = Math.max(1, viewH - topInset - bottomInset);
     const centerY = topInset + usableHeight / 2;

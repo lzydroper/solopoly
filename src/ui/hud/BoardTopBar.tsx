@@ -37,7 +37,7 @@ export interface BoardTopBarProps {
 }
 
 /**
- * 顶部 HUD（窄屏将资源和操作分行，sm 以上双浮岛敞开中央视野）。
+ * 顶部 HUD（手机端紧凑单行一体胶囊零折行，sm 以上双浮岛敞开中央视野）。
  */
 export function BoardTopBar({
   gameState,
@@ -69,7 +69,7 @@ export function BoardTopBar({
         {/* 金币 + 宽屏目标进度条（xl 起展示完整进度条，确保 lg 1024px 下三列不溢出） */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5" aria-label="当前金币">
           <AtlasIcon id="badge_gold" size={14} className="shrink-0 sm:h-4 sm:w-4" />
-          <span className="font-numeric-hud min-w-[46px] text-[13px] text-primary-deep sm:min-w-[60px] sm:text-[15px] md:text-base">
+          <span className="font-numeric-hud min-w-[38px] text-[13px] text-primary-deep sm:min-w-[60px] sm:text-[15px] md:text-base">
             {human?.cash.toLocaleString('en-US') ?? 0}
           </span>
           {gameState.options.endlessMode ? (
@@ -99,11 +99,11 @@ export function BoardTopBar({
 
         {/* 建材 & 秘晶 */}
         <div className="font-numeric-badge flex shrink-0 items-center gap-1.5 text-[11px] text-ink-primary sm:gap-2 sm:text-[12px]">
-          <span className="inline-flex min-w-[26px] items-center gap-0.5" aria-label="建材">
+          <span className="inline-flex min-w-[22px] items-center gap-0.5 sm:min-w-[26px]" aria-label="建材">
             <AtlasIcon id="badge_timber" size={12} className="shrink-0 sm:h-[13px] sm:w-[13px]" />
             <span>{human?.timber ?? 0}</span>
           </span>
-          <span className="inline-flex min-w-[26px] items-center gap-0.5" aria-label="秘晶">
+          <span className="inline-flex min-w-[22px] items-center gap-0.5 sm:min-w-[26px]" aria-label="秘晶">
             <AtlasIcon id="badge_crystal" size={12} className="shrink-0 sm:h-[13px] sm:w-[13px]" />
             <span>{human?.crystal ?? 0}</span>
           </span>
@@ -119,21 +119,35 @@ export function BoardTopBar({
           aria-label={`查看区域印章进度 ${human?.stamps.length ?? 0}/5${detail ? '，' + detail : ''}`}
           title={detail || '区域印章与回港收益'}
           onClick={onToggleStamps}
-          className={`atlas-focus-ring font-numeric-badge inline-flex h-8 shrink-0 cursor-pointer items-center gap-0.5 rounded-xl px-1 text-[11px] transition-colors sm:gap-1 sm:px-2 sm:text-[12px] md:h-9 md:px-2.5 ${
+          className={`atlas-focus-ring font-numeric-badge relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-0.5 rounded-xl px-1 text-[11px] transition-colors sm:gap-1 sm:px-2 sm:text-[12px] md:h-9 md:px-2.5 ${
             activePopover === 'stamps'
               ? 'bg-primary/25 text-ink-primary'
               : (human?.stamps.length ?? 0) >= 5
                 ? 'bg-warning-soft text-warning ring-1 ring-primary/70'
-                : (human?.stamps.length ?? 0) >= 3
-                  ? 'bg-primary/15 text-primary-deep hover:bg-primary/25'
-                  : 'text-ink-primary hover:bg-surface-cloud/80'
+                : ready
+                  ? 'bg-success-soft text-success ring-1 ring-success/60'
+                  : (human?.stamps.length ?? 0) >= 3
+                    ? 'bg-primary/15 text-primary-deep hover:bg-primary/25'
+                    : 'text-ink-primary hover:bg-surface-cloud/80'
           }`}
         >
           <AtlasIcon id="tile_checkpoint" size={13} className="shrink-0 sm:h-3.5 sm:w-3.5" />
           <span className="flex flex-col items-center leading-tight xl:flex-row xl:gap-1.5">
             <span>{human?.stamps.length ?? 0}/5</span>
-            {voyageLabel && <span className={ready ? 'text-success' : 'text-primary-deep'}>{voyageLabel}</span>}
+            {voyageLabel && (
+              <span className={`hidden sm:inline ${ready ? 'text-success' : 'text-primary-deep'}`}>
+                {voyageLabel}
+              </span>
+            )}
           </span>
+          {voyageLabel && (
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute top-1 right-0.5 h-1.5 w-1.5 rounded-full ring-1 ring-surface-parchment sm:hidden ${
+                ready ? 'bg-success' : tide ? 'bg-crystal' : 'bg-primary'
+              }`}
+            />
+          )}
         </button>
       </div>
 

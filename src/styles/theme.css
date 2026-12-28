@@ -400,12 +400,6 @@
   }
 }
 
-.board-top-bar button {
-  min-width: 44px;
-  min-height: 44px;
-  justify-content: center;
-}
-
 @media (width < 640px) {
   .lobby-resume {
     flex-direction: row;
@@ -419,11 +413,6 @@
     max-width: 43%;
     padding-inline: 0.75rem;
     white-space: normal;
-  }
-
-  .board-top-bar {
-    height: auto;
-    min-height: 46px;
   }
 }
 
@@ -446,22 +435,6 @@
     min-height: 44px;
     min-width: 0;
     padding-inline: 0.25rem;
-  }
-
-  .board-top-bar {
-    flex-direction: column;
-    gap: 0;
-  }
-
-  .board-top-bar > .hud-top-landscape-compact {
-    width: 100%;
-    justify-content: space-evenly;
-    padding-block: 0;
-  }
-
-  [data-popover-root="true"][role="dialog"].atlas-animate-popover {
-    top: calc(var(--safe-top, 0px) + 6.5rem);
-    max-height: calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 7rem);
   }
 }
 
