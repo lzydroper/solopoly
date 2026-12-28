@@ -1,4 +1,6 @@
-import { Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { bakeSurface } from './islandSurface.ts';
+import { Container, Graphics, Text, TextStyle, type Texture } from 'pixi.js';
+import { drawCliffs, landmark, landmarkDetail, landmarkSite, islandTitleX, floatingShard } from './islandArt.ts';
 import { APP_COPY } from '../../config/copyTemplates.ts';
 import { ISLAND_DEFINITIONS } from '../../config/entities.ts';
 import type { MapDefinition, MapNode } from '../../config/mapArchipelagoV2.ts';
@@ -59,8 +61,14 @@ interface AnimatedIslet {
 export class IslandTerrainLayer {
   readonly container = new Container();
   private builtKey: string | null = null;
+  private readonly accents: ((elapsed: number) => void)[] = [];
   private readonly animatedIslets: AnimatedIslet[] = [];
   private elapsed = 0;
+  readonly titleLayer = new Container();
+  private readonly surfaces: Texture[] = [];
+  private labels: Container[] = [];
+  private details: Graphics | null = null;
+  private zoom = 1;
 
   private readonly parchmentTitleStyle = new TextStyle({
     fontFamily: '"Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif',
@@ -83,6 +91,8 @@ export class IslandTerrainLayer {
   constructor() {
     this.container.label = 'IslandTerrainLayer';
     this.container.eventMode = 'none';
+    this.titleLayer.eventMode = 'none';
+    this.titleLayer.label = 'IslandTitles';
   }
 
   render(map: MapDefinition, theme: BoardTheme): void {
@@ -91,8 +101,10 @@ export class IslandTerrainLayer {
       return;
     }
     this.builtKey = key;
+    this.accents.length = 0;
     this.animatedIslets.length = 0;
-    const removed = this.container.removeChildren();
+    const removed = [...this.container.removeChildren(), ...this.titleLayer.removeChildren()];
+    this.disposeSurfaces();
     for (const child of removed) {
       child.destroy({ children: true, texture: false, textureSource: false });
     }
@@ -104,6 +116,11 @@ export class IslandTerrainLayer {
       byIsland.set(node.islandId, arr);
     }
 
+    this.labels = [];
+    this.details = new Graphics();
+    const relief = new Container();
+    const surfaces = new Container();
+    this.container.addChild(surfaces, relief, this.details);
     const terrainGfx = new Graphics();
     const isAstral = theme === 'astral';
 
@@ -122,8 +139,35 @@ export class IslandTerrainLayer {
       const innerHull = computeIslandHullPolygon(nodes, 42);
       const smoothInner = computeSmoothIslandCurve(innerHull, 8, 0.03);
 
+      const pal = ASTRAL_ISLAND_COLORS[islandId];
+      const rock = isAstral ? pal.fill : PARCHMENT_CLIFF_COLORS[islandId];
+      drawCliffs(terrainGfx, smoothOuter, pal.rim, rock, isAstral);
+      const surface = bakeSurface(islandId, smoothOuter, nodes, isAstral, islandIndex);
+      if (surface) {
+        surfaces.addChild(surface);
+        this.surfaces.push(surface.texture);
+      }
+      const site = landmarkSite(nodes, outerHull, map);
+      if (site.space >= 14) {
+        const model = new Container();
+        model.addChild(landmark(islandId, pal.rim, isAstral));
+        model.position.set(site.x, site.y + 4);
+        model.scale.set(Math.min(1.14, site.space / 38));
+        const accent = landmarkDetail(model, islandId);
+        accent(0.4);
+        this.accents.push(accent);
+        relief.addChild(model);
+      }
+      for (let i = 0; i < smoothInner.length; i += 3) {
+        const { x, y } = smoothInner[i]!;
+        if (nodes.some(n => Math.hypot(x - n.x, y - n.y) < 46)) continue;
+        for (let j = 0; j < 3; j++) {
+          const px = x + j * 6, h = 5 + (i * 7 + j * 5) % 12;
+          this.details.poly([px - 5,y,px,y-h,px+4,y-2]).fill({ color: isAstral ? pal.glow : INK_PRIMARY, alpha: 0.56 });
+          this.details.poly([px-5,y,px,y-h,px,y-3]).fill({ color: 0xfff4d5, alpha: 0.5 });
+        }
+      }
       if (isAstral) {
-        const pal = ASTRAL_ISLAND_COLORS[islandId];
         // 1. 柔和外扩散星域光晕（3 层渐弱）
         const haloOuter = computeSmoothIslandCurve(computeIslandHullPolygon(nodes, 94), 8, 0.04);
         drawFlatPolygon(terrainGfx, haloOuter);
@@ -135,7 +179,7 @@ export class IslandTerrainLayer {
 
         // 2. 深邃星域主体 + 极细发光星轨边
         drawFlatPolygon(terrainGfx, smoothOuter);
-        terrainGfx.fill({ color: pal.fill, alpha: 0.72 });
+        terrainGfx.fill({ color: pal.fill, alpha: 0.96 });
         terrainGfx.stroke({ color: pal.rim, width: 1.6, alpha: 0.45 });
 
         // 3. 内部星轨细环
@@ -175,23 +219,7 @@ export class IslandTerrainLayer {
       // 5. 围绕岛屿的伴生漂浮碎石 / 发光晶簇
       const islets = computeFloatingIslets(outerHull, islandIndex * 97 + 13);
       for (const spec of islets) {
-        const g = new Graphics();
-        if (isAstral) {
-          const pal = ASTRAL_ISLAND_COLORS[islandId];
-          g.ellipse(0, 0, spec.rx * 1.45, spec.ry * 1.45);
-          g.fill({ color: pal.glow, alpha: 0.18 });
-          g.ellipse(0, 0, spec.rx, spec.ry);
-          g.fill({ color: pal.fill, alpha: 0.88 });
-          g.stroke({ color: pal.rim, width: 1.1, alpha: 0.6 });
-        } else {
-          g.ellipse(2, 5, spec.rx * 0.95, spec.ry * 0.85);
-          g.fill({ color: 0x3a516b, alpha: 0.12 });
-          g.ellipse(1, 2.5, spec.rx, spec.ry);
-          g.fill({ color: PARCHMENT_CLIFF_COLORS[islandId], alpha: 0.92 });
-          g.ellipse(0, 0, spec.rx, spec.ry * 0.85);
-          g.fill({ color: PARCHMENT_ISLAND_COLORS[islandId], alpha: 0.96 });
-          g.stroke({ color: INK_PRIMARY, width: 1.1, alpha: 0.45 });
-        }
+        const g = floatingShard(spec.rx, spec.ry, pal.rim, rock, isAstral);
         g.position.set(spec.x, spec.y);
         this.container.addChild(g);
         this.animatedIslets.push({
@@ -209,32 +237,51 @@ export class IslandTerrainLayer {
         if (n.y < minY) minY = n.y;
         sumX += n.x;
       }
-      const titleText = isAstral
-        ? `✦ ${ISLAND_DEFINITIONS[islandId].name} ✦`
-        : ISLAND_DEFINITIONS[islandId].name;
-      const textResolution = computeMapTextResolution();
+      const title = ISLAND_DEFINITIONS[islandId].name;
       const label = new Text({
-        text: titleText,
+        text: title,
         style: isAstral ? this.astralTitleStyle : this.parchmentTitleStyle,
-        resolution: textResolution,
+        resolution: computeMapTextResolution(),
       });
-      label.anchor.set(0.5, 1);
-      label.alpha = isAstral ? 0.9 : 0.86;
-      label.position.set(sumX / nodes.length, minY - 52);
-      this.container.addChild(label);
+      label.anchor.set(0.5, 0.5);
+      const width = title.length * 19 + 21;
+      const w = width / 2;
+      const plate = new Graphics();
+      const trim = isAstral ? pal.rim : BORDER_BRONZE;
+      plate.poly([-w - 9, 0, -w, -14, w, -14, w + 9, 0, w, 14, -w, 14])
+        .fill({ color: isAstral ? 0x10172f : 0xfff4d7, alpha: 0.96 })
+        .stroke({ color: trim, width: 1.45, alpha: 0.94 });
+      for (const x of [-w, w]) {
+        plate.poly([x, -5, x + 3, 0, x, 5, x - 3, 0]).fill(trim);
+      }
+      const titleRoot = new Container();
+      titleRoot.addChild(plate, label);
+      const y = minY - 63;
+      titleRoot.position.set(islandTitleX(map, sumX / nodes.length, y, w + 12), y);
+      this.labels.push(titleRoot);
+      this.titleLayer.addChild(titleRoot);
 
       islandIndex += 1;
     }
 
     this.container.addChildAt(terrainGfx, 0);
+    this.setZoom(this.zoom);
+  }
+
+  setZoom(zoom: number): void {
+    this.zoom = zoom;
+    if (this.details) this.details.visible = zoom >= 1.08;
+    for (const label of this.labels) label.scale.set(Math.max(1, Math.min(2.4, 0.74 / zoom)));
+    for (const { gfx } of this.animatedIslets) gfx.visible = zoom >= 0.62;
   }
 
   update(deltaSeconds: number, reducedMotion: boolean): void {
-    if (reducedMotion || deltaSeconds <= 0 || this.animatedIslets.length === 0) {
+    if (this.zoom < 0.62 || reducedMotion || deltaSeconds <= 0 || this.animatedIslets.length === 0) {
       return;
     }
     const dt = deltaSeconds > 0.08 ? 0.08 : deltaSeconds;
     this.elapsed += dt;
+    for (let i = 0; i < this.accents.length; i++) this.accents[i]!(this.elapsed);
     for (let i = 0; i < this.animatedIslets.length; i += 1) {
       const item = this.animatedIslets[i]!;
       item.gfx.position.y = item.baseY + Math.sin(this.elapsed * 1.4 + item.phase) * item.amp;
@@ -291,8 +338,8 @@ export class IslandTerrainLayer {
    * 藏于左下角开阔云海处的古典海图题铭（随缩放自然显隐，替代顶栏游戏名）。
    */
   private addCartographicCartouche(gfx: Graphics, isAstral: boolean): void {
-    const x = -562;
-    const y = 504;
+    const x = -585;
+    const y = 580;
     const lineColor = isAstral ? GOLD_BRIGHT : BORDER_BRONZE;
     const inkColor = isAstral ? GOLD_BRIGHT : INK_PRIMARY;
     const subColor = isAstral ? 0x9bb7e0 : 0x5c4734;
@@ -341,8 +388,18 @@ export class IslandTerrainLayer {
     this.container.addChild(subtitle);
   }
 
+  private disposeSurfaces(): void {
+    for (const texture of this.surfaces) texture.destroy(true);
+    this.surfaces.length = 0;
+  }
+
   dispose(): void {
     this.container.destroy({ children: true, texture: false, textureSource: false });
+    this.titleLayer.destroy({ children: true });
+    this.labels.length = 0;
+    this.details = null;
+    this.accents.length = 0;
+    this.disposeSurfaces();
     this.animatedIslets.length = 0;
   }
 }

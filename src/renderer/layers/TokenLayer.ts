@@ -1,15 +1,52 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { getPlayerCrestIconId } from '../../assets/svg/index.ts';
-import { getPlayerColorHex } from '../../config/aiProfiles.ts';
+import { getPlayerColorHex, getPlayerCrestId } from '../../config/aiProfiles.ts';
 import { FIXED_PLAYBACK_MS } from '../../config/constants.ts';
 import type { MapNode } from '../../config/mapArchipelagoV2.ts';
 import type { GameState } from '../../engine/state.ts';
 import type { NodeId, PlayerId } from '../../types/ids.ts';
 import type { TextureAtlasCache } from '../TextureAtlasCache.ts';
 
+// 球囊、悬索、龙骨和随宝库成长的风帆、引擎与晶核。
+function airship(color: number, level: number, crest: ReturnType<typeof getPlayerCrestId>, active: boolean) {
+  const g = new Graphics();
+  const rim = active ? 0xffda77 : 0xfff1cf;
+  const ink = 0x131b34;
+  const hull = crest === 'flame' ? 0x596279 : crest === 'gem' ? 0xd69133 : crest === 'fox' ? 0x44355c : 0x85432b;
+  const length = crest === 'fox' ? 31 : crest === 'gem' ? 28 : 25;
+  const rig = (pts: number[], fill: number) =>
+    g.poly(pts).fill(fill).stroke({ color: ink, width: 3.4, join: 'round' }).stroke({ color: rim, width: 1.4 });
+  if (level >= 3 || crest === 'astrolabe') {
+    rig([-12, -6, -28, -32, 2, -18, 25, -26, 12, -4], color);
+    g.poly([-16,-23,1,-15,15,-20,8,-11]).fill(0xffebb0);
+  }
+  rig([-15,-14,-32,-24,-28,-9,-35,1,-14,-2], color);
+  g.poly([-30,-21,-21,-15,-27,-13]).fill(rim);
+  if (crest === 'flame') rig([-24,6,-30,1,-20,0,-14,4,18,3,30,-1,17,14,-17,14], hull);
+  if (crest === 'fox') rig([8,1,39,-2,12,14,-9,13], hull);
+  for (const x of [-14, 14]) g.moveTo(x,-2).lineTo(x * 0.62,13).stroke({ color: rim, width: 1.6 });
+  rig([-18,8,9,8,length-3,4,12,17,-10,17], hull);
+  g.poly([-14,12,11,13,18,9,12,16,-10,16]).fill({ color: ink, alpha: 0.5 });
+  for (let i = 0; i < level; i++) g.circle(-8 + 4 * i, 12, 1.4).fill(0xffe89d);
+  g.ellipse(0,-10,length,14.5).fill(color).stroke({ color: ink, width: 5 });
+  g.ellipse(0,-10,length,14.5).stroke({ color: rim, width: 2 });
+  // 上方亮瓣和下半球阴影让气囊在地图全景中仍有明确体积。
+  g.moveTo(-length + 2,-10).bezierCurveTo(-15,-1,12,-2,length - 2,-11)
+    .bezierCurveTo(length - 3,6,-length + 3,9,-length + 2,-10).fill({ color: ink, alpha: 0.36 });
+  g.ellipse(-3,-17,16,4.5).fill({ color: 0xffffff, alpha: 0.28 });
+  g.ellipse(-9,-19,7,1.8).fill({ color: 0xfffada, alpha: 0.65 });
+  for (const x of [-14,14]) {
+    g.moveTo(x,-22).quadraticCurveTo(x * 1.4,-10,x,2).stroke({ color: rim, width: 1.6 });
+  }
+  if (level >= 2) g.roundRect(-25,5,10,9,3).fill(0x5ad5ef).stroke({ color: rim, width: 2 });
+  if (level >= 4) rig([18,-9,28,-18,36,-9,28,0], 0x74eafa);
+  if (level >= 5 || crest === 'astrolabe') g.ellipse(0,-10,34,19).stroke({ color: 0xffd376, width: 1.8 });
+  g.circle(0,-10,11).fill(color).stroke({ color: rim, width: 1.5 });
+  return g;
+}
+
 const INK_PRIMARY = 0x3a2b1f;
 const GOLD_PRIMARY = 0xd4942a;
-const SURFACE_CLOUD = 0xfffdf7;
 const TOKEN_STEP_DURATION_SEC = FIXED_PLAYBACK_MS.STEP_MS / 1000;
 const TOKEN_SLIDE_DURATION_SEC = 0.18;
 
@@ -17,6 +54,15 @@ interface TokenAnimState {
   readonly nodeContainer: Container;
   readonly pulseRing: Graphics;
   readonly bodyContainer: Container;
+  readonly trail: Graphics;
+  readonly shadow: Graphics;
+  readonly pennant: Graphics;
+  ship: Graphics;
+  crest: Sprite;
+  compact: boolean;
+  model: Container;
+  vault: number;
+  facing: number;
   isActive: boolean;
   lastRenderedActive: boolean;
   lastRenderedHasCrest: boolean;
@@ -76,13 +122,17 @@ export class TokenLayer {
       const node = nodeLookup.get(nodeId);
       if (!node) continue;
 
+      // 同格时让行动者领航，其余船只缩成一列独立的徽章，避免球囊与悬索堆叠。
+      const leader = state.phase === 'GAME_OVER' ? -1 : occupants.indexOf(state.activePlayerId);
+      const crewCount = occupants.length - (leader >= 0 ? 1 : 0);
       occupants.forEach((playerId, idx) => {
-        const angle = (Math.PI * 2 * idx) / Math.max(1, occupants.length) - Math.PI / 2;
-        const offset = occupants.length > 1 ? 15 : 0;
-        const tx = node.x + Math.cos(angle) * offset;
-        const ty = node.y + Math.sin(angle) * offset;
-        const isActive = playerId === state.activePlayerId && state.phase !== 'GAME_OVER';
-        const tokenRadius = isActive ? 13.5 : 10.5;
+        const isActive = idx === leader;
+        const compact = !isActive && occupants.length > 1;
+        const slot = idx - (leader >= 0 && idx > leader ? 1 : 0);
+        const spacing = Math.min(21, 76 / Math.max(1, crewCount - 1));
+        const tx = node.x + (compact ? spacing * (slot - (crewCount - 1) / 2) : 0);
+        const ty = node.y + (leader < 0 || occupants.length === 1 ? 0 : isActive ? -15 : 15);
+        const vault = state.players[playerId]!.vaultLevel;
 
         const tex = textureCache.get(getPlayerCrestIconId(playerId, state.playerOrder));
         const hasCrest = tex !== Texture.EMPTY;
@@ -94,13 +144,28 @@ export class TokenLayer {
           const nodeContainer = new Container();
           const pulseRing = new Graphics();
           const bodyContainer = new Container();
-          nodeContainer.addChild(pulseRing, bodyContainer);
+          const model = new Container();
+          const color = getPlayerColorHex(playerId, state.playerOrder);
+          const pennant = new Graphics();
+          pennant.circle(0, 0, 10).fill(color).stroke({ color: 0x101529, width: 3 });
+          pennant.circle(0, 0, 9).stroke({ color: 0xffeabb, width: 1.5 });
+          const shadow = new Graphics();
+          shadow.ellipse(0, 16, 19, 5).fill({ color: INK_PRIMARY, alpha: 0.48 });
+          const base = new Container();
+          base.addChild(shadow, pulseRing);
+          const trail = new Graphics();
+          trail.poly([-13,-8,-57,-4,-13,-1]).fill(0x9cdeff);
+          trail.poly([-8,4,-43,8,-10,9]).fill(0xffcf62);
+          trail.visible = false;
+          nodeContainer.addChild(base, bodyContainer);
           nodeContainer.position.set(tx, ty);
           this.container.addChild(nodeContainer);
           anim = {
             nodeContainer,
             pulseRing,
-            bodyContainer,
+            bodyContainer, model, trail, vault, facing: 1, compact, shadow, pennant,
+            ship: airship(color, vault, getPlayerCrestId(playerId, state.playerOrder), isActive),
+            crest: new Sprite(tex),
             isActive,
             lastRenderedActive: !isActive,
             lastRenderedHasCrest: !hasCrest,
@@ -119,6 +184,7 @@ export class TokenLayer {
           const nodeChanged = anim.lastNodeId !== nodeId;
           anim.lastNodeId = nodeId;
           if (nodeChanged) {
+            if (Math.abs(tx - anim.x) > 4) anim.facing = tx < anim.x ? -1 : 1;
             // 跨节点移动：触发与 250ms/步严格同步的抛物线跳跃过渡
             anim.startX = anim.x;
             anim.startY = anim.y;
@@ -127,7 +193,7 @@ export class TokenLayer {
             anim.hopProgress = 0;
             anim.isNodeHop = true;
           } else if (Math.hypot(tx - anim.targetX, ty - anim.targetY) > 1.5) {
-            // 同格旁观棋子让位（0 ↔ 15px）：纯水平微移，绝不触发 18px 抛物线误跳
+            // 同格旁观棋子只平移让位，不触发跨地块跳跃
             anim.startX = anim.x;
             anim.startY = anim.y;
             anim.targetX = tx;
@@ -137,10 +203,11 @@ export class TokenLayer {
           }
         }
         anim.isActive = isActive;
+        anim.compact = compact;
 
         // 仅在首次创建、激活态变更或纹章纹理就绪态变更时重建棋子视觉子容器
         const needsVisualRebuild =
-          isNew ||
+          isNew || anim.vault !== vault ||
           anim.lastRenderedActive !== isActive ||
           anim.lastRenderedHasCrest !== hasCrest;
 
@@ -148,49 +215,35 @@ export class TokenLayer {
           anim.lastRenderedActive = isActive;
           anim.lastRenderedHasCrest = hasCrest;
 
+          anim.vault = vault;
           anim.pulseRing.clear();
-          if (isActive) {
-            anim.pulseRing.circle(0, 0, tokenRadius + 4.5);
-            anim.pulseRing.stroke({ color: GOLD_PRIMARY, width: 2.6, alpha: 0.9 });
-            anim.pulseRing.circle(0, 0, tokenRadius + 1.5);
-            anim.pulseRing.fill({ color: GOLD_PRIMARY, alpha: 0.16 });
-            anim.pulseRing.visible = true;
-          } else {
-            anim.pulseRing.visible = false;
-            anim.bodyContainer.position.set(0, 0);
-            anim.bodyContainer.scale.set(1);
+          anim.pulseRing.alpha = 0.72;
+          anim.pulseRing.scale.set(1);
+          if (isActive) anim.pulseRing.ellipse(0, 14, 23, 8).stroke({ color: GOLD_PRIMARY, width: 2.5 });
+          anim.bodyContainer.position.set(0, 0);
+          anim.bodyContainer.scale.set(1);
+          if (!isNew) {
+            anim.model.removeChildren();
+            anim.model.destroy();
+            anim.ship.destroy();
+            const color = getPlayerColorHex(playerId, state.playerOrder);
+            anim.ship = airship(color, vault, getPlayerCrestId(playerId, state.playerOrder), isActive);
+            anim.model = new Container();
           }
-
-          const removed = anim.bodyContainer.removeChildren();
-          for (const child of removed) {
-            child.destroy({ children: true, texture: false, textureSource: false });
-          }
-
-          const tokenGfx = new Graphics();
-          tokenGfx.ellipse(0, tokenRadius - 1, tokenRadius * 0.9, tokenRadius * 0.42);
-          tokenGfx.fill({ color: INK_PRIMARY, alpha: 0.28 });
-
-          if (isActive) {
-            tokenGfx.circle(0, 0, tokenRadius + 3.2);
-            tokenGfx.stroke({ color: GOLD_PRIMARY, width: 2, alpha: 0.88 });
-          }
-
-          tokenGfx.circle(0, 0, tokenRadius);
-          tokenGfx.fill({ color: getPlayerColorHex(playerId, state.playerOrder) });
-          tokenGfx.stroke({
-            color: isActive ? GOLD_PRIMARY : SURFACE_CLOUD,
-            width: isActive ? 2.8 : 2,
-          });
-          anim.bodyContainer.addChild(tokenGfx);
-
-          if (hasCrest) {
-            const crest = new Sprite(tex);
-            crest.anchor.set(0.5);
-            crest.width = tokenRadius * 1.55;
-            crest.height = tokenRadius * 1.55;
-            anim.bodyContainer.addChild(crest);
-          }
+          anim.crest.texture = tex;
+          anim.crest.anchor.set(0.5);
+          anim.crest.visible = hasCrest;
+          anim.model.addChild(anim.trail, anim.ship, anim.pennant, anim.crest);
+          anim.bodyContainer.addChild(anim.model);
         }
+        anim.model.scale.set(compact ? 1 : isActive ? 1.05 : 0.83);
+        anim.model.scale.x *= anim.facing;
+        anim.shadow.visible = !compact;
+        anim.pennant.visible = compact;
+        anim.ship.visible = !compact;
+        anim.crest.position.y = compact ? 0 : -10;
+        anim.crest.width = anim.crest.height = compact ? 15 : 18;
+        anim.crest.scale.x = anim.crest.scale.y * anim.facing;
       });
     }
 
@@ -247,10 +300,17 @@ export class TokenLayer {
     this.elapsed += dt;
 
     for (const anim of this.animMap.values()) {
+      if (anim.hopProgress >= 1) anim.trail.visible = false;
       if (anim.hopProgress < 1) {
         const duration = anim.isNodeHop ? TOKEN_STEP_DURATION_SEC : TOKEN_SLIDE_DURATION_SEC;
         anim.hopProgress = Math.min(1, anim.hopProgress + dt / duration);
         const t = anim.hopProgress;
+        const tilt = !reducedMotion && anim.isNodeHop && t < 1 ? Math.sin(Math.PI * t) : 0;
+        anim.trail.visible = !anim.compact && tilt > 0;
+        anim.trail.alpha = tilt * 0.85;
+        anim.model.rotation = -0.18 * tilt * anim.facing;
+        anim.shadow.scale.set(1 - 0.32 * tilt);
+        anim.shadow.alpha = 1 - 0.52 * tilt;
         // 减少动态模式下关闭抛物线弹跳与缩放，保持与桌面一致的平滑平移节奏（不瞬移）
         const ease = reducedMotion ? t : 1 - (1 - t) * (1 - t);
         anim.x = anim.startX + (anim.targetX - anim.startX) * ease;
@@ -276,7 +336,7 @@ export class TokenLayer {
           anim.pulseRing.alpha = 0.72;
         } else {
           // 当前行动棋子轻快呼吸跳动 + 脚底扩散脉冲金环
-          const bob = Math.abs(Math.sin(this.elapsed * 3.8)) * 5;
+          const bob = (1 + Math.sin(this.elapsed * 2.4)) * 2;
           const breathe = 1 + Math.sin(this.elapsed * 3.8) * 0.045;
           anim.bodyContainer.position.set(0, -bob);
           anim.bodyContainer.scale.set(breathe);

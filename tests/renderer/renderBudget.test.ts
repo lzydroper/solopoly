@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ParticleContainer, Texture } from 'pixi.js';
+import { ParticleContainer, Text, Texture } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
 import { ARCHIPELAGO_V2_MAP, type MapNode } from '../../src/config/mapArchipelagoV2.ts';
@@ -8,6 +8,8 @@ import { detectPlatformConfig } from '../../src/config/platform.ts';
 import { createInitialGameState, type GameConfig, type GameState } from '../../src/engine/state.ts';
 import { BoardRenderer } from '../../src/renderer/BoardRenderer.ts';
 import { buildJunctionHighlightMap } from '../../src/renderer/boardVisualModel.ts';
+import { CueLayer } from '../../src/renderer/layers/CueLayer.ts';
+import { NodeTileLayer } from '../../src/renderer/layers/NodeTileLayer.ts';
 import { TokenLayer } from '../../src/renderer/layers/TokenLayer.ts';
 import {
   computeParticleBudget,
@@ -250,6 +252,52 @@ describe('Story 5.2 — 渲染热路径分层脏检查、ParticleContainer 粒�
     cache.dispose();
   });
 
+  it('全图仅保留危险徽标，缩放和重新绘制后恢复地名、等级和过路费', () => {
+    const base = makeState();
+    const state: GameState = {
+      ...base,
+      nodes: { ...base.nodes, harbor_02: {
+        ...base.nodes.harbor_02!, ownerId: 'crimson', level: 4, evolution: 'fortress',
+      } },
+    };
+    const layer = new NodeTileLayer();
+    const cache = new TextureAtlasCache({ rasterizer: async () => Texture.WHITE });
+    const draw = () => layer.render(TEST_CONFIG, state, null, null, cache, {
+      onNodeTap: () => {}, wasDragGesture: () => false,
+    });
+    const tile = () => layer.container.children[TEST_CONFIG.map.nodes.findIndex(n => n.id === 'harbor_02')]!;
+    const texts = () => tile().children.filter(c => c.visible && c instanceof Text).map(c => (c as Text).text);
+    const warning = () => tile().children.find(c => c.label === 'OverviewTollWarning')!;
+    draw();
+    expect(texts()).toEqual(expect.arrayContaining(['西栈金矿', 'MAX', expect.stringMatching(/^\d+$/)]));
+    expect(warning().visible).toBe(false);
+    layer.setZoom(0.5);
+    expect(warning().visible).toBe(true);
+    expect(texts()).toEqual([]);
+    draw();
+    expect(texts()).toEqual([]);
+    layer.setZoom(1);
+    expect(texts()).toContain('MAX');
+    expect(warning().visible).toBe(false);
+    layer.dispose();
+    cache.dispose();
+  });
+
+  it('减少动态时保留静态地图标记，浮桥演出和过期标记及时释放', () => {
+    const cues = new CueLayer();
+    const map = TEST_CONFIG.map;
+    const lookup = new Map(map.nodes.map(n => [n.id, n]));
+    cues.signal(map.nodes[0]!, '标记', true);
+    cues.play({ type: 'bridge:toggled', playerId: 'human', bridgeId: map.bridges[0]!.id, isOpen: false }, map, lookup);
+    expect(cues.container.children.length).toBeGreaterThan(1);
+    cues.update(0.016, true);
+    expect(cues.container.children).toHaveLength(1);
+    cues.update(3.5, true);
+    expect(cues.container.children).toHaveLength(0);
+    cues.clear();
+    cues.container.destroy();
+  });
+
   it('VfxLayer 粒子池基于 PixiJS v8 ParticleContainer，严守桌面 64 / 移动 32 (50%) / reduced-motion 0 预算', () => {
     expect(computeParticleBudget(false, false)).toBe(DESKTOP_PARTICLE_BUDGET);
     expect(computeParticleBudget(true, false)).toBe(MOBILE_PARTICLE_BUDGET);
@@ -283,6 +331,40 @@ describe('Story 5.2 — 渲染热路径分层脏检查、ParticleContainer 粒�
     vfx.dispose();
   });
 
+  it('回港汇流只从未抵押领地发出，和爆金币共用预算，减少动态时立即释放', () => {
+    const vfx = new VfxLayer();
+    const state = makeState();
+    const nodes = Object.fromEntries(Object.entries(state.nodes).map(([id, n]) => [
+      id, { ...n, ownerId: 'human', mortgaged: id !== 'harbor_02' },
+    ]));
+    const owned = { ...state, nodes };
+    const map = TEST_CONFIG.map;
+    vfx.convergeToHarbor(map, owned, 'crimson', false, false);
+    vfx.convergeToHarbor(map, owned, 'human', true, true);
+    expect(vfx.getActiveParticleCount()).toBe(0);
+    vfx.convergeToHarbor(map, owned, 'human', true, false);
+    expect(vfx.getActiveParticleCount()).toBe(1);
+    const particle = vfx.particleHost.particleChildren[0]!;
+    const x = particle.x;
+    vfx.update(0.08);
+    expect(particle.x).not.toBe(x);
+    for (let i = 0; i < 7; i++) vfx.update(0.08);
+    expect(vfx.getActiveParticleCount()).toBe(0);
+
+    const empire = {
+      ...state, nodes: Object.fromEntries(Object.entries(nodes).map(([id, n]) => [id, { ...n, mortgaged: false }])),
+    };
+    vfx.convergeToHarbor(map, empire, 'human', true, false);
+    expect(vfx.getActiveParticleCount()).toBe(MOBILE_PARTICLE_BUDGET / 2);
+    vfx.spawnBurst(0, 0, 0xffc453, 64, true, false);
+    vfx.convergeToHarbor(map, empire, 'human', true, false);
+    expect(vfx.getActiveParticleCount()).toBe(MOBILE_PARTICLE_BUDGET);
+    vfx.update(0.016, true);
+    expect(vfx.getActiveParticleCount()).toBe(0);
+    expect(vfx.particleHost.particleChildren).toHaveLength(DESKTOP_PARTICLE_BUDGET);
+    vfx.dispose();
+  });
+
   it('computeMapTextResolution 在移动端严格 ≤ 2、桌面端严格 ≤ 3，且 detectPlatformConfig 封顶 DPR ≤ 2', () => {
     const mobileHiDpi = detectPlatformConfig(390, 844, 3);
     expect(mobileHiDpi.isMobile).toBe(true);
@@ -301,7 +383,7 @@ describe('Story 5.2 — 渲染热路径分层脏检查、ParticleContainer 粒�
     expect(computeMapTextResolution(desktop1x)).toBeLessThanOrEqual(3);
   });
 
-  it('BoardRenderer.dispose() 完整释放全部 7 个图层容器并保持幂等安全', () => {
+  it('BoardRenderer.dispose() 完整释放全部图层容器并保持幂等安全', () => {
     const renderer = new BoardRenderer();
     renderer.dispose();
     // 二次调用应安全幂等，不抛异常

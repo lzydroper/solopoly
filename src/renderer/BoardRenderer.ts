@@ -19,6 +19,8 @@ import { FogSecretLayer } from './layers/FogSecretLayer.ts';
 import { IslandTerrainLayer } from './layers/IslandTerrainLayer.ts';
 import { NodeTileLayer } from './layers/NodeTileLayer.ts';
 import { SkyCloudLayer } from './layers/SkyCloudLayer.ts';
+import { CueLayer } from './layers/CueLayer.ts';
+import { NavigationLayer } from './layers/NavigationLayer.ts';
 import { TokenLayer } from './layers/TokenLayer.ts';
 import { TopologyOverlayLayer, type BridgeClickInfo } from './layers/TopologyOverlayLayer.ts';
 import { VfxLayer } from './layers/VfxLayer.ts';
@@ -76,6 +78,13 @@ export class BoardRenderer {
   private readonly topologyOverlayLayer = new TopologyOverlayLayer();
   private readonly nodeTileLayer = new NodeTileLayer();
   private readonly fogSecretLayer = new FogSecretLayer();
+  private readonly cues = new CueLayer();
+  private offCue?: () => void;
+  private offSignal?: () => void;
+  private readonly navigation = new NavigationLayer();
+  private lastZoom = -1;
+  private lastGoal: NodeId | null = null;
+  private lastNavigationState: GameState | null = null;
   private readonly tokenLayer = new TokenLayer();
   private readonly vfxLayer = new VfxLayer();
 
@@ -139,6 +148,12 @@ export class BoardRenderer {
     }
 
     this.camera?.update(dtSec, effectiveReduced);
+    const zoom = this.world.scale.x;
+    if (zoom !== this.lastZoom) {
+      this.islandTerrainLayer.setZoom(zoom);
+      this.nodeTileLayer.setZoom(zoom);
+      this.lastZoom = zoom;
+    }
     this.skyCloudLayer.update(
       dtSec,
       effectiveReduced,
@@ -150,6 +165,8 @@ export class BoardRenderer {
     this.islandTerrainLayer.update(dtSec, effectiveReduced);
     this.topologyOverlayLayer.update(dtSec, effectiveReduced);
     this.nodeTileLayer.update(dtSec, effectiveReduced);
+    this.cues.update(dtSec, effectiveReduced);
+    this.navigation.update(dtSec, effectiveReduced);
     this.vfxLayer.update(dtSec, effectiveReduced);
   };
 
@@ -217,10 +234,13 @@ export class BoardRenderer {
     this.world.addChild(
       this.islandTerrainLayer.container,
       this.topologyOverlayLayer.container,
+      this.islandTerrainLayer.titleLayer,
+      this.navigation.container,
       this.nodeTileLayer.container,
       this.fogSecretLayer.container,
       this.tokenLayer.container,
       this.vfxLayer.container,
+      this.cues.container,
     );
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       this.reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -329,6 +349,7 @@ export class BoardRenderer {
       (s) => ({
         targetingState: s.targetingState,
         propertyDisposalOverlay: s.propertyDisposalOverlay,
+        destination: s.destination,
         hoveredJunctionOptionIndex: s.hoveredJunctionOptionIndex,
         boardTheme: s.boardTheme,
       }),
@@ -360,6 +381,7 @@ export class BoardRenderer {
         equalityFn: (a, b) =>
           a.targetingState === b.targetingState &&
           a.propertyDisposalOverlay === b.propertyDisposalOverlay &&
+          a.destination === b.destination &&
           a.hoveredJunctionOptionIndex === b.hoveredJunctionOptionIndex &&
           a.boardTheme === b.boardTheme,
       },
@@ -399,7 +421,24 @@ export class BoardRenderer {
         }
       },
     );
+    this.offCue = runtimeBus.on('board:cue', ev => {
+      const game = useGameStore.getState();
+      if (!(useUiStore.getState().reducedMotionOverride ?? this.reducedMotion)) {
+        if (ev.type === 'harbor:settled' && ev.stamps >= 3) {
+          this.vfxLayer.convergeToHarbor(
+            game.config.map, game.gameState, ev.playerId, detectPlatformConfig().isMobile, false,
+          );
+        }
+        this.cues.play(ev, game.config.map, this.cachedNodeLookup);
+      }
+    });
+    this.offSignal = runtimeBus.on('board:signal', ({ nodeId, message, ping, iconId }) => {
+      const node = this.cachedNodeLookup.get(nodeId);
+      if (node) this.cues.signal(node, message, ping, iconId ? this.textureCache.get(iconId) : undefined);
+    });
     this.unsubscribeBusReset = runtimeBus.on('board:reset', () => {
+      this.cues.clear();
+      useUiStore.getState().setDestination(null);
       this.autoFollowPaused = false;
       this.autoEventFocusNodeId = null;
       this.autoEventFocusRemainingSec = 0;
@@ -594,12 +633,17 @@ export class BoardRenderer {
     }
     this.world.removeChildren();
 
-    // 显式释放全部 7 个图层（含 SkyCloudLayer 4 张自定义 Canvas GPU 纹理与 VfxLayer 粒子纹理）
+    // 显式释放各图层及自有 GPU 纹理，最后统一释放共享图集。
     this.skyCloudLayer.dispose();
     this.islandTerrainLayer.dispose();
     this.topologyOverlayLayer.dispose();
     this.nodeTileLayer.dispose();
     this.fogSecretLayer.dispose();
+    this.offCue?.();
+    this.offSignal?.();
+    this.cues.clear();
+    this.cues.container.destroy();
+    this.navigation.dispose();
     this.tokenLayer.dispose();
     this.vfxLayer.dispose();
     this.world.destroy({ children: false, texture: false, textureSource: false });
@@ -762,6 +806,13 @@ export class BoardRenderer {
         this.textureCache,
         {
           onNodeTap: this.handleNodeTap,
+          onNodeHover: (nodeId) => {
+            const game = useGameStore.getState();
+            const fork = game.gameState.pendingInteraction;
+            if (game.isPlaybackBusy || fork?.kind !== 'JUNCTION_CHOICE' || fork.playerId !== game.localPlayerId) return;
+            const index = fork.options.indexOf(nodeId);
+            if (index >= 0) useUiStore.getState().setHoveredJunctionOptionIndex(index);
+          },
           wasDragGesture: () => this.camera?.wasDragGesture() ?? false,
         },
         theme,
@@ -774,6 +825,15 @@ export class BoardRenderer {
     }
     if (dirty.tokens) {
       this.tokenLayer.render(nodeLookup, state, visualTokenOverrides, this.textureCache);
+    }
+    const goal = targetingState || propertyDisposalOverlay || state.phase === 'GAME_OVER'
+      ? null : useUiStore.getState().destination;
+    if (dirty.highlights || dirty.island || goal !== this.lastGoal || state !== this.lastNavigationState ||
+        prevSnapshot?.localPlayerId !== localPlayerId) {
+      this.navigation.render(config, state, nodeLookup, localPlayerId, goal,
+        junctionMap ? hoveredJunctionOptionIndex : null, theme === 'astral');
+      this.lastGoal = goal;
+      this.lastNavigationState = state;
     }
     if (dirty.highlights) {
       this.vfxLayer.renderHighlights(

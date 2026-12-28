@@ -31,6 +31,7 @@ export interface BoardRenderKeySnapshot {
   readonly theme: BoardTheme;
   readonly weather: WeatherId;
   readonly turn: number;
+  readonly voyageActive: boolean;
   readonly pressureMode: PressureMode;
   readonly nodesRef: GameState['nodes'];
   readonly bridgesRef: GameState['bridges'];
@@ -116,6 +117,7 @@ export function buildBoardRenderKeySnapshot(
     theme,
     weather: state.weather,
     turn: state.turn,
+    voyageActive: state.options.voyage === 'frontier' || state.options.voyage === 'storm',
     pressureMode: state.options.pressureMode,
     nodesRef: state.nodes,
     bridgesRef: state.bridges,
@@ -165,6 +167,7 @@ export function computeBoardLayerDirtyFlags(
   const sky = prev.theme !== next.theme || prev.weather !== next.weather;
   const island = prev.mapId !== next.mapId || prev.theme !== next.theme;
   const topology =
+    (prev.turn !== next.turn && next.voyageActive) ||
     prev.mapId !== next.mapId ||
     prev.theme !== next.theme ||
     prev.nodesRef !== next.nodesRef ||

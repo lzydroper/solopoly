@@ -1,3 +1,4 @@
+import { drawDistrict } from './islandArt.ts';
 import { Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
 import {
   getBuildingIconId,
@@ -42,6 +43,7 @@ const WARNING_COLOR = 0x945105;
 const SUCCESS_COLOR = 0x1f6e4a;
 
 export interface NodeTileInteractionHandlers {
+  readonly onNodeHover?: (nodeId: NodeId) => void;
   readonly onNodeTap: (nodeId: NodeId) => void;
   readonly wasDragGesture: () => boolean;
 }
@@ -51,7 +53,7 @@ export interface NodeTileInteractionHandlers {
  * - 手绘纸片暖影底板 + 居中地形/建筑缓存 Sprite
  * - 归属玩家色边 + 色盲安全纹章角标
  * - 常驻状态微标（★/MAX、⏳、🔒抵押斜纹、路障归属标、猜拳机器人奖池牌）
- * - 高危敌方过路费朱红双环与常驻红底反白等宽过路费标价牌
+ * - 高危敌方过路费警戒弧，近景显示金额，全图显示感叹号
  */
 export class NodeTileLayer {
   readonly container = new Container();
@@ -59,9 +61,25 @@ export class NodeTileLayer {
   private elapsed = 0;
   private wasReducedMotion = false;
 
+  private readonly details: Container[] = [];
+  private readonly overview: Graphics[] = [];
+  private showDetails = true;
+
+  setZoom(zoom: number): void {
+    const detailed = zoom >= 0.66;
+    if (this.showDetails === detailed) return;
+    this.showDetails = detailed;
+    this.updateDetailVisibility();
+  }
+
+  private updateDetailVisibility(): void {
+    for (const child of this.details) child.visible = this.showDetails;
+    for (const child of this.overview) child.visible = !this.showDetails;
+  }
+
   private readonly labelStyle = new TextStyle({
     fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif',
-    fontSize: 11,
+    fontSize: 12,
     fill: INK_PRIMARY,
     fontWeight: '600',
     stroke: { color: 0xfffdf7, width: 2.5 },
@@ -69,7 +87,7 @@ export class NodeTileLayer {
 
   private readonly astralLabelStyle = new TextStyle({
     fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif',
-    fontSize: 11,
+    fontSize: 12,
     fill: 0xe6edf8,
     fontWeight: '600',
     stroke: { color: 0x070b18, width: 3 },
@@ -111,6 +129,8 @@ export class NodeTileLayer {
     debtDisposalOverlay: PropertyDisposalOverlayState | null = null,
     viewerPlayerId: PlayerId = 'human',
   ): void {
+    this.details.length = 0;
+    this.overview.length = 0;
     this.animatedAuras.length = 0;
     const removed = this.container.removeChildren();
     for (const child of removed) {
@@ -133,6 +153,7 @@ export class NodeTileLayer {
         viewerPlayerId,
       );
     }
+    this.updateDetailVisibility();
   }
 
   /**
@@ -240,6 +261,9 @@ export class NodeTileLayer {
       nodeContainer.alpha = 0.36;
     }
 
+    nodeContainer.on('pointerover', (event) => {
+      if (event.pointerType === 'mouse' && !event.buttons) handlers.onNodeHover?.(node.id);
+    });
     nodeContainer.on('pointertap', (event) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       if (handlers.wasDragGesture()) return;
@@ -401,12 +425,19 @@ export class NodeTileLayer {
     gfx.fill({ color: baseFill, alpha: isAstral ? 0.96 : 0.98 });
 
     if (ownerColor !== null && !runtime?.mortgaged) {
+      // 岛屿材质的微缩地基和领主旗帜。
+      gfx.moveTo(12,-10).lineTo(12,-31).stroke({ color: isAstral ? 0xf0ce80 : INK_PRIMARY, width: 1.6 });
+      gfx.poly([12,-31,29,-27,12,-21]).fill(ownerColor).stroke({ color: 0xffe5ab, width: 1.2 });
       // 柔和领主色调底色，避免高饱和塑料感同时极大提升归属辨识度
       gfx.circle(0, 0, radius - 1);
       gfx.fill({ color: ownerColor, alpha: isAstral ? 0.3 : 0.22 });
       // 中心干净衬底，保证建筑手绘线条锐利清晰
       gfx.circle(0, 0, radius * 0.64);
       gfx.fill({ color: isAstral ? 0x0d1529 : SURFACE_CLOUD, alpha: isAstral ? 0.76 : 0.82 });
+    }
+
+    if (runtime?.ownerId && runtime.level > 0 && !runtime.mortgaged && !isFoggedSecret) {
+      drawDistrict(gfx, runtime.terrain, node.islandId, runtime.level);
     }
 
     // 抵押斜纹蒙层
@@ -625,6 +656,8 @@ export class NodeTileLayer {
         by + 7.5,
       );
       nodeContainer.addChild(levelText);
+      this.details.push(levelText, levelBg);
+      if (badgeSprite) this.details.push(badgeSprite);
     }
 
     // 已抵押锁徽（左下角）
@@ -681,6 +714,7 @@ export class NodeTileLayer {
       poolText.anchor.set(0.5);
       poolText.position.set(radius * 0.35 + 16 + (pillW - 16) / 2, -radius - 2);
       nodeContainer.addChild(poolText);
+      this.details.push(poolText, pillBg);
     }
 
     // 高危敌地常驻过路费红底反白等宽标价牌（顶部居中偏上，带醒目外晕与白边）
@@ -708,6 +742,17 @@ export class NodeTileLayer {
       tollText.anchor.set(0.5);
       tollText.position.set(5, -radius - 16);
       nodeContainer.addChild(tollText);
+      this.details.push(tollText, tagBg);
+      if (warnSprite) this.details.push(warnSprite);
+
+      // 全图下金额会缩到几像素。保留四角警戒弧和感叹号，放大后恢复具体费用。
+      const alert = new Graphics();
+      alert.label = 'OverviewTollWarning';
+      alert.position.set(0, -radius - 9);
+      alert.circle(0, 0, 10.5).fill(DANGER_COLOR).stroke({ color: SURFACE_CLOUD, width: 1.8 });
+      alert.roundRect(-1.8, -6.5, 3.6, 8, 1.5).circle(0, 5, 1.9).fill(SURFACE_CLOUD);
+      this.overview.push(alert);
+      nodeContainer.addChild(alert);
     }
 
     // 节点名称（未勘探秘境隐藏真实名称，防雾中泄密；高倍光栅化分辨率确保放大至 2.0× 依然锐利）
@@ -718,12 +763,15 @@ export class NodeTileLayer {
     });
     label.anchor.set(0.5, 0);
     label.position.set(0, radius + 5);
+    this.details.push(label);
     nodeContainer.addChild(label);
 
     this.container.addChild(nodeContainer);
   }
 
   dispose(): void {
+    this.details.length = 0;
+    this.overview.length = 0;
     this.animatedAuras.length = 0;
     this.container.destroy({ children: true, texture: false, textureSource: false });
   }

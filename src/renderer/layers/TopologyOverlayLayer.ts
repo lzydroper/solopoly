@@ -1,3 +1,4 @@
+import { contest, hasVoyageRules, tideNodes, tideSchedule } from '../../engine/voyage.ts';
 import { Container, Graphics } from 'pixi.js';
 import { getPlayerColorHex } from '../../config/aiProfiles.ts';
 import { isBuyableTerrain } from '../../config/entities.ts';
@@ -61,6 +62,8 @@ export class TopologyOverlayLayer {
       if (synergyOwnerId !== null) {
         hasSynergyEdge = true;
         const ownerColor = getPlayerColorHex(synergyOwnerId, state.playerOrder);
+        routesGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
+        routesGfx.stroke({ color: ownerColor, width: 52, alpha: 0.2, cap: 'round' });
         // 外层领主色宽势力光带/彩墨带 + 独立呼吸鎏金连携光芯
         routesGfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
         routesGfx.stroke({
@@ -91,6 +94,25 @@ export class TopologyOverlayLayer {
           alpha: isAstral ? 0.55 : 0.56,
           cap: 'round',
         });
+      }
+    }
+    if (hasVoyageRules(state)) {
+      const land = contest(map, state.turn);
+      if (land) {
+        routesGfx.poly([land.x,land.y-42,land.x+39,land.y,land.x,land.y+42,land.x-39,land.y])
+          .stroke({ color: isAstral ? 0xffdd89 : 0xab5314, width: 2.5 });
+      }
+      const schedule = tideSchedule(state.turn, state.options.voyage);
+      const tide = schedule && tideNodes(map, schedule.index);
+      if (tide && schedule) {
+        const { from, to } = tide;
+        const color = isAstral ? 0x88f6ff : 0x216fb6;
+        routesGfx.moveTo(from.x,from.y).lineTo(to.x,to.y).stroke({ color, width: 16, alpha: 0.16 });
+        for (let k = 1; k < 36; k++) {
+          routesGfx.circle(from.x+(to.x-from.x)*k/36, from.y+(to.y-from.y)*k/36, k%4 ? 2 : 4)
+            .fill({ color, alpha: schedule.warning ? 0.55 : 1 });
+        }
+        if (!schedule.warning) routesGfx.moveTo(from.x,from.y).lineTo(to.x,to.y).stroke({ color, width: 2 });
       }
     }
     this.container.addChild(routesGfx);

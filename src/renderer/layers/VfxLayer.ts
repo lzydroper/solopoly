@@ -34,6 +34,9 @@ export function computeParticleBudget(isMobile: boolean, reducedMotion: boolean)
 interface PooledParticle {
   readonly particle: Particle;
   active: boolean;
+  converge: boolean;
+  targetX: number;
+  targetY: number;
   vx: number;
   vy: number;
   life: number;
@@ -113,6 +116,12 @@ export class VfxLayer {
     fill: GOLD_PRIMARY,
     stroke: { color: 0x3a2b1f, width: 3 },
   });
+  private readonly numberStyle = new TextStyle({
+    fontFamily: 'system-ui, sans-serif',
+    fontSize: 18,
+    fontWeight: '800',
+    fill: 0x241909,
+  });
   private poolSeed = 1337;
 
   constructor() {
@@ -150,7 +159,10 @@ export class VfxLayer {
         alpha: 0,
       });
       this.particleHost.addParticle(particle);
-      this.particles.push({ particle, active: false, vx: 0, vy: 0, life: 0, maxLife: 0.7 });
+      this.particles.push({
+        particle, active: false, converge: false, targetX: 0, targetY: 0,
+        vx: 0, vy: 0, life: 0, maxLife: 0.7,
+      });
     }
 
     const textResolution = computeMapTextResolution();
@@ -198,6 +210,7 @@ export class VfxLayer {
       const speed = 55 + this.nextRand() * 115;
       const scale = 0.7 + this.nextRand() * 0.45;
       p.active = true;
+      p.converge = false;
       p.vx = Math.cos(angle) * speed;
       p.vy = Math.sin(angle) * speed - 65;
       p.life = 0;
@@ -209,6 +222,37 @@ export class VfxLayer {
       p.particle.scaleY = scale;
       p.particle.alpha = 1;
       spawned += 1;
+    }
+  }
+
+  // 与爆金币共用同一预算。每个未抵押领地只发出一枚，预留至少一半槽位用于港口爆发。
+  convergeToHarbor(map: MapDefinition, state: GameState, playerId: PlayerId, isMobile: boolean, reduced: boolean) {
+    const budget = computeParticleBudget(isMobile, reduced);
+    const harbor = map.nodes.find(n => n.terrain === 'start');
+    if (!harbor || budget === 0) return;
+    const limit = Math.floor(budget / 2) - this.getActiveParticleCount();
+    let slot = 0;
+    let count = 0;
+    for (const n of map.nodes) {
+      if (count >= limit) break;
+      const rt = state.nodes[n.id];
+      if (rt?.ownerId !== playerId || rt.mortgaged || !isBuyableTerrain(rt.terrain)) continue;
+      while (this.particles[slot]?.active) slot++;
+      const p = this.particles[slot++]!;
+      p.active = true;
+      p.converge = true;
+      p.life = 0;
+      p.maxLife = 0.36 + (count % 5) * 0.03;
+      p.targetX = harbor.x;
+      p.targetY = harbor.y;
+      p.vx = n.x - harbor.x;
+      p.vy = n.y - harbor.y;
+      p.particle.x = n.x;
+      p.particle.y = n.y;
+      p.particle.tint = count % 2 ? 0xffc453 : 0xffec88;
+      p.particle.scaleX = p.particle.scaleY = 1.25;
+      p.particle.alpha = 1;
+      count++;
     }
   }
 
@@ -287,6 +331,14 @@ export class VfxLayer {
         p.particle.alpha = 0;
         p.particle.scaleX = 0;
         p.particle.scaleY = 0;
+        continue;
+      }
+      if (p.converge) {
+        const t = p.life / p.maxLife;
+        const remain = (1 - t) ** 2;
+        p.particle.x = p.targetX + p.vx * remain;
+        p.particle.y = p.targetY + p.vy * remain - 70 * Math.sin(t * Math.PI);
+        p.particle.scaleX = 0.45 + Math.abs(Math.cos(t * Math.PI * 3));
         continue;
       }
       p.vy += 260 * dt;
@@ -472,6 +524,19 @@ export class VfxLayer {
           targetRing.stroke({ color: GOLD_PRIMARY, width: 2.2, alpha: 0.85 });
           targetRing.alpha = alphaScale;
           this.overlayContainer.addChild(targetRing);
+          // 序号与下方方向键一一对应，单独绘制，避免跟随呼吸环缩放。
+          const badge = new Container();
+          badge.position.set(firstNode.x - 22, firstNode.y - 23);
+          badge.addChild(new Graphics().circle(0, 0, 13).fill(0xffcf6a).stroke({ color: 0x342612, width: 2 }));
+          const number = new Text({
+            text: String(branch.optionIndex + 1),
+            style: this.numberStyle,
+            resolution: computeMapTextResolution(),
+          });
+          number.anchor.set(0.5);
+          badge.addChild(number);
+          badge.alpha = isFocused ? 1 : 0.75;
+          this.overlayContainer.addChild(badge);
           this.animatedRings.push({
             gfx: targetRing,
             phase: branch.optionIndex * 0.7,

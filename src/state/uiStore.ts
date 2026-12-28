@@ -53,6 +53,8 @@ interface UiStoreState {
   readonly targetingState: TargetingState | null;
   readonly propertyDisposalOverlay: PropertyDisposalOverlayState | null;
   readonly bridgePreview: BridgePreviewState | null;
+  readonly destination: NodeId | null;
+  readonly setDestination: (destination: NodeId | null) => void;
   readonly hoveredJunctionOptionIndex: number | null;
   readonly cameraUi: CameraUiState;
   readonly reducedMotionOverride: boolean | null;
@@ -101,6 +103,8 @@ export const useUiStore = create<UiStoreState>()(
     targetingState: null,
     propertyDisposalOverlay: null,
     bridgePreview: null,
+    destination: null,
+    setDestination: (destination) => set({ destination }),
     hoveredJunctionOptionIndex: null,
     cameraUi: DEFAULT_CAMERA_UI,
     reducedMotionOverride: null,
@@ -112,6 +116,7 @@ export const useUiStore = create<UiStoreState>()(
     enterGame: () =>
       set({
         activeScreen: 'game',
+        destination: null,
         activeDrawer: null,
         activePopover: null,
         targetingState: null,
@@ -122,6 +127,7 @@ export const useUiStore = create<UiStoreState>()(
     returnToLobby: () =>
       set({
         activeScreen: 'lobby',
+        destination: null,
         activeDrawer: null,
         activePopover: null,
         targetingState: null,

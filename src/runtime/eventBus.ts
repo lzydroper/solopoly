@@ -1,6 +1,10 @@
+import type { AtlasIconId } from '../types/icons.ts';
+import type { DomainEvent } from '../engine/events.ts';
 import type { NodeId, SfxId } from '../types/ids.ts';
 
 export type RuntimeSignals = {
+  'board:cue': DomainEvent;
+  'board:signal': { nodeId: NodeId; message: string; ping: boolean; iconId?: AtlasIconId };
   'camera:focusNode': {
     readonly nodeId: NodeId;
     readonly zoom?: number;

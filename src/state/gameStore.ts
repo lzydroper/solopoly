@@ -642,7 +642,8 @@ export const useGameStore = create<GameStoreState>()(
         aiStepsThisTurn += 1;
         const { clientSeq: _ignoredSeq, ...clientCmd } = aiCmd;
         latest.dispatchCommand(clientCmd as ClientGameCommand);
-      }, AI_COMMAND_BREATHER_MS);
+      }, gameState.pendingInteraction?.kind === 'JUNCTION_CHOICE' ? 0 :
+        aiTurnKey === `${gameState.turn}:${gameState.activePlayerId}` ? 100 : AI_COMMAND_BREATHER_MS);
     };
 
     const applyStateTransition = (
@@ -910,6 +911,7 @@ export const useGameStore = create<GameStoreState>()(
             }));
           }
 
+          runtimeBus.emit('board:cue', ev);
           if (isMoveEvent) {
             // 棋子步进由 BoardRenderer 每帧读取 TokenLayer 实时插值坐标连续追随，不再做逐格硬跳转
             runtimeBus.emit('audio:playSfx', { sfxId: 'token_step' });
@@ -934,7 +936,7 @@ export const useGameStore = create<GameStoreState>()(
               get().gameState.players[ev.playerId]?.position ??
               nextState.players[ev.playerId]?.position;
             if (pos) {
-              runtimeBus.emit('vfx:burst', { nodeId: pos, colorHex: 0xd4942a, count: ev.stamps >= 3 ? 28 : 16 });
+              runtimeBus.emit('vfx:burst', { nodeId: pos, colorHex: 0xd4942a, count: ev.stamps === 5 ? 64 : ev.stamps >= 3 ? 28 : 16 });
               runtimeBus.emit('vfx:floatingText', {
                 nodeId: pos,
                 text: `+${ev.goldEarned}`,
@@ -1120,7 +1122,7 @@ export const useGameStore = create<GameStoreState>()(
               }
               if (isLocal) {
                 runtimeBus.emit('ui:showToast', {
-                  message: `收获：${parts.join('、')}`,
+                  message: `${ev.reason === 'contest' ? '守住争夺地' : ev.reason === 'hunt' ? '完成悬赏' : '收获'} · ${parts.join('、')}`,
                   tone: 'success',
                 });
               }

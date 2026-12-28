@@ -1,4 +1,5 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { paintCloud, paintPlanet, paintSkyWhale, paintStars } from './skyArt.ts';
 import type { BoardTheme } from '../../state/uiStore.ts';
 import type { WeatherId } from '../../types/ids.ts';
 
@@ -69,6 +70,9 @@ export class SkyCloudLayer {
   readonly container = new Container();
 
   private readonly skySprite = new Sprite();
+  private readonly planet = new Sprite(createCanvasTexture(520, 390, paintPlanet));
+  private readonly whale = new Sprite(createCanvasTexture(540, 216, paintSkyWhale));
+  private readonly cloudTexture = createCanvasTexture(520, 210, paintCloud);
   private readonly weatherWashGfx = new Graphics();
   private readonly astrolabeRoot = new Container();
   private readonly astrolabeOuter = new Graphics();
@@ -97,7 +101,7 @@ export class SkyCloudLayer {
     this.container.label = 'SkyCloudLayer';
     this.container.eventMode = 'none';
 
-    this.astralSkyTex = createCanvasTexture(512, 512, (ctx, w, h) => {
+    this.astralSkyTex = createCanvasTexture(1024, 768, (ctx, w, h) => {
       const grad = ctx.createRadialGradient(w * 0.5, h * 0.46, w * 0.04, w * 0.5, h * 0.5, w * 0.72);
       grad.addColorStop(0, '#18244A');
       grad.addColorStop(0.45, '#0D1530');
@@ -118,6 +122,7 @@ export class SkyCloudLayer {
       ctx.fillStyle = band;
       ctx.fillRect(-w, -h * 0.32, w * 2, h * 0.64);
       ctx.restore();
+      paintStars(ctx, w, h);
     });
 
     this.parchmentSkyTex = createCanvasTexture(512, 512, (ctx, w, h) => {
@@ -163,10 +168,16 @@ export class SkyCloudLayer {
       ctx.fillRect(3, cy - 0.8, w - 6, 1.6);
     });
 
+    this.planet.anchor.set(0.5);
+    this.planet.alpha = 0.7;
+    this.whale.anchor.set(0.5);
+    this.whale.alpha = 0.48;
     this.skySprite.texture = this.astralSkyTex;
     this.astrolabeRoot.addChild(this.astrolabeOuter, this.astrolabeInner);
     this.container.addChild(
       this.skySprite,
+      this.planet,
+      this.whale,
       this.weatherWashGfx,
       this.farLayer,
       this.astrolabeRoot,
@@ -174,7 +185,6 @@ export class SkyCloudLayer {
       this.lightningGfx,
     );
 
-    this.buildAstrolabe();
     this.buildFarPuffs();
     this.buildMotes();
     this.applyAppearance();
@@ -321,13 +331,19 @@ export class SkyCloudLayer {
   private applyAppearance(): void {
     const isAstral = this.theme === 'astral';
     this.skySprite.texture = isAstral ? this.astralSkyTex : this.parchmentSkyTex;
+    this.planet.visible = isAstral;
+    this.whale.visible = !isAstral;
     this.buildAstrolabe();
     for (const puff of this.farPuffs) {
+      puff.sprite.texture = isAstral ? this.softGlowTex : this.cloudTexture;
+      puff.sprite.scale.set(
+        puff.baseScaleX * (isAstral ? 1 : 0.41),
+        puff.baseScaleY * (isAstral ? 1 : 0.53),
+      );
       puff.sprite.tint = isAstral ? puff.astralTint : puff.parchmentTint;
       puff.sprite.alpha = isAstral ? puff.baseAlpha : puff.baseAlpha * 1.9;
     }
     this.applyWeatherTint();
-    this.redrawOverlays();
   }
 
   private applyWeatherTint(): void {
@@ -389,6 +405,22 @@ export class SkyCloudLayer {
 
     const halfW = this.viewW * 0.5;
     const halfH = this.viewH * 0.5;
+
+    const skyScale = Math.min(0.82, Math.max(0.38, Math.min(viewW, viewH) / 1330));
+    if (this.planet.visible) {
+      this.planet.scale.set(skyScale);
+      this.planet.position.set(
+        viewW * 0.145 + (worldX - halfW) * 0.07,
+        viewH * 0.24 + (worldY - halfH) * 0.06,
+      );
+    } else {
+      this.whale.scale.set(skyScale * 0.92);
+      this.whale.position.set(
+        halfW + modWrap(-viewW * 0.39 + this.elapsed * 10 + (worldX - halfW) * 0.115, viewW + 520),
+        viewH * 0.23 + (worldY - halfH) * 0.12 + 12 * Math.sin(this.elapsed * 0.35),
+      );
+      this.whale.rotation = Math.sin(this.elapsed * 0.27) * 0.045 - 0.06;
+    }
 
     // 1. 中心星象仪极缓视差 + 双向自转
     this.astrolabeRoot.position.set(halfW + worldX * 0.1, halfH + worldY * 0.1);
@@ -454,7 +486,9 @@ export class SkyCloudLayer {
   }
 
   dispose(): void {
+    const celestial = [this.planet.texture, this.whale.texture, this.cloudTexture];
     this.container.destroy({ children: true, texture: false, textureSource: false });
+    for (const tex of celestial) if (tex !== Texture.EMPTY) tex.destroy(true);
     if (this.astralSkyTex !== Texture.EMPTY) this.astralSkyTex.destroy(true);
     if (this.parchmentSkyTex !== Texture.EMPTY) this.parchmentSkyTex.destroy(true);
     if (this.softGlowTex !== Texture.EMPTY) this.softGlowTex.destroy(true);
