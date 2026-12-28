@@ -3,6 +3,7 @@ import { selectAiProfiles } from '../../src/config/aiProfiles.ts';
 import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
 import { SAVE_SCHEMA_VERSION, STORAGE_KEYS } from '../../src/config/constants.ts';
 import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
+import { isBuyableTerrain } from '../../src/config/entities.ts';
 import { executeCommand } from '../../src/engine/reducer.ts';
 import {
   createInitialGameState,
@@ -883,6 +884,31 @@ describe('Story 4.1 — 三键隔离持久化引擎、Zod 校验迁移与中断�
     expect(useGameStore.getState().lastEvents.length).toBe(0);
     vi.advanceTimersByTime(350);
     expect(useGameStore.getState().lastEvents.length).toBeGreaterThan(0);
+  });
+
+  it('AI 连续赎回 32 次后仍可完成掷骰并交棒', () => {
+    vi.useFakeTimers();
+    const base = makeState('many-mortgages');
+    const aiId = base.playerOrder[1]!;
+    const nodes = { ...base.nodes };
+    for (const node of Object.values(nodes)) {
+      if (isBuyableTerrain(node.terrain)) {
+        nodes[node.nodeId] = { ...node, ownerId: aiId, level: 1, mortgaged: true };
+      }
+    }
+    const state: GameState = {
+      ...base, nodes, activePlayerIndex: 1, activePlayerId: aiId,
+      options: { ...base.options, victoryMode: 'sandbox' },
+      players: { ...base.players, [aiId]: { ...base.players[aiId]!, cash: 30000 } },
+    };
+    useGameStore.getState().hydrateSavedRun(state);
+    for (let i = 0; i < 120 && useGameStore.getState().gameState.activePlayerId === aiId; i++) {
+      vi.advanceTimersByTime(500);
+    }
+    const result = useGameStore.getState().gameState;
+    expect(result.lastSeqByPlayer[aiId]).toBeGreaterThan(32);
+    expect(result.activePlayerId).not.toBe(aiId);
+    useGameStore.getState().cancelRuntime();
   });
 
   it('向后兼容无 mapId/mapSeed 的历史旧存档，读档与水合安全回退至 archipelago_v2', () => {

@@ -181,6 +181,7 @@ export function decideAiCommand(
   aiId: PlayerId,
   config: GameConfig,
   weights: AiPersonalityWeights = getAiPersonalityWeights(aiId),
+  skipOptionalActions = false, // 可选操作预算耗尽时仍须完成挂起交互、掷骰和交棒
 ): GameCommand | null {
   if (state.phase === 'GAME_OVER') {
     return null;
@@ -211,6 +212,11 @@ export function decideAiCommand(
   const player = state.players[aiId];
   if (!player || player.bankrupt) {
     return null;
+  }
+
+  if (skipOptionalActions && !pending) {
+    if (state.phase === 'PRE_ROLL_ACTION') return { type: 'ROLL_DICE', actorId: aiId, clientSeq };
+    if (state.phase === 'POST_ROLL_ACTION') return { type: 'END_TURN', actorId: aiId, clientSeq };
   }
 
   const ctx = createAiBoardContext(state, aiId, config);

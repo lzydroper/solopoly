@@ -858,3 +858,14 @@ describe('AI tactics, fairness, edge cases & full-game stress', () => {
     expect(p95).toBeLessThan(3);
   });
 });
+
+it('after the optional action budget still rolls, handles mandatory interactions and ends the turn', () => {
+  const state = makeAiTurnState('ai-budget');
+  const decide = (s: GameState) => decideAiCommand(s, 'crimson', config, undefined, true);
+  const roll = decide(state)!;
+  expect(roll.type).toBe('ROLL_DICE');
+  const result = executeCommand(state, roll, config);
+  if (!result.ok) throw Error(result.error.code);
+  expect(decide(result.value.nextState)?.type).toBe('CHOOSE_JUNCTION');
+  expect(decide({ ...state, phase: 'POST_ROLL_ACTION' })?.type).toBe('END_TURN');
+});

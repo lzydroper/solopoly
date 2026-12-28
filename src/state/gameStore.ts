@@ -623,13 +623,13 @@ export const useGameStore = create<GameStoreState>()(
           aiTurnKey = currentTurnKey;
           aiStepsThisTurn = 0;
         }
-        if (aiStepsThisTurn >= MAX_AI_STEPS_PER_TURN) {
-          return;
-        }
+        // 预算只限制可选行动，不能截断必选交互或停在当前席位。
         const aiCmd = decideAiCommand(
           latest.gameState,
           latest.gameState.activePlayerId,
           latest.config,
+          undefined,
+          aiStepsThisTurn >= MAX_AI_STEPS_PER_TURN,
         );
         if (!aiCmd) {
           return;

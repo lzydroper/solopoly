@@ -36,6 +36,7 @@ import type { PlayerId } from '../src/types/ids.ts';
 
 const STORAGE_KEY = 'room_record_v1';
 const MAX_AI_STEPS_PER_AI_TURN = 40;
+const AI_MANDATORY_STEP_RESERVE = 32;
 const MAX_AI_STEPS_PER_INVOCATION = 200;
 const AI_CONTINUATION_ALARM_DELAY_MS = 50;
 export const WAITING_ROOM_TTL_MS = 30 * 60 * 1000;
@@ -1557,7 +1558,7 @@ export class RoomDurableObject {
           stepsForCurrentAi = 1;
         }
 
-        if (stepsForCurrentAi > MAX_AI_STEPS_PER_AI_TURN) {
+        if (stepsForCurrentAi > MAX_AI_STEPS_PER_AI_TURN + AI_MANDATORY_STEP_RESERVE) {
           stalled = true;
           stallErrorMessage = {
             type: 'ROOM_ERROR',
@@ -1569,7 +1570,9 @@ export class RoomDurableObject {
         }
 
         const roomGameConfig = this.resolveRoomGameConfig(this.record.config, state);
-        const aiCommand = decideAiCommand(state, aiActorId, roomGameConfig);
+        const aiCommand = decideAiCommand(
+          state, aiActorId, roomGameConfig, undefined, stepsForCurrentAi > MAX_AI_STEPS_PER_AI_TURN,
+        );
         if (!aiCommand) {
           stalled = true;
           stallErrorMessage = {
