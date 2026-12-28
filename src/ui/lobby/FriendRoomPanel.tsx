@@ -1,3 +1,5 @@
+import { VOYAGE_NAMES } from '../../config/voyage.ts';
+import { VoyageRules } from './VoyageRules.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AI_PROFILES, AI_PROFILE_ORDER } from '../../config/aiProfiles.ts';
 import {
@@ -449,7 +451,9 @@ export function FriendRoomPanel({
     const bountyShort = snapshot.config.bountiesEnabled ? '悬赏开' : '悬赏关';
     const timerSec = snapshot.config.turnDurationSec ?? DEFAULT_TURN_DURATION_SEC;
     const timerShort = timerSec > 0 ? `${timerSec}秒` : '不限时';
-    const roomRulesSummary = `${victoryShort} · ${pressureShort} · ${bountyShort} · ${timerShort}`;
+    const mode = snapshot.config.voyage;
+    const voyageShort = mode && mode !== 'classic' ? VOYAGE_NAMES[mode] + ' · ' : '';
+    const roomRulesSummary = `${voyageShort}${victoryShort} · ${pressureShort} · ${bountyShort} · ${timerShort}`;
 
     return (
       <div className="space-y-3.5">
@@ -860,6 +864,8 @@ export function FriendRoomPanel({
                 )}
               </div>
 
+              <VoyageRules disabled={!isHost} value={snapshot.config.voyage}
+                onChange={voyage => pushConfigUpdate({ ...snapshot.config, voyage })} />
               {/* 经济压力 & 5 环悬赏 */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div className="space-y-1.5">

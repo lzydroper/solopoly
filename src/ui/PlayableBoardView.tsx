@@ -12,6 +12,7 @@ import {
   calculateRedeemCost,
 } from '../engine/economy.ts';
 import { canPerformSideAction, isNodeLockedByTileAction } from '../engine/state.ts';
+import { buildRestartOptions } from './lobby/lobbyModel.ts';
 import { BoardRenderer } from '../renderer/BoardRenderer.ts';
 import { runtimeBus } from '../runtime/eventBus.ts';
 import { useGameStore } from '../state/gameStore.ts';
@@ -203,22 +204,10 @@ export function PlayableBoardView() {
     if (storeNow.transportMode === 'remote' || storeNow.runEndSummary?.runOrigin === 'remote') {
       return;
     }
-    const current = storeNow.gameState;
-    const aiPlayerIds = current.playerOrder.filter((id) => !current.players[id]?.isHuman);
     setSettingsOpen(false);
     setCompendiumOpen(false);
     clearTransientUi();
-    startNewGame({
-      seed: `voyage-${Date.now().toString(36)}`,
-      humanName: human?.name ?? '领主',
-      ...(aiPlayerIds.length > 0 ? { aiPlayerIds } : {}),
-      ruleProfile: current.options.ruleProfile,
-      pressureMode: current.options.pressureMode,
-      victoryMode: current.options.victoryMode,
-      cashGoal: current.options.cashGoal,
-      ...(current.options.mapId ? { mapId: current.options.mapId } : {}),
-      ...(current.options.mapSeed ? { mapSeed: current.options.mapSeed } : {}),
-    });
+    startNewGame(buildRestartOptions(storeNow.gameState, localPlayerId, `voyage-${Date.now().toString(36)}`));
   };
   const handleSurrender = () => {
     if (!recordSurrenderConclusion()) {

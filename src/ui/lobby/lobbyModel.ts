@@ -16,8 +16,9 @@ import {
   resolveEffectiveProceduralSeed,
   type MapId,
 } from '../../config/mapRegistry.ts';
+import type { VoyageMode } from '../../config/voyage.ts';
 import { formatMapDisplayName } from '../../engine/mapGenerator.ts';
-import type { GameOptions } from '../../engine/state.ts';
+import type { GameOptions, GameState } from '../../engine/state.ts';
 import {
   isValidRoomCode,
   MAX_ROOM_DISPLAY_NAME_LENGTH,
@@ -81,6 +82,7 @@ export const PRESSURE_MODE_OPTIONS: readonly PressureModeOption[] = Object.freez
 export { MAP_CATALOG, MAX_MAP_SEED_LENGTH };
 
 export interface LobbyDraftConfig {
+  readonly voyage?: VoyageMode;
   readonly humanName: string;
   readonly aiCount: number;
   readonly victoryMode: VictoryMode;
@@ -166,6 +168,17 @@ export function getSelectedAiProfileDefs(aiCount: number): readonly AiProfileDef
   return ids.map((id) => AI_PROFILES[id]);
 }
 
+/** 仅更换对局随机种子，保留玩家选择的地图种子、席位和规则。 */
+export function buildRestartOptions(state: GameState, localId: string, seed: string): GameOptions {
+  const { endlessMode: _inProgress, ...rules } = state.options;
+  return {
+    ...rules,
+    seed,
+    humanName: state.players[localId]?.name ?? DEFAULT_HUMAN_NAME,
+    aiPlayerIds: state.playerOrder.filter(id => !state.players[id]?.isHuman),
+  };
+}
+
 export function buildNewGameOptions(
   draft: LobbyDraftConfig,
   seed: string | number = `voyage-${Date.now().toString(36)}`,
@@ -184,6 +197,7 @@ export function buildNewGameOptions(
     pressureMode: draft.pressureMode,
     victoryMode: draft.victoryMode,
     cashGoal: draft.cashGoal,
+    ...(draft.voyage ? { voyage: draft.voyage } : {}),
     mapId: resolvedMapId,
     ...(effectiveMapSeed.length > 0 ? { mapSeed: effectiveMapSeed } : {}),
   };

@@ -1,3 +1,5 @@
+import { VOYAGE_NAMES } from '../../config/voyage.ts';
+import { VoyageRules } from './VoyageRules.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { sharedAudioManager, type AudioSnapshot } from '../../audio/audioManager.ts';
 import { APP_COPY } from '../../config/copyTemplates.ts';
@@ -92,15 +94,16 @@ export function LobbyView() {
   const submittingRef = useRef(false);
 
   const rulesSummary = useMemo(() => {
+    const mode = draft.voyage && draft.voyage !== 'classic' ? VOYAGE_NAMES[draft.voyage] + ' · ' : '';
     const victoryLabel =
       VICTORY_MODE_OPTIONS.find((opt) => opt.id === draft.victoryMode)?.label ?? '胜利';
     const pressureLabel =
       PRESSURE_MODE_OPTIONS.find((opt) => opt.id === draft.pressureMode)?.label ?? '标准硬核';
     if (draft.victoryMode === 'dual') {
-      return `${victoryLabel} · ${draft.cashGoal.toLocaleString('en-US')} 金币 · ${pressureLabel}`;
+      return `${mode}${victoryLabel} · ${draft.cashGoal.toLocaleString('en-US')}\u00a0金币 · ${pressureLabel}`;
     }
-    return `${victoryLabel} · ${pressureLabel}`;
-  }, [draft.cashGoal, draft.pressureMode, draft.victoryMode]);
+    return `${mode}${victoryLabel} · ${pressureLabel}`;
+  }, [draft.cashGoal, draft.pressureMode, draft.victoryMode, draft.voyage]);
 
   useEffect(() => {
     refreshCompendiumUnseenCount();
@@ -226,6 +229,8 @@ export function LobbyView() {
               </span>
               <span className="truncate font-medium text-ink-primary">
                 {formatSummaryMapBadge(resumeState.summary)}
+                {resumeState.summary.voyage && resumeState.summary.voyage !== 'classic'
+                  ? ' · ' + VOYAGE_NAMES[resumeState.summary.voyage] : ''}
               </span>
               <span className="font-numeric inline-flex items-center gap-1 text-primary-deep font-semibold">
                 <AtlasIcon id="badge_gold" size={13} />
@@ -446,6 +451,7 @@ export function LobbyView() {
 
                 {rulesExpanded && (
                   <div className="space-y-3 border-t border-border-hairline/70 px-3.5 py-3">
+                    <VoyageRules value={draft.voyage} onChange={voyage => setDraft(prev => ({ ...prev, voyage }))} />
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <div className="space-y-1.5">
                         <span className="block text-caption font-semibold text-ink-secondary">

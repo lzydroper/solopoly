@@ -8,6 +8,7 @@ import { createPersistenceManager, type StorageLike } from '../../src/storage/pe
 import {
   buildFriendRoomStartValidation,
   buildNewGameOptions,
+  buildRestartOptions,
   buildRoomInviteUrl,
   CASH_GOAL_PRESETS,
   clampAiCount,
@@ -45,6 +46,19 @@ class InMemoryStorage implements StorageLike {
 }
 
 describe('Story 4.2 — S01 开局航海日志大厅数据模型与续玩卡决策', () => {
+  it('重开保留航海规则、地图种子和席位，清除上一局的进度', () => {
+    const options = buildNewGameOptions({
+      ...DEFAULT_LOBBY_DRAFT, voyage: 'storm', aiCount: 2, mapId: 'procedural', mapSeed: 'skymap',
+    }, 'first');
+    const state = createInitialGameState(options, TEST_CONFIG);
+    const restarted = buildRestartOptions({
+      ...state, options: { ...state.options, endlessMode: true }, turn: 21, huntClaimedTurn: 20,
+    }, 'human', 'again');
+    expect(restarted).toMatchObject({ ...options, seed: 'again' });
+    expect(restarted).not.toHaveProperty('endlessMode');
+    expect(createInitialGameState(restarted, TEST_CONFIG).turn).toBe(1);
+  });
+
   it('默认新局表单严格预填：领主、4 位 AI、标准双轨 15,000、标准硬核档', () => {
     expect(DEFAULT_LOBBY_DRAFT).toEqual({
       humanName: '领主',
