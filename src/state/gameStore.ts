@@ -412,6 +412,7 @@ export interface GameStoreState {
   readonly resumeRemoteManualControl: () => Result<void, GameError>;
   readonly sendRemoteEmote: (emoteId: RoomEmoteId) => Result<void, GameError>;
   readonly clearActiveRemoteEmote: () => void;
+  readonly leaveWaitingRoom: () => boolean;
   readonly disconnectRemoteRoom: () => void;
   readonly setDevForcedDice?: (value: number | null) => void;
   readonly applyDevGameState?: (nextState: GameState) => void;
@@ -530,13 +531,6 @@ function disposeRemoteTransport(): void {
   activeTransport = localTransport;
 }
 
-function leaveAndDisposeRemoteTransport(): void {
-  if (remoteTransport !== null) {
-    remoteTransport.leaveRoom();
-  }
-  disposeRemoteTransport();
-}
-
 function cancelAllRuntimeWork(): void {
   sessionGeneration += 1;
   aiTurnKey = '';
@@ -570,6 +564,17 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
 
 export const useGameStore = create<GameStoreState>()(
   subscribeWithSelector((set, get) => {
+    let timerSnapshotRevision = 0;
+
+    const requestLeave = (waitingOnly: boolean): boolean => {
+      const result = remoteTransport?.leaveRoom(waitingOnly);
+      if (result?.ok) return true;
+      const message = '退房未发送，请重连后重试。已保留房间凭证。';
+      set((s) => s.remoteRoom ? { remoteRoom: { ...s.remoteRoom, lastRoomError: message } } : s);
+      runtimeBus.emit('ui:showToast', { message, tone: 'warning' });
+      return false;
+    };
+
     const scheduleNextAiStep = (expectedGen: number): void => {
       if (expectedGen !== sessionGeneration) {
         return;
@@ -1279,7 +1284,7 @@ export const useGameStore = create<GameStoreState>()(
         committedWarnedAiIds = null;
         pendingStagedFlushers.length = 0;
         cancelAllRuntimeWork();
-        leaveAndDisposeRemoteTransport();
+        disposeRemoteTransport();
         runConclusionRecorded = false;
         const resolvedMapId = override?.mapId ?? DEFAULT_MAP_ID;
         const normalizedOverrideMapSeed = normalizeMapSeed(override?.mapSeed);
@@ -1325,7 +1330,7 @@ export const useGameStore = create<GameStoreState>()(
         committedWarnedAiIds = null;
         pendingStagedFlushers.length = 0;
         cancelAllRuntimeWork();
-        leaveAndDisposeRemoteTransport();
+        disposeRemoteTransport();
         const savedHuman = resolveLocalPlayer(savedState, 'human');
         const resolvedLocalId = savedHuman?.id ?? 'human';
         runConclusionRecorded =
@@ -1368,7 +1373,7 @@ export const useGameStore = create<GameStoreState>()(
         committedWarnedAiIds = null;
         pendingStagedFlushers.length = 0;
         cancelAllRuntimeWork();
-        leaveAndDisposeRemoteTransport();
+        disposeRemoteTransport();
         runConclusionRecorded = false;
         const localSeat = joinResult.snapshot.seats.find((s) => s.seatId === joinResult.seatId);
         saveRemoteSession({
@@ -1453,6 +1458,29 @@ export const useGameStore = create<GameStoreState>()(
           playerId: joinResult.playerId,
           sessionToken: joinResult.sessionToken,
           createWebSocket: options?.createWebSocket,
+          onRoomLeft: (roomCode, seatId) => {
+            const current = get();
+            const room = current.remoteRoom;
+            if (!room || room.roomCode !== roomCode || room.seatId !== seatId) return;
+            clearRemoteSession();
+            if (room.snapshot?.phase !== 'PLAYING') {
+              current.disconnectRemoteRoom();
+              return;
+            }
+            const state = committedGameState ?? current.gameState;
+            const player = state.players[current.localPlayerId];
+            current.cancelRuntime();
+            disposeRemoteTransport();
+            set({
+              remoteRoom: null,
+              gameState: state,
+              runEndSummary: current.runEndSummary ?? {
+                kind: 'SURRENDER', winnerId: null, winnerName: null,
+                turn: state.turn, humanCash: player?.cash ?? 0,
+                sessionNewUnlocks: current.sessionNewUnlockCount, runOrigin: 'remote',
+              },
+            });
+          },
           onConnectionStateChange: (status) => {
             set((s) =>
               s.remoteRoom && s.remoteRoom.roomCode === joinResult.roomCode
@@ -1794,13 +1822,15 @@ export const useGameStore = create<GameStoreState>()(
         );
       },
 
+      leaveWaitingRoom: () => get().remoteRoom?.snapshot?.phase === 'WAITING' && requestLeave(true),
+
+      // 只关闭当前客户端。永久退房由 ROOM_LEFT 确认后清理凭证。
       disconnectRemoteRoom: () => {
         committedGameState = null;
         committedWarnedAiIds = null;
         pendingStagedFlushers.length = 0;
         cancelAllRuntimeWork();
-        leaveAndDisposeRemoteTransport();
-        clearRemoteSession();
+        disposeRemoteTransport();
         set({
           localPlayerId: 'human',
           transportMode: 'local',
@@ -1900,19 +1930,12 @@ export const useGameStore = create<GameStoreState>()(
         ) {
           return false;
         }
+        if (currentStore.transportMode === 'remote') return requestLeave(false);
         committedGameState = null;
         committedWarnedAiIds = null;
         pendingStagedFlushers.length = 0;
         cancelAllRuntimeWork();
-        const isRemote = currentStore.transportMode === 'remote';
-        if (isRemote) {
-          if (remoteTransport !== null) {
-            remoteTransport.leaveRoom();
-          }
-          disposeRemoteTransport();
-          clearRemoteSession();
-        }
-        if (!isRemote && !runConclusionRecorded) {
+        if (!runConclusionRecorded) {
           const updated = recordRunConclusion(readCurrentCompendium(), {
             won: false,
             reason: 'SURRENDER',
@@ -1923,9 +1946,7 @@ export const useGameStore = create<GameStoreState>()(
           const saved = gamePersistence.saveMetaCompendium(updated);
           cachedCompendium = saved.ok ? saved.value : updated;
         }
-        if (!isRemote) {
-          gamePersistence.clearActiveRun();
-        }
+        gamePersistence.clearActiveRun();
         const summary: RunEndSummary = {
           kind: 'SURRENDER',
           winnerId: null,
@@ -1933,11 +1954,10 @@ export const useGameStore = create<GameStoreState>()(
           turn: current.turn,
           humanCash: human?.cash ?? 0,
           sessionNewUnlocks: currentStore.sessionNewUnlockCount,
-          runOrigin: isRemote ? 'remote' : 'local',
+          runOrigin: 'local',
         };
         set({
           gameState: current,
-          remoteRoom: isRemote ? null : currentStore.remoteRoom,
           isPlaybackBusy: false,
           visualTokenOverrides: {},
           compendiumUnseenCount: readCurrentCompendium().unseenIds.length,

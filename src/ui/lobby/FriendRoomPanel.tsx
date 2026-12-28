@@ -59,7 +59,9 @@ export function FriendRoomPanel({
   const connectRemoteRoom = useGameStore((s) => s.connectRemoteRoom);
   const updateRemoteRoomConfig = useGameStore((s) => s.updateRemoteRoomConfig);
   const startRemoteRoomGame = useGameStore((s) => s.startRemoteRoomGame);
+  const leaveWaitingRoom = useGameStore((s) => s.leaveWaitingRoom);
   const disconnectRemoteRoom = useGameStore((s) => s.disconnectRemoteRoom);
+  const reconnectNow = useGameStore((s) => s.reconnectRemoteRoomNow);
 
   const [displayName, setDisplayName] = useState(() =>
     resolvePreferredPlayerName(gamePersistence, MAX_ROOM_DISPLAY_NAME_LENGTH),
@@ -221,6 +223,11 @@ export function FriendRoomPanel({
   const handleJoinRoom = async (): Promise<void> => {
     if (busyAction !== null) return;
     const code = normalizeRoomCode(joinCodeInput);
+    const existing = loadRemoteSession();
+    if (existing?.roomCode === code) {
+      await handleReconnectSavedRoom(existing);
+      return;
+    }
     if (!isValidRoomCode(code)) {
       setStatusError('请输入有效的 6 位房间码（不含 0 / O / 1 / I）');
       return;
@@ -493,15 +500,23 @@ export function FriendRoomPanel({
               onClick={() => {
                 setCopyStatus(null);
                 setStatusError(null);
-                setJoinCodeInput('');
-                clearInviteRoomQueryParam();
-                disconnectRemoteRoom();
-                setSavedSession(null);
+                if (remoteRoom.connectionStatus !== 'open' || snapshot.phase === 'CLOSED') {
+                  disconnectRemoteRoom();
+                  clearInviteRoomQueryParam();
+                } else if (leaveWaitingRoom()) {
+                  setJoinCodeInput('');
+                  clearInviteRoomQueryParam();
+                }
               }}
               className="min-h-[38px] px-3 text-caption"
             >
-              离开
+              {remoteRoom.connectionStatus !== 'open' && snapshot.phase !== 'CLOSED' ? '暂离' : '离开'}
             </AtlasButton>
+            {remoteRoom.connectionStatus !== 'open' && snapshot.phase !== 'CLOSED' && (
+              <AtlasButton type="button" variant="secondary" onClick={reconnectNow}>
+                重连
+              </AtlasButton>
+            )}
           </div>
         </div>
 

@@ -1368,12 +1368,23 @@ describe('worker + RoomDurableObject authoritative friend room flow', () => {
     expect(eventsAfterAi - eventsBeforeAi).toBeGreaterThanOrEqual(2);
     expect(putsAfterAi - putsBeforeAi).toBe(1);
 
+    // A delayed waiting-room action must never turn into a forfeit after game start.
+    await roomObj.webSocketMessage(guestServerSock, JSON.stringify({
+      type: 'ROOM_LEAVE', sessionToken: guestJoin.sessionToken, waitingOnly: true,
+    }));
+    expect(guestClient.outboundToClient.at(-1)).toMatchObject({
+      type: 'ROOM_ERROR', code: 'ROOM_ALREADY_STARTED',
+    });
+
     // 6. Hibernation closeSocketsForSeat excludes pending-close sockets in ROOM_SNAPSHOT (6.1-D1)
     // Leave guestServerSock inside hibernatedSockets to simulate DO Hibernation pending-close
     await roomObj.webSocketMessage(
       guestServerSock,
       JSON.stringify({ type: 'ROOM_LEAVE', sessionToken: guestJoin.sessionToken }),
     );
+    expect(guestClient.outboundToClient.at(-1)).toMatchObject({
+      type: 'ROOM_LEFT', seatId: guestJoin.seatId,
+    });
     const latestSnapForHost = [...reconnectHostClient.outboundToClient]
       .reverse()
       .find((m) => m.type === 'ROOM_SNAPSHOT');

@@ -55,6 +55,7 @@ const PERMANENT_CLOSE_CODES = new Set([4001, 4003, 4004]);
 const PERMANENT_CLOSE_REASONS = new Set(['leave', 'dispose', 'room_closed', 'unauthorized']);
 
 export interface WebSocketTransportHandlers {
+  readonly onRoomLeft?: (roomCode: string, seatId: string) => void;
   readonly onRoomSnapshot?: (snapshot: RoomLobbySnapshot, serverTimeMs: number) => void;
   readonly onGameSync?: (
     state: GameState,
@@ -171,6 +172,9 @@ export class WebSocketSessionTransport implements GameSessionTransport {
 
     const msg = parsed.data;
     switch (msg.type) {
+      case 'ROOM_LEFT':
+        this.handlers.onRoomLeft?.(msg.roomCode, msg.seatId);
+        break;
       case 'ROOM_SNAPSHOT':
         this.handlers.onRoomSnapshot?.(msg.snapshot, msg.serverTimeMs);
         break;
@@ -355,9 +359,10 @@ export class WebSocketSessionTransport implements GameSessionTransport {
     });
   }
 
-  leaveRoom(): Result<void, GameError> {
+  leaveRoom(waitingOnly = false): Result<void, GameError> {
     return this.sendClientMessage({
       type: 'ROOM_LEAVE',
+      waitingOnly,
       sessionToken: this.sessionToken,
     });
   }

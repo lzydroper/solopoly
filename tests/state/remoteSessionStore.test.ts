@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_BALANCE_CONFIG } from '../../src/config/balance.ts';
 import { ARCHIPELAGO_V2_MAP } from '../../src/config/mapArchipelagoV2.ts';
+import { forfeitPlayerInState } from '../../src/engine/reducer.ts';
 import { createInitialGameState } from '../../src/engine/state.ts';
 import { runtimeBus } from '../../src/runtime/eventBus.ts';
 import { DEFAULT_ROOM_CONFIG, type RoomJoinResult } from '../../src/runtime/roomProtocol.ts';
@@ -174,7 +175,16 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
     expect(useGameStore.getState().gameState.turn).toBe(3);
 
     // Surrender in remote room sends ROOM_LEAVE, marks runOrigin: 'remote', and preserves solo active-run
+    fakeSocket.readyState = 3;
+    expect(useGameStore.getState().recordSurrenderConclusion()).toBe(false);
+    expect(useGameStore.getState().runEndSummary).toBeNull();
+    expect(useGameStore.getState().remoteRoom?.sessionToken).toBe(joinResult.sessionToken);
+    fakeSocket.open();
     expect(useGameStore.getState().recordSurrenderConclusion()).toBe(true);
+    expect(useGameStore.getState().runEndSummary).toBeNull();
+    fakeSocket.emitServer({ type: 'ROOM_LEFT', roomCode: joinResult.roomCode, seatId: 'seat_1' });
+    expect(useGameStore.getState().runEndSummary).toBeNull();
+    fakeSocket.emitServer({ type: 'ROOM_LEFT', roomCode: joinResult.roomCode, seatId: 'seat_2' });
     const storeAfterSurrender = useGameStore.getState();
     expect(storeAfterSurrender.transportMode).toBe('remote');
     expect(storeAfterSurrender.runEndSummary?.runOrigin).toBe('remote');
@@ -366,7 +376,7 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
     }
   });
 
-  it('transitions from WAITING lobby into game on ROOM_SNAPSHOT(PLAYING, gameState: null) -> GAME_SYNC and sends ROOM_LEAVE when starting solo', () => {
+  it('transitions from WAITING lobby into game on ROOM_SNAPSHOT(PLAYING, gameState: null) -> GAME_SYNC and keeps temporary disconnect separate from forfeiting', () => {
     const remoteState = createInitialGameState(
       {
         seed: 'waiting-to-playing-seed',
@@ -480,7 +490,9 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
       });
       expect(useGameStore.getState().remoteRoom?.snapshot?.gameState).not.toBeNull();
 
-      // Starting a solo game while connected to a remote room MUST send ROOM_LEAVE before closing socket
+      useGameStore.getState().disconnectRemoteRoom();
+      expect(fakeSocket.sent.some((s) => s.includes('ROOM_LEAVE'))).toBe(false);
+      // Only explicit waiting-room leave requests release the seat.
       const soloSocket = new FakeSocket();
       useUiStore.getState().returnToLobby();
       useGameStore.getState().connectRemoteRoom(
@@ -491,7 +503,9 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
         { createWebSocket: () => soloSocket },
       );
       soloSocket.open();
-      useGameStore.getState().startNewGame();
+      expect(useGameStore.getState().leaveWaitingRoom()).toBe(true);
+      expect(useGameStore.getState().remoteRoom).not.toBeNull();
+      soloSocket.emitServer({ type: 'ROOM_LEFT', roomCode: 'Q4R5T6', seatId: joinResult.seatId });
       expect(soloSocket.sent.some((raw) => raw.includes('"ROOM_LEAVE"'))).toBe(true);
       expect(useGameStore.getState().transportMode).toBe('local');
       expect(useGameStore.getState().remoteRoom).toBeNull();
@@ -729,15 +743,9 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
       expect(useGameStore.getState().remoteRoom?.activeEmote).toBeNull();
 
       // 6.1-D5: Winner (seat_1) forfeits during VICTORY_PROMPT -> surviving seat_2 wins with winnerForfeitedDuringPrompt
-      const afterForfeitState = {
-        ...pendingPromptState,
-        phase: 'GAME_OVER' as const,
-        pendingInteraction: null,
-        players: {
-          ...pendingPromptState.players,
-          seat_1: { ...pendingPromptState.players.seat_1!, bankrupt: true },
-        },
-      };
+      const outcome = forfeitPlayerInState(pendingPromptState, 'seat_1', {
+        map: ARCHIPELAGO_V2_MAP, balance: DEFAULT_BALANCE_CONFIG,
+      })!;
       fakeSocket.emitServer({
         type: 'GAME_EVENTS',
         roomCode: 'SYNC62',
@@ -745,11 +753,8 @@ describe('useGameStore remote room guards (stateVersion monotonicity & surrender
         serverTimeMs: Date.now() + 5_500,
         actorId: 'seat_1',
         clientSeq: 1,
-        events: [
-          { type: 'player:bankrupt', playerId: 'seat_1' },
-          { type: 'victory:triggered', winnerId: 'seat_2', reason: 'ELIMINATION' },
-        ],
-        nextState: afterForfeitState,
+        events: outcome.events,
+        nextState: outcome.nextState,
       });
       const summary = useGameStore.getState().runEndSummary;
       expect(summary?.kind).toBe('ELIMINATION_WIN');

@@ -266,6 +266,11 @@ export function SettingsModal({
             </div>
           )}
 
+          {inGame?.transportMode === 'remote' && (
+            <p className="text-caption text-ink-secondary">
+              暂离会保留席位，可从大厅重连。不限时房间会等待你，限时房间仍会倒计时。
+            </p>
+          )}
           {/* 局内底栏操作区 */}
           {inGame && (
             <div className="grid grid-cols-3 gap-2 pt-1">
@@ -274,7 +279,7 @@ export function SettingsModal({
                 className="min-h-[44px] w-full px-2 text-caption"
                 onClick={inGame.onReturnToLobby}
               >
-                返回大厅
+                {inGame.transportMode === 'remote' ? '暂离回大厅' : '返回大厅'}
               </AtlasButton>
               <AtlasButton
                 variant="danger"

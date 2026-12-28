@@ -164,7 +164,7 @@ export function RunConclusionModal({
             onClick={onReturnToLobby}
             className="atlas-focus-ring min-h-[44px] cursor-pointer rounded-md border border-border-bronze bg-surface-parchment-alt text-label text-ink-primary hover:bg-surface-cloud"
           >
-            返回大厅
+            {isVictoryPrompt && transportMode === 'remote' ? '暂离回大厅（保留选择）' : '返回大厅'}
           </button>
         </div>
       </div>

@@ -1350,6 +1350,14 @@ export class RoomDurableObject {
       }
 
       case 'ROOM_LEAVE': {
+        // 等待室点击离开与房主开局可能交错，不能把前者解释成认输。
+        if (msg.waitingOnly && this.record.phase !== 'WAITING') {
+          this.sendToSocket(ws, {
+            type: 'ROOM_ERROR', code: 'ROOM_ALREADY_STARTED',
+            message: '对局已经开始，请在局内选择暂离或认输', serverTimeMs: this.nowFn(),
+          });
+          return;
+        }
         await this.handleLeaveRoom(ws, seat);
         return;
       }
@@ -1673,7 +1681,7 @@ export class RoomDurableObject {
     });
   }
 
-  private closeSocketsForSeat(
+  private collectSocketsForSeat(
     seatId: string,
     originWs: WorkerWebSocketLike,
   ): ReadonlySet<WorkerWebSocketLike> {
@@ -1685,17 +1693,9 @@ export class RoomDurableObject {
         (sock.deserializeAttachment?.() as SocketAttachment | undefined);
       if (sock === originWs || meta?.seatId === seatId) {
         closed.add(sock);
-        this.closingSockets.add(sock);
-        this.activeSockets.delete(sock);
-        try {
-          sock.close(1000, 'leave');
-        } catch {
-          // Ignore already-closed socket errors
-        }
       }
     }
     closed.add(originWs);
-    this.closingSockets.add(originWs);
     return closed;
   }
 
@@ -1707,7 +1707,22 @@ export class RoomDurableObject {
       return;
     }
 
-    const closedSockets = this.closeSocketsForSeat(seat.seatId, ws);
+    const closedSockets = this.collectSocketsForSeat(seat.seatId, ws);
+    const roomCode = this.record.roomCode;
+    // 所有离场路径都在持久化之后确认，未确认前客户端保留重连凭证。
+    const commitLeave = async (): Promise<void> => {
+      await this.saveRecord();
+      for (const sock of closedSockets) {
+        this.closingSockets.add(sock);
+        this.activeSockets.delete(sock);
+        this.sendToSocket(sock, { type: 'ROOM_LEFT', roomCode, seatId: seat.seatId });
+        try {
+          sock.close(1000, 'leave');
+        } catch {
+          // 发送确认期间对端可能已断开。
+        }
+      }
+    };
 
     if (this.record.phase === 'WAITING') {
       this.record.humanSeats = this.record.humanSeats.filter((s) => s.seatId !== seat.seatId);
@@ -1717,7 +1732,7 @@ export class RoomDurableObject {
         this.record.timerOwnerId = null;
         this.record.waitingExpiresAtMs = null;
         await this.clearAlarmIfSupported();
-        await this.saveRecord();
+        await commitLeave();
         return;
       }
       if (this.record.hostSeatId === seat.seatId) {
@@ -1727,7 +1742,7 @@ export class RoomDurableObject {
       this.record.lastActivityMs = nowMs;
       this.record.waitingExpiresAtMs = nowMs + this.waitingRoomTtlMs;
       await this.syncTurnTimerAndAlarm({ excludeSockets: closedSockets });
-      await this.saveRecord();
+      await commitLeave();
       this.broadcast(
         {
           type: 'ROOM_SNAPSHOT',
@@ -1756,7 +1771,7 @@ export class RoomDurableObject {
         this.record.stateVersion += 1;
         this.record.lastActivityMs = nowMs;
         await this.syncTurnTimerAndAlarm({ forceReset: true, excludeSockets: closedSockets });
-        await this.saveRecord();
+        await commitLeave();
 
         this.broadcast(
           {
@@ -1792,7 +1807,7 @@ export class RoomDurableObject {
     }
 
     await this.syncTurnTimerAndAlarm({ excludeSockets: closedSockets });
-    await this.saveRecord();
+    await commitLeave();
     this.broadcast(
       {
         type: 'ROOM_SNAPSHOT',

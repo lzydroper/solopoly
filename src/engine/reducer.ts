@@ -198,20 +198,6 @@ export function forfeitPlayerInState(
   if (state.phase === 'GAME_OVER') {
     return null;
   }
-  if (state.pendingInteraction?.kind === 'VICTORY_PROMPT') {
-    if (state.pendingInteraction.winnerId === playerId) {
-      return {
-        nextState: {
-          ...state,
-          phase: 'GAME_OVER',
-          pendingInteraction: null,
-        },
-        events: [],
-      };
-    }
-    return null;
-  }
-
   const target = state.players[playerId];
   if (!target || target.bankrupt) {
     return null;
@@ -220,6 +206,20 @@ export function forfeitPlayerInState(
   const events: DomainEvent[] = [];
   const prevPending = state.pendingInteraction;
   let nextState = declarePlayerBankruptcy(state, playerId, null, config, events);
+
+  if (prevPending?.kind === 'VICTORY_PROMPT') {
+    if (prevPending.winnerId !== playerId) {
+      // 保留原胜者的选择，但无尽续局时必须跳过离场者。
+      return { nextState: { ...nextState, pendingInteraction: prevPending }, events };
+    }
+    const survivors = nextState.playerOrder.filter((id) => !nextState.players[id]?.bankrupt);
+    if (survivors.length <= 1) {
+      const winnerId = survivors[0];
+      if (winnerId) events.push({ type: 'victory:triggered', winnerId, reason: 'ELIMINATION' });
+      return { nextState: { ...nextState, phase: 'GAME_OVER' }, events };
+    }
+    return { nextState: advanceTurnAfterBankruptcy(nextState, config, events), events };
+  }
 
   if (state.activePlayerId === playerId) {
     nextState = advanceTurnAfterBankruptcy(nextState, config, events);

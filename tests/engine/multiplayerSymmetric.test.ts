@@ -686,3 +686,26 @@ describe('Story 6.1 Chunk 1: multi-human seats & multiplayer-symmetric core rule
     }
   });
 });
+
+it('三人金币胜利待确认时，退房者清算；其他人仍可继续', () => {
+  const base = makeSymmetricState(['a', 'b', 'c'].map((id) => ({ id, name: id, isHuman: true })));
+  const state: GameState = {
+    ...base, phase: 'LANDING_SETTLEMENT',
+    pendingInteraction: { kind: 'VICTORY_PROMPT', winnerId: 'a', reason: 'CASH_GOAL' },
+  };
+  const quitWinner = forfeitPlayerInState(state, 'a', config)!;
+  expect(quitWinner.nextState.players.a?.bankrupt).toBe(true);
+  expect(quitWinner.nextState.activePlayerId).toBe('b');
+  expect(quitWinner.nextState.phase).toBe('PRE_ROLL_ACTION');
+  const quitOther = forfeitPlayerInState(state, 'b', config)!;
+  expect(quitOther.nextState.players.b?.bankrupt).toBe(true);
+  expect(quitOther.nextState.pendingInteraction).toEqual(state.pendingInteraction);
+  const continued = executeCommand(quitOther.nextState, {
+    type: 'RESOLVE_VICTORY_PROMPT', actorId: 'a', enterEndless: true, clientSeq: 1,
+  }, config);
+  if (!continued.ok) throw Error(continued.error.code);
+  const end = executeCommand({ ...continued.value.nextState, phase: 'POST_ROLL_ACTION' }, {
+    type: 'END_TURN', actorId: 'a', clientSeq: 2,
+  }, config);
+  expect(end.ok && end.value.nextState.activePlayerId).toBe('c');
+});

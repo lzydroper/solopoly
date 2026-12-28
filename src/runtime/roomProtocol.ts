@@ -362,6 +362,7 @@ export const ClientWsMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('ROOM_LEAVE'),
+    waitingOnly: z.boolean().optional(),
     sessionToken: z.string().min(1).optional(),
   }),
 ]);
@@ -381,6 +382,11 @@ export const DomainEventPayloadSchema = z
   .passthrough();
 
 export const ServerWsMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('ROOM_LEFT'),
+    roomCode: z.string().regex(ROOM_CODE_REGEX),
+    seatId: z.string().min(1),
+  }),
   z.object({
     type: z.literal('ROOM_SNAPSHOT'),
     snapshot: RoomLobbySnapshotSchema,
