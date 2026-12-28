@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { BalanceConfigOverride } from '../src/config/balance.ts';
+import { DEFAULT_BALANCE_CONFIG, type BalanceConfigOverride } from '../src/config/balance.ts';
 import {
   DEFAULT_MAP_ID,
   isMapId,
@@ -19,12 +19,12 @@ interface CliArgs {
   seedPrefix: string;
   pressureMode: PressureMode;
   victoryMode: VictoryMode;
-  cashGoal: CashGoalPreset;
+  cashGoal?: CashGoalPreset;
   ruleProfile: RuleProfile;
   maxTurns: number;
   mapId: MapId;
   mapSeed?: string;
-  override?: BalanceConfigOverride;
+  balanceOverride?: BalanceConfigOverride;
   json: boolean;
 }
 
@@ -85,7 +85,24 @@ function parseOverrideArg(raw: string): BalanceConfigOverride {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('--override 必须为 JSON 对象（Partial<BalanceConfig>）');
   }
+  validateOverrideKeys(parsed, DEFAULT_BALANCE_CONFIG, '--override');
   return parsed as BalanceConfigOverride;
+}
+
+// JSON 在运行时没有 TypeScript 的多余属性检查，拼错字段时应直接报错。
+function validateOverrideKeys(value: unknown, defaults: unknown, path: string): void {
+  if (Array.isArray(defaults)) {
+    if (!Array.isArray(value)) throw new Error(path + ' 需要数组');
+    value.forEach((entry, i) => validateOverrideKeys(entry, defaults[0], path + '[' + i + ']'));
+  } else if (defaults && typeof defaults === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(path + ' 需要对象');
+    for (const [key, entry] of Object.entries(value)) {
+      if (!Object.hasOwn(defaults, key)) throw new Error(path + ' 未知参数 ' + key);
+      validateOverrideKeys(entry, (defaults as Record<string, unknown>)[key], path + '.' + key);
+    }
+  } else if (typeof value !== typeof defaults) {
+    throw new Error(path + ' 参数类型不匹配');
+  }
 }
 
 function parseArgs(argv: readonly string[]): CliArgs | { readonly help: true } {
@@ -95,7 +112,6 @@ function parseArgs(argv: readonly string[]): CliArgs | { readonly help: true } {
     seedPrefix: 'sim-v1',
     pressureMode: 'standard',
     victoryMode: 'dual',
-    cashGoal: 15000,
     ruleProfile: 'solo',
     maxTurns: 120,
     mapId: DEFAULT_MAP_ID,
@@ -178,7 +194,7 @@ function parseArgs(argv: readonly string[]): CliArgs | { readonly help: true } {
         i += 1;
         break;
       case '--override':
-        args.override = parseOverrideArg(requireArgValue(token, next));
+        args.balanceOverride = parseOverrideArg(requireArgValue(token, next));
         i += 1;
         break;
       case '--json':

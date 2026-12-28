@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { writeFileSync, mkdtempSync, unlinkSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runHeadlessSimulation } from '../../src/runtime/headlessSim.ts';
 
@@ -99,3 +103,23 @@ it('finishes a victory reached exactly at the decision limit', () => {
   expect(report.players.byPlayer.reduce((sum, p) => sum + p.wins, 0)).toBe(1);
 });
 
+it('CLI accepts the same balance overrides from JSON or file as the typed simulator', () => {
+  const balanceOverride = { humanStartingResources: { cash: 99999 } };
+  const expected = runHeadlessSimulation({ games: 1, aiCount: 4, balanceOverride });
+  const raw = JSON.stringify(balanceOverride);
+  const dir = mkdtempSync(join(tmpdir(), 'dafuwen-sim-'));
+  const path = join(dir, 'balance.json');
+  writeFileSync(path, raw);
+  try {
+    for (const input of [raw, path]) {
+      const result = execFileSync(process.execPath, [
+        '--experimental-strip-types', 'scripts/simulate.ts', '--games', '1',
+        '--override', input, '--json',
+      ], { encoding: 'utf8' });
+      expect(JSON.parse(result).pacing).toEqual(expected.pacing);
+    }
+  } finally {
+    unlinkSync(path);
+    rmdirSync(dir);
+  }
+});
