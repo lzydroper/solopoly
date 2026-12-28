@@ -417,7 +417,12 @@ export function runHeadlessSimulation(rawOptions: HeadlessSimOptions): HeadlessS
         }
       };
 
-      while (state.phase !== 'GAME_OVER' && state.turn <= maxTurns && steps < maxStepsPerGame) {
+      // 胜利已判定，关闭提示不消耗模拟决策预算。
+      while (
+        state.phase !== 'GAME_OVER' &&
+        (state.pendingInteraction?.kind === 'VICTORY_PROMPT' ||
+          (state.turn <= maxTurns && steps < maxStepsPerGame))
+      ) {
         steps += 1;
 
         const actorId: PlayerId =
@@ -526,7 +531,7 @@ export function runHeadlessSimulation(rawOptions: HeadlessSimOptions): HeadlessS
             totalBankruptAis += 1;
           }
         }
-        if (winnerId === pid) {
+        if (state.phase === 'GAME_OVER' && winnerId === pid) {
           agg.wins += 1;
         }
       }

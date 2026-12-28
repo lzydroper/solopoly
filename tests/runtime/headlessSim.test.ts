@@ -91,3 +91,11 @@ describe('headlessSim balance simulation runner', () => {
     );
   });
 });
+
+it('finishes a victory reached exactly at the decision limit', () => {
+  const report = runHeadlessSimulation({ games: 1, aiCount: 1, maxStepsPerGame: 567 });
+  expect(report.stability.completedGames).toBe(1);
+  expect(report.stability.timedOutGames).toBe(0);
+  expect(report.players.byPlayer.reduce((sum, p) => sum + p.wins, 0)).toBe(1);
+});
+
